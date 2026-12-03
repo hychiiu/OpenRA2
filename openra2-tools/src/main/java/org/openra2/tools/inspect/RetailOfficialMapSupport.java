@@ -15,13 +15,18 @@ import java.util.Set;
 import org.openra2.assets.AssetFormatException;
 import org.openra2.assets.pack.IsoMapCell;
 import org.openra2.assets.pack.IsoMapPack5;
+import org.openra2.assets.pack.OverlayPack;
+import org.openra2.assets.pal.PalFile;
 import org.openra2.assets.retail.RetailMapLocator;
 import org.openra2.assets.retail.RetailMixLibrary;
+import org.openra2.assets.shp.ShpFile;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 import org.openra2.mod.yr.ini.IniDocument;
 import org.openra2.mod.yr.ini.IniParser;
+import org.openra2.mod.yr.ini.IniSection;
+import org.openra2.mod.yr.ini.TheaterSpriteNames;
 import org.openra2.mod.yr.map.IsoCoordinates;
 import org.openra2.mod.yr.map.MapSize;
 import org.openra2.mod.yr.map.TheaterProfile;
@@ -32,15 +37,26 @@ import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.MemorySceneAssets;
 import org.openra2.renderer.scene.RetailSceneAssets;
+import org.openra2.renderer.scene.SpritePlacement;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 import org.openra2.sim.world.GridGameMap;
 
 /**
- * 把零售目录中的官方地图解码为可模拟、可渲染的窗口。
+ * 把官方地图解码为可模拟、可渲染的完整网格，并附带覆层、地形物件与阴影。
  *
- * <p>本类型只在运行时读取 MIX 与地图包装，不会把地图正文、解包模板或调色盘写入仓库。缺地图时直接失败，不会退回合成棋盘格。
+ * <p>本类型只在运行时读取 MIX 与地图包装，不会把地图正文、解包模板或调色盘写入仓库。缺地图时直接失败，不会退回合成棋盘格。地图按 {@code [Map] Size}
+ * 完整栅格化，不裁成一小块窗口；场景规格只用来在可玩区内挑选一块放置或绕障用的锚点。
  */
 public final class RetailOfficialMapSupport {
+
+    /** 地形物件与覆层精灵的绘制深度。 */
+    public static final int OBJECT_Z = 1;
+
+    /** 阴影精灵的绘制深度，保证画在物件之下、地形之上（地形走单独的通道）。 */
+    public static final int SHADOW_Z = 0;
+
+    /** 阴影帧使用的调色盘：把原版阴影索引画成深色，避免误用剧场调色盘里的亮色。 */
+    public static final AssetId SHADOW_PALETTE_ID = AssetId.of(AssetKind.PAL, "openra2-shadow.pal");
 
     /** 禁止实例化。 */
     private RetailOfficialMapSupport() {}
@@ -51,13 +67,20 @@ public final class RetailOfficialMapSupport {
      * @param located 定位结果
      * @param document 解析后的地图
      * @param tilesets 剧场图块表
-     * @param map 与场景规格同尺寸的网格地图
+     * @param map 与全图尺寸一致的网格地图
      * @param appearance 与网格对齐的逐格地形外观
-     * @param windowOriginX 窗口在可玩矩形中的原点 X
-     * @param windowOriginY 窗口在可玩矩形中的原点 Y
-     * @param uniqueTemplates 窗口内用到的不同模板文件数
-     * @param waterCells 窗口内被判定为水域或不可通行的格数
+     * @param embeddedSpec 已把起始格和障碍平移到全图锚点上的场景规格
+     * @param padOriginX 场景锚点在全图中的原点 X
+     * @param padOriginY 场景锚点在全图中的原点 Y
+     * @param uniqueTemplates 全图用到的不同模板文件数
+     * @param waterCells 全图中被判定为水域或不可通行的格数
      * @param loadedTemplates 已注册到场景资源表的模板名
+     * @param mapObjects 覆层、地形物件与阴影精灵
+     * @param loadedSprites 已注册的物件精灵文件名
+     * @param overlayCells 落在全图上的覆层格数
+     * @param terrainObjects 落在全图上的地形物件数
+     * @param shadowSprites 画出来的阴影数
+     * @param skippedObjects 因缺少图像而跳过的物件数
      */
     public record Session(
             RetailMapLocator.LocatedMap located,
@@ -65,11 +88,18 @@ public final class RetailOfficialMapSupport {
             TheaterTilesets tilesets,
             GridGameMap map,
             CellTerrainAppearance appearance,
-            int windowOriginX,
-            int windowOriginY,
+            SyntheticWorldSpec embeddedSpec,
+            int padOriginX,
+            int padOriginY,
             int uniqueTemplates,
             int waterCells,
-            List<String> loadedTemplates) {
+            List<String> loadedTemplates,
+            List<SpritePlacement> mapObjects,
+            List<String> loadedSprites,
+            int overlayCells,
+            int terrainObjects,
+            int shadowSprites,
+            int skippedObjects) {
 
         /**
          * 校验会话。
@@ -82,8 +112,13 @@ public final class RetailOfficialMapSupport {
             Objects.requireNonNull(tilesets, "tilesets");
             Objects.requireNonNull(map, "map");
             Objects.requireNonNull(appearance, "appearance");
+            Objects.requireNonNull(embeddedSpec, "embeddedSpec");
             Objects.requireNonNull(loadedTemplates, "loadedTemplates");
+            Objects.requireNonNull(mapObjects, "mapObjects");
+            Objects.requireNonNull(loadedSprites, "loadedSprites");
             loadedTemplates = List.copyOf(loadedTemplates);
+            mapObjects = List.copyOf(mapObjects);
+            loadedSprites = List.copyOf(loadedSprites);
         }
 
         /**
@@ -106,33 +141,37 @@ public final class RetailOfficialMapSupport {
                     + document.localSize().width()
                     + "x"
                     + document.localSize().height()
-                    + " window="
-                    + map.width()
-                    + "x"
-                    + map.height()
-                    + "@"
-                    + windowOriginX
+                    + " pad=@"
+                    + padOriginX
                     + ","
-                    + windowOriginY
+                    + padOriginY
                     + " templates="
                     + uniqueTemplates
                     + " waterCells="
-                    + waterCells;
+                    + waterCells
+                    + " overlays="
+                    + overlayCells
+                    + " terrain-objects="
+                    + terrainObjects
+                    + " shadows="
+                    + shadowSprites
+                    + " skipped="
+                    + skippedObjects;
         }
     }
 
     /**
-     * 从零售目录加载指定或默认官方地图，并裁出与规格同尺寸、可供当前场景放置/绕障的窗口。
+     * 从指定或默认官方地图加载完整网格、覆层与地形物件，并为当前场景规格挑选可玩区内的锚点。
      *
-     * @param library 已打开的零售库，不得为 {@code null}
-     * @param retailDirectory 零售目录，不得为 {@code null}
+     * @param library 已打开的库，不得为 {@code null}
+     * @param retailDirectory 资源目录，不得为 {@code null}
      * @param mapName 逻辑名；为 {@code null} 时使用默认候选
-     * @param spec 场景规格，不得为 {@code null}
+     * @param spec 场景规格，不得为 {@code null}；其尺寸只用于锚点，不再裁切地图
      * @param assets 场景资源构建器，不得为 {@code null}
      * @return 会话，永不为 {@code null}
      * @throws NullPointerException 若必选参数为 {@code null}
-     * @throws IOException 若读取零售文件失败
-     * @throws IllegalStateException 若找不到地图或无法裁出可用窗口
+     * @throws IOException 若读取文件失败
+     * @throws IllegalStateException 若找不到地图、无法挑选锚点或必要图像缺失
      * @throws AssetFormatException 若地图或模板无法解析
      */
     public static Session load(
@@ -156,33 +195,37 @@ public final class RetailOfficialMapSupport {
         TheaterProfile profile = document.theaterProfile();
         TheaterTilesets tilesets = loadTilesets(library, profile);
         TerrainGrid grid = rasterize(document, tilesets, packCells);
-        Window window = chooseWindow(grid, spec);
-        LinkedHashSet<String> used = new LinkedHashSet<>();
-        for (int y = 0; y < spec.height(); y++) {
-            for (int x = 0; x < spec.width(); x++) {
-                CellVisual visual = grid.visual(window.originX() + x, window.originY() + y);
+        Window pad = choosePad(grid, document.localSize(), spec);
+        LinkedHashSet<String> usedTemplates = new LinkedHashSet<>();
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                CellVisual visual = grid.visual(x, y);
                 if (visual.entryName != null) {
-                    used.add(visual.entryName);
+                    usedTemplates.add(visual.entryName);
                 }
             }
         }
-        if (used.isEmpty()) {
-            throw new IllegalStateException(located.sourceLabel() + " 的窗口内没有可绑定的原版地形模板");
+        if (usedTemplates.isEmpty()) {
+            throw new IllegalStateException(located.sourceLabel() + " 的全图中没有可绑定的原版地形模板");
         }
         Map<String, TmpFile> templates = new HashMap<>();
-        List<String> loaded = registerTemplates(library, assets, used, profile, templates);
-        CellPlacement[][] placements = new CellPlacement[spec.height()][spec.width()];
-        int[] terrainIds = new int[spec.width() * spec.height()];
+        List<String> loaded = registerTemplates(library, assets, usedTemplates, profile, templates);
+        registerShadowPalette(assets);
+        ObjectPalette objects = loadMapObjects(library, assets, document, profile);
+        CellPlacement[][] placements = new CellPlacement[grid.height()][grid.width()];
+        int[] terrainIds = new int[grid.width() * grid.height()];
         int waterCells = 0;
-        for (int y = 0; y < spec.height(); y++) {
-            for (int x = 0; x < spec.width(); x++) {
-                CellVisual visual = grid.visual(window.originX() + x, window.originY() + y);
-                boolean blocked = visual.blocked || isForcedBlocked(spec, x, y);
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                CellVisual visual = grid.visual(x, y);
+                boolean blocked =
+                        visual.blocked
+                                || isForcedBlocked(spec, x - pad.originX(), y - pad.originY());
                 if (blocked) {
                     waterCells++;
-                    terrainIds[y * spec.width() + x] = GridGameMap.BLOCKED_TERRAIN_ID;
+                    terrainIds[y * grid.width() + x] = GridGameMap.BLOCKED_TERRAIN_ID;
                 } else {
-                    terrainIds[y * spec.width() + x] = 0;
+                    terrainIds[y * grid.width() + x] = 0;
                 }
                 if (visual.entryName == null) {
                     continue;
@@ -211,12 +254,9 @@ public final class RetailOfficialMapSupport {
                                 RetailSceneAssets.TERRAIN_PALETTE_ID);
             }
         }
-        GridGameMap map =
-                new GridGameMap(
-                        AssetId.of(AssetKind.TMP, located.logicalName()),
-                        spec.width(),
-                        spec.height(),
-                        terrainIds);
+        holeFill(placements, templates, profile);
+        AssetId mapId = AssetId.of(AssetKind.TMP, located.logicalName());
+        GridGameMap map = new GridGameMap(mapId, grid.width(), grid.height(), terrainIds);
         CellTerrainAppearance appearance =
                 (cellX, cellY) -> {
                     if (cellY < 0
@@ -228,23 +268,31 @@ public final class RetailOfficialMapSupport {
                     CellPlacement placement = placements[cellY][cellX];
                     return placement == null ? Optional.empty() : Optional.of(placement);
                 };
+        SyntheticWorldSpec embedded = embedSpec(spec, mapId, grid.width(), grid.height(), pad);
         return new Session(
                 located,
                 document,
                 tilesets,
                 map,
                 appearance,
-                window.originX(),
-                window.originY(),
-                used.size(),
+                embedded,
+                pad.originX(),
+                pad.originY(),
+                usedTemplates.size(),
                 waterCells,
-                loaded);
+                loaded,
+                objects.sprites,
+                objects.loadedNames,
+                objects.overlayCells,
+                objects.terrainObjects,
+                objects.shadows,
+                objects.skipped);
     }
 
     /**
-     * 从零售库读取剧场图块表。
+     * 从库中读取剧场图块表。
      *
-     * @param library 零售库
+     * @param library 库
      * @param profile 剧场
      * @return 图块表
      */
@@ -255,8 +303,7 @@ public final class RetailOfficialMapSupport {
             entry = library.require(profile.iniEntry());
         } catch (AssetFormatException ex) {
             throw new IllegalStateException(
-                    "零售资源中找不到剧场图块表 " + profile.iniEntry() + "，无法加载 " + profile.theater() + " 地图",
-                    ex);
+                    "找不到剧场图块表 " + profile.iniEntry() + "，无法加载 " + profile.theater() + " 地图", ex);
         }
         IniDocument document =
                 IniParser.parse(
@@ -273,68 +320,36 @@ public final class RetailOfficialMapSupport {
      * @return 单元格列表
      */
     private static List<IsoMapCell> decodeIsoMapPack5(YrMapDocument document) {
-        org.openra2.mod.yr.ini.IniSection section = document.isoMapPack5();
-        List<String> names = section.keyNames();
-        int[] numbers = new int[names.size()];
-        String[] payloads = new String[names.size()];
-        int count = 0;
-        for (int i = 0; i < names.size(); i++) {
-            String key = names.get(i);
-            try {
-                numbers[count] = Integer.parseInt(key);
-            } catch (NumberFormatException ex) {
-                continue;
-            }
-            payloads[count] = section.get(key).orElse("").strip();
-            if (payloads[count].isEmpty()) {
-                throw new AssetFormatException(
-                        document.sourceLabel() + " 的 IsoMapPack5 键 " + key + " 为空");
-            }
-            count++;
-        }
-        if (count == 0) {
-            throw new IllegalStateException(document.sourceLabel() + " 的 IsoMapPack5 没有编号键");
-        }
-        if (count != numbers.length) {
-            int[] trimmedNumbers = new int[count];
-            String[] trimmedPayloads = new String[count];
-            System.arraycopy(numbers, 0, trimmedNumbers, 0, count);
-            System.arraycopy(payloads, 0, trimmedPayloads, 0, count);
-            numbers = trimmedNumbers;
-            payloads = trimmedPayloads;
-        }
-        return IsoMapPack5.decode(numbers, payloads);
+        NumberedPayload iso =
+                numberedKeys(document.isoMapPack5(), document.sourceLabel() + " 的 IsoMapPack5");
+        return IsoMapPack5.decode(iso.numbers, iso.payloads);
     }
 
     /**
-     * 把 IsoMapPack5 单元格栅格化到可玩矩形上。
+     * 把 IsoMapPack5 单元格栅格化到全图 {@code Size} 矩形上，可玩区外的边框格只要包里有记录也会保留。
      *
      * @param document 地图
      * @param tilesets 图块表
+     * @param records 记录
      * @return 栅格
      */
     private static TerrainGrid rasterize(
             YrMapDocument document, TheaterTilesets tilesets, List<IsoMapCell> records) {
-        MapSize local = document.localSize();
-        CellVisual[][] cells = new CellVisual[local.height()][local.width()];
+        MapSize size = document.size();
+        CellVisual[][] cells = new CellVisual[size.height()][size.width()];
         for (int i = 0; i < records.size(); i++) {
             IsoMapCell record = records.get(i);
             Optional<IsoCoordinates.CellIndex> index =
-                    IsoCoordinates.toRect(record.isoX(), record.isoY(), document.size());
+                    IsoCoordinates.toRect(record.isoX(), record.isoY(), size);
             if (index.isEmpty()) {
                 continue;
             }
             IsoCoordinates.CellIndex cell = index.get();
-            if (!local.contains(cell.cellX(), cell.cellY())) {
-                continue;
-            }
-            int localX = cell.cellX() - local.originX();
-            int localY = cell.cellY() - local.originY();
-            cells[localY][localX] = resolveVisual(tilesets, record);
+            cells[cell.cellY()][cell.cellX()] = resolveVisual(tilesets, record);
         }
         int filled = 0;
-        for (int y = 0; y < local.height(); y++) {
-            for (int x = 0; x < local.width(); x++) {
+        for (int y = 0; y < size.height(); y++) {
+            for (int x = 0; x < size.width(); x++) {
                 if (cells[y][x] == null) {
                     cells[y][x] = CellVisual.MISSING;
                 } else {
@@ -343,9 +358,9 @@ public final class RetailOfficialMapSupport {
             }
         }
         if (filled == 0) {
-            throw new IllegalStateException(document.sourceLabel() + " 的可玩区域内没有有效地形单元格");
+            throw new IllegalStateException(document.sourceLabel() + " 的全图中没有有效地形单元格");
         }
-        return new TerrainGrid(local, cells);
+        return new TerrainGrid(size, cells);
     }
 
     /**
@@ -365,34 +380,39 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 为窗口挑选一块与场景规格同尺寸、能放下当前单位/建筑且地形变化尽量丰富的区域。
+     * 在可玩区内挑选一块与场景规格同尺寸、能放下当前单位或建筑的锚点，但不裁切其余地图。
      *
-     * @param grid 可玩区域栅格
+     * @param grid 全图栅格
+     * @param local 可玩矩形
      * @param spec 场景规格
-     * @return 窗口
+     * @return 锚点
      */
-    private static Window chooseWindow(TerrainGrid grid, SyntheticWorldSpec spec) {
+    private static Window choosePad(TerrainGrid grid, MapSize local, SyntheticWorldSpec spec) {
         int width = spec.width();
         int height = spec.height();
-        if (grid.width() < width || grid.height() < height) {
+        if (local.width() < width || local.height() < height) {
             throw new IllegalStateException(
                     "官方地图可玩区域 "
-                            + grid.width()
+                            + local.width()
                             + "x"
-                            + grid.height()
+                            + local.height()
                             + " 小于场景所需的 "
                             + width
                             + "x"
                             + height);
         }
+        int minX = local.originX();
+        int minY = local.originY();
+        int maxX = local.originX() + local.width() - width;
+        int maxY = local.originY() + local.height() - height;
         Window best = null;
         int bestScore = Integer.MIN_VALUE;
-        for (int originY = 0; originY + height <= grid.height(); originY++) {
-            for (int originX = 0; originX + width <= grid.width(); originX++) {
-                if (!windowFits(grid, spec, originX, originY)) {
+        for (int originY = minY; originY <= maxY; originY++) {
+            for (int originX = minX; originX <= maxX; originX++) {
+                if (!padFits(grid, spec, originX, originY)) {
                     continue;
                 }
-                int score = scoreWindow(grid, originX, originY, width, height);
+                int score = scorePad(grid, originX, originY, width, height);
                 if (score > bestScore) {
                     bestScore = score;
                     best = new Window(originX, originY);
@@ -400,26 +420,26 @@ public final class RetailOfficialMapSupport {
             }
         }
         if (best == null) {
-            throw new IllegalStateException("官方地图中找不到可容纳当前场景（" + width + "x" + height + "）的可通行窗口");
+            throw new IllegalStateException("官方地图中找不到可容纳当前场景（" + width + "x" + height + "）的可通行锚点");
         }
         return best;
     }
 
     /**
-     * 判断窗口是否能放下规格中的起始格，并且规格里未强制封锁的格在原图上可通行。
+     * 判断锚点处能否放下规格中的起始格，并且规格里未强制封锁的格在原图上可通行。
      *
      * @param grid 栅格
      * @param spec 规格
-     * @param originX 窗口原点 X
-     * @param originY 窗口原点 Y
+     * @param originX 锚点 X
+     * @param originY 锚点 Y
      * @return 若可放置返回 {@code true}
      */
-    private static boolean windowFits(
+    private static boolean padFits(
             TerrainGrid grid, SyntheticWorldSpec spec, int originX, int originY) {
         for (int playerId = 0; playerId < spec.playerCount(); playerId++) {
-            int cellX = spec.startingCellX(playerId);
-            int cellY = spec.startingCellY(playerId);
-            if (grid.visual(originX + cellX, originY + cellY).blocked) {
+            int cellX = originX + spec.startingCellX(playerId);
+            int cellY = originY + spec.startingCellY(playerId);
+            if (!grid.contains(cellX, cellY) || grid.visual(cellX, cellY).blocked) {
                 return false;
             }
         }
@@ -430,7 +450,9 @@ public final class RetailOfficialMapSupport {
                 if (isForcedBlocked(spec, x, y) || x >= spec.width() || y >= spec.height()) {
                     continue;
                 }
-                if (grid.visual(originX + x, originY + y).blocked) {
+                int cellX = originX + x;
+                int cellY = originY + y;
+                if (!grid.contains(cellX, cellY) || grid.visual(cellX, cellY).blocked) {
                     return false;
                 }
             }
@@ -439,7 +461,7 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 计算窗口的多样性分数：模板种类、水域与陆地并存时加分，并略微偏好靠近可玩区中心的窗口。
+     * 计算锚点附近的多样性分数：模板种类、水域与陆地并存时加分，并略微偏好靠近可玩区中心的位置。
      *
      * @param grid 栅格
      * @param originX 原点 X
@@ -448,8 +470,7 @@ public final class RetailOfficialMapSupport {
      * @param height 高
      * @return 分数
      */
-    private static int scoreWindow(
-            TerrainGrid grid, int originX, int originY, int width, int height) {
+    private static int scorePad(TerrainGrid grid, int originX, int originY, int width, int height) {
         LinkedHashSet<String> names = new LinkedHashSet<>();
         int water = 0;
         int land = 0;
@@ -485,8 +506,8 @@ public final class RetailOfficialMapSupport {
      * 判断场景规格是否把该相对格强制设为障碍（例如绕障墙）。
      *
      * @param spec 规格
-     * @param cellX 窗口内 X
-     * @param cellY 窗口内 Y
+     * @param cellX 锚点内 X
+     * @param cellY 锚点内 Y
      * @return 若强制封锁返回 {@code true}
      */
     private static boolean isForcedBlocked(SyntheticWorldSpec spec, int cellX, int cellY) {
@@ -501,9 +522,51 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 把窗口用到的 TMP 注册进场景资源表，并始终注册 clear 模板作为空洞回填。
+     * 把场景规格平移到全图上的锚点，使模拟世界与完整地图同尺寸。
      *
-     * @param library 零售库
+     * @param spec 原始规格
+     * @param mapId 地图标识
+     * @param width 全图宽
+     * @param height 全图高
+     * @param pad 锚点
+     * @return 新规格
+     */
+    private static SyntheticWorldSpec embedSpec(
+            SyntheticWorldSpec spec, AssetId mapId, int width, int height, Window pad) {
+        int players = spec.playerCount();
+        int[] factions = new int[players];
+        int[] startsX = new int[players];
+        int[] startsY = new int[players];
+        for (int i = 0; i < players; i++) {
+            factions[i] = spec.factionId(i);
+            startsX[i] = spec.startingCellX(i) + pad.originX();
+            startsY[i] = spec.startingCellY(i) + pad.originY();
+        }
+        int[] blockedX = spec.blockedXs();
+        int[] blockedY = spec.blockedYs();
+        int[] movedX = new int[blockedX.length];
+        int[] movedY = new int[blockedY.length];
+        for (int i = 0; i < blockedX.length; i++) {
+            movedX[i] = blockedX[i] + pad.originX();
+            movedY[i] = blockedY[i] + pad.originY();
+        }
+        return new SyntheticWorldSpec(
+                mapId,
+                width,
+                height,
+                factions,
+                startsX,
+                startsY,
+                spec.randomSeed(),
+                spec.startingResources(),
+                movedX,
+                movedY);
+    }
+
+    /**
+     * 把全图用到的 TMP 注册进场景资源表，并始终注册 clear 模板作为空洞回填。
+     *
+     * @param library 库
      * @param assets 资源构建器
      * @param used 用到的条目名
      * @param profile 剧场
@@ -524,7 +587,7 @@ public final class RetailOfficialMapSupport {
             Optional<RetailMixLibrary.LocatedEntry> found = library.find(name);
             if (found.isEmpty()) {
                 if (used.contains(name)) {
-                    throw new IllegalStateException("零售等距 MIX 中找不到地形模板 " + name);
+                    throw new IllegalStateException("找不到地形模板 " + name);
                 }
                 continue;
             }
@@ -536,54 +599,481 @@ public final class RetailOfficialMapSupport {
         return List.copyOf(loaded);
     }
 
-    /** 可玩区域的栅格。 */
+    /**
+     * 解码覆层包和 {@code [Terrain]} 物件，并把能找到的 SHP（含阴影帧）登记到资源表。
+     *
+     * @param library 库
+     * @param assets 资源构建器
+     * @param document 地图
+     * @param profile 剧场
+     * @return 物件集合
+     */
+    private static ObjectPalette loadMapObjects(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            YrMapDocument document,
+            TheaterProfile profile)
+            throws IOException {
+        IniDocument rules = loadMergedIni(library, "rules.ini", "rulesmd.ini");
+        IniDocument art = loadMergedIni(library, "art.ini", "artmd.ini");
+        Map<Integer, String> overlayNames = overlayTypeNames(rules);
+        Map<String, ShpFile> sprites = new HashMap<>();
+        LinkedHashSet<String> loadedNames = new LinkedHashSet<>();
+        List<SpritePlacement> placements = new ArrayList<>();
+        int overlayCells = 0;
+        int skipped = 0;
+        Optional<IniSection> overlaySection = document.section("OverlayPack");
+        Optional<IniSection> overlayDataSection = document.section("OverlayDataPack");
+        if (overlaySection.isPresent()) {
+            int stride =
+                    OverlayPack.strideForMap(document.size().width(), document.size().height());
+            NumberedPayload overlayKeys =
+                    numberedKeys(overlaySection.get(), document.sourceLabel() + " 的 OverlayPack");
+            byte[] types =
+                    OverlayPack.decode(
+                            overlayKeys.numbers, overlayKeys.payloads, "OverlayPack", stride);
+            byte[] frames = new byte[types.length];
+            if (overlayDataSection.isPresent()) {
+                NumberedPayload dataKeys =
+                        numberedKeys(
+                                overlayDataSection.get(),
+                                document.sourceLabel() + " 的 OverlayDataPack");
+                frames =
+                        OverlayPack.decode(
+                                dataKeys.numbers, dataKeys.payloads, "OverlayDataPack", stride);
+            }
+            for (int ry = 0; ry < stride; ry++) {
+                for (int rx = 0; rx < stride; rx++) {
+                    int type = OverlayPack.valueAt(types, stride, rx, ry);
+                    if (type == OverlayPack.EMPTY) {
+                        continue;
+                    }
+                    if (!IsoCoordinates.projectsOnto(rx, ry, document.size())) {
+                        continue;
+                    }
+                    String typeName = overlayNames.get(type);
+                    if (typeName == null || typeName.isBlank()) {
+                        skipped++;
+                        continue;
+                    }
+                    int frame = OverlayPack.valueAt(frames, stride, rx, ry);
+                    if (frame == OverlayPack.EMPTY) {
+                        frame = 0;
+                    }
+                    ResolvedSprite sprite =
+                            resolveSprite(
+                                    library,
+                                    assets,
+                                    sprites,
+                                    loadedNames,
+                                    rules,
+                                    art,
+                                    profile,
+                                    typeName);
+                    if (sprite == null) {
+                        skipped++;
+                        continue;
+                    }
+                    overlayCells++;
+                    addObjectSprites(
+                            placements,
+                            IsoCoordinates.worldX(rx, ry, document.size()),
+                            IsoCoordinates.worldY(rx, ry, document.size()),
+                            sprite,
+                            frame);
+                }
+            }
+        }
+        int terrainObjects = 0;
+        Optional<IniSection> terrain = document.section("Terrain");
+        if (terrain.isPresent()) {
+            List<String> keys = terrain.get().keyNames();
+            for (int i = 0; i < keys.size(); i++) {
+                String key = keys.get(i);
+                int packed;
+                try {
+                    packed = Integer.parseInt(key);
+                } catch (NumberFormatException ex) {
+                    continue;
+                }
+                int isoX = IsoCoordinates.packedIsoX(packed);
+                int isoY = IsoCoordinates.packedIsoY(packed);
+                if (!IsoCoordinates.projectsOnto(isoX, isoY, document.size())) {
+                    continue;
+                }
+                String typeName = terrain.get().get(key).orElse("").strip();
+                if (typeName.isEmpty()) {
+                    skipped++;
+                    continue;
+                }
+                ResolvedSprite sprite =
+                        resolveSprite(
+                                library,
+                                assets,
+                                sprites,
+                                loadedNames,
+                                rules,
+                                art,
+                                profile,
+                                typeName);
+                if (sprite == null) {
+                    skipped++;
+                    continue;
+                }
+                terrainObjects++;
+                addObjectSprites(
+                        placements,
+                        IsoCoordinates.worldX(isoX, isoY, document.size()),
+                        IsoCoordinates.worldY(isoX, isoY, document.size()),
+                        sprite,
+                        0);
+            }
+        }
+        int shadows = 0;
+        for (int i = 0; i < placements.size(); i++) {
+            if (placements.get(i).z() == SHADOW_Z) {
+                shadows++;
+            }
+        }
+        if (terrain.isPresent() && terrain.get().keyNames().size() > 0 && terrainObjects == 0) {
+            throw new IllegalStateException(document.sourceLabel() + " 的 [Terrain] 物件全部无法解析或找不到图像");
+        }
+        return new ObjectPalette(
+                List.copyOf(placements),
+                List.copyOf(loadedNames),
+                overlayCells,
+                terrainObjects,
+                shadows,
+                skipped);
+    }
+
+    /**
+     * 按规则中的图像名和艺术节标志查找并注册一帧可画的 SHP。
+     *
+     * @param library 库
+     * @param assets 资源
+     * @param cache 已解析精灵
+     * @param loadedNames 已注册文件名
+     * @param rules 规则文档，可为 {@code null}
+     * @param art 艺术文档，可为 {@code null}
+     * @param profile 剧场
+     * @param typeName 类型名
+     * @return 精灵；找不到时为 {@code null}
+     */
+    private static ResolvedSprite resolveSprite(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            Map<String, ShpFile> cache,
+            Set<String> loadedNames,
+            IniDocument rules,
+            IniDocument art,
+            TheaterProfile profile,
+            String typeName) {
+        String image = typeName;
+        if (rules != null) {
+            Optional<IniSection> section = rules.section(typeName);
+            if (section.isPresent()) {
+                String listed = section.get().get("Image").orElse("").strip();
+                if (!listed.isEmpty()) {
+                    image = listed;
+                }
+            }
+        }
+        boolean newTheater = false;
+        if (art != null) {
+            Optional<IniSection> artSection = art.section(typeName);
+            if (artSection.isEmpty()) {
+                artSection = art.section(image);
+            }
+            if (artSection.isPresent()) {
+                newTheater = artSection.get().getBoolean("NewTheater", false);
+                String artImage = artSection.get().get("Image").orElse("").strip();
+                if (!artImage.isEmpty()) {
+                    image = artImage;
+                }
+            }
+        }
+        List<String> names =
+                TheaterSpriteNames.temperateObjectCandidates(
+                        image, newTheater, profile.tileSuffix());
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            ShpFile existing = cache.get(name);
+            if (existing != null) {
+                return new ResolvedSprite(existing);
+            }
+            Optional<RetailMixLibrary.LocatedEntry> found = library.find(name);
+            if (found.isEmpty()) {
+                continue;
+            }
+            ShpFile shp = ShpFile.parse(AssetId.of(AssetKind.SHP, name), found.get().bytes());
+            assets.addSprite(shp);
+            cache.put(name, shp);
+            loadedNames.add(name);
+            return new ResolvedSprite(shp);
+        }
+        return null;
+    }
+
+    /**
+     * 在同一世界坐标叠画可选的阴影帧和主体帧。
+     *
+     * <p>当精灵帧数为偶数时，后半段视为阴影：主体帧 {@code frame} 对应阴影帧 {@code frame + frameCount / 2}。这与温带树木（2
+     * 帧）和动画矿树（22 帧）的原版编排一致。
+     *
+     * @param placements 目标列表
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param sprite 精灵
+     * @param frame 主体帧；越界时回退到 0
+     */
+    private static void addObjectSprites(
+            List<SpritePlacement> placements,
+            float worldX,
+            float worldY,
+            ResolvedSprite sprite,
+            int frame) {
+        ShpFile shp = sprite.file;
+        int body = frame;
+        if (body < 0 || body >= shp.frameCount()) {
+            body = 0;
+        }
+        int shadow = -1;
+        if ((shp.frameCount() & 1) == 0 && shp.frameCount() >= 2) {
+            int half = shp.frameCount() / 2;
+            if (body < half) {
+                shadow = body + half;
+            }
+        }
+        if (shadow >= 0) {
+            placements.add(
+                    new SpritePlacement(
+                            worldX, worldY, shp.id(), shadow, SHADOW_Z, SHADOW_PALETTE_ID));
+        }
+        placements.add(
+                new SpritePlacement(
+                        worldX,
+                        worldY,
+                        shp.id(),
+                        body,
+                        OBJECT_Z,
+                        RetailSceneAssets.TERRAIN_PALETTE_ID));
+    }
+
+    /**
+     * 从 {@code [OverlayTypes]} 读取类型编号到名称的对照。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @return 对照表，永不为 {@code null}
+     */
+    private static Map<Integer, String> overlayTypeNames(IniDocument rules) {
+        Map<Integer, String> names = new HashMap<>();
+        if (rules == null) {
+            return names;
+        }
+        Optional<IniSection> section = rules.section("OverlayTypes");
+        if (section.isEmpty()) {
+            return names;
+        }
+        List<String> keys = section.get().keyNames();
+        for (int i = 0; i < keys.size(); i++) {
+            String key = keys.get(i);
+            try {
+                int id = Integer.parseInt(key);
+                String name = section.get().get(key).orElse("").strip();
+                if (!name.isEmpty()) {
+                    names.put(id, name);
+                }
+            } catch (NumberFormatException ignored) {
+                // 跳过不能解析为编号的键。
+            }
+        }
+        return names;
+    }
+
+    /**
+     * 按顺序合并若干 INI 文档；缺失的文件会被跳过。
+     *
+     * @param library 库
+     * @param names 文件名
+     * @return 合并结果；全部缺失时为 {@code null}
+     */
+    private static IniDocument loadMergedIni(RetailMixLibrary library, String... names)
+            throws IOException {
+        IniDocument merged = null;
+        for (int i = 0; i < names.length; i++) {
+            Optional<RetailMixLibrary.LocatedEntry> found = library.find(names[i]);
+            if (found.isEmpty()) {
+                continue;
+            }
+            IniDocument document =
+                    IniParser.parse(
+                            new StringReader(
+                                    new String(
+                                            found.get().bytes().toByteArray(),
+                                            StandardCharsets.ISO_8859_1)));
+            merged = merged == null ? document : merged.merge(document);
+        }
+        return merged;
+    }
+
+    /**
+     * 抽出节里所有编号键及其载荷。
+     *
+     * @param section 节
+     * @param label 错误说明
+     * @return 编号与载荷
+     */
+    private static NumberedPayload numberedKeys(IniSection section, String label) {
+        List<String> names = section.keyNames();
+        int[] numbers = new int[names.size()];
+        String[] payloads = new String[names.size()];
+        int count = 0;
+        for (int i = 0; i < names.size(); i++) {
+            String key = names.get(i);
+            try {
+                numbers[count] = Integer.parseInt(key);
+            } catch (NumberFormatException ex) {
+                continue;
+            }
+            payloads[count] = section.get(key).orElse("").strip();
+            if (payloads[count].isEmpty()) {
+                throw new AssetFormatException(label + " 键 " + key + " 为空");
+            }
+            count++;
+        }
+        if (count == 0) {
+            throw new IllegalStateException(label + " 没有编号键");
+        }
+        if (count != numbers.length) {
+            int[] trimmedNumbers = new int[count];
+            String[] trimmedPayloads = new String[count];
+            System.arraycopy(numbers, 0, trimmedNumbers, 0, count);
+            System.arraycopy(payloads, 0, trimmedPayloads, 0, count);
+            numbers = trimmedNumbers;
+            payloads = trimmedPayloads;
+        }
+        return new NumberedPayload(numbers, payloads);
+    }
+
+    /** 编号 Base64 片段。 */
+    private static final class NumberedPayload {
+        private final int[] numbers;
+        private final String[] payloads;
+
+        private NumberedPayload(int[] numbers, String[] payloads) {
+            this.numbers = numbers;
+            this.payloads = payloads;
+        }
+    }
+
+    /** 已解析的地图物件精灵。 */
+    private static final class ResolvedSprite {
+        private final ShpFile file;
+
+        private ResolvedSprite(ShpFile file) {
+            this.file = file;
+        }
+    }
+
+    /** 地图物件汇总。 */
+    private static final class ObjectPalette {
+        private final List<SpritePlacement> sprites;
+        private final List<String> loadedNames;
+        private final int overlayCells;
+        private final int terrainObjects;
+        private final int shadows;
+        private final int skipped;
+
+        private ObjectPalette(
+                List<SpritePlacement> sprites,
+                List<String> loadedNames,
+                int overlayCells,
+                int terrainObjects,
+                int shadows,
+                int skipped) {
+            this.sprites = sprites;
+            this.loadedNames = loadedNames;
+            this.overlayCells = overlayCells;
+            this.terrainObjects = terrainObjects;
+            this.shadows = shadows;
+            this.skipped = skipped;
+        }
+    }
+
+    /**
+     * 登记一盘用于阴影帧的深色调色盘。
+     *
+     * @param assets 资源构建器
+     */
+    private static void registerShadowPalette(MemorySceneAssets.Builder assets) {
+        int[] reds = new int[256];
+        int[] greens = new int[256];
+        int[] blues = new int[256];
+        for (int i = 1; i < 256; i++) {
+            reds[i] = 0x18;
+            greens[i] = 0x18;
+            blues[i] = 0x20;
+        }
+        assets.addPalette(PalFile.ofRgb(SHADOW_PALETTE_ID, reds, greens, blues));
+    }
+
+    /**
+     * 用 clear 模板填上没有画到的格子，避免全图出现背景色镂空。
+     *
+     * @param placements 单元格阵列
+     * @param templates 已注册模板
+     * @param profile 剧场
+     */
+    private static void holeFill(
+            CellPlacement[][] placements, Map<String, TmpFile> templates, TheaterProfile profile) {
+        String clearName = "clear01" + profile.tileSuffix();
+        TmpFile clear = templates.get(clearName);
+        if (clear == null || clear.tileAt(0, 0).isEmpty()) {
+            return;
+        }
+        AssetId clearId = AssetId.of(AssetKind.TMP, clearName);
+        for (int y = 0; y < placements.length; y++) {
+            for (int x = 0; x < placements[y].length; x++) {
+                if (placements[y][x] != null) {
+                    continue;
+                }
+                placements[y][x] =
+                        new CellPlacement(
+                                x, y, clearId, 0, 0, 0, RetailSceneAssets.TERRAIN_PALETTE_ID);
+            }
+        }
+    }
+
+    /** 全图栅格。 */
     private static final class TerrainGrid {
-        private final MapSize local;
+        private final MapSize size;
         private final CellVisual[][] cells;
 
-        /**
-         * 构造栅格。
-         *
-         * @param local 可玩矩形
-         * @param cells 外观
-         */
-        private TerrainGrid(MapSize local, CellVisual[][] cells) {
-            this.local = local;
+        private TerrainGrid(MapSize size, CellVisual[][] cells) {
+            this.size = size;
             this.cells = cells;
         }
 
-        /**
-         * 返回可玩宽度。
-         *
-         * @return 宽度
-         */
         private int width() {
-            return local.width();
+            return size.width();
         }
 
-        /**
-         * 返回可玩高度。
-         *
-         * @return 高度
-         */
         private int height() {
-            return local.height();
+            return size.height();
         }
 
-        /**
-         * 读取一格外观。
-         *
-         * @param x 局部 X
-         * @param y 局部 Y
-         * @return 外观
-         */
+        private boolean contains(int x, int y) {
+            return size.contains(x, y);
+        }
+
         private CellVisual visual(int x, int y) {
             return cells[y][x];
         }
     }
 
     /**
-     * 一个已选窗口。
+     * 一个已选锚点。
      *
      * @param originX 原点 X
      * @param originY 原点 Y
@@ -598,13 +1088,6 @@ public final class RetailOfficialMapSupport {
         private final int subTile;
         private final boolean blocked;
 
-        /**
-         * 构造外观。
-         *
-         * @param entryName 条目名，可以为 {@code null}
-         * @param subTile 子图块线性编号
-         * @param blocked 是否封锁
-         */
         private CellVisual(String entryName, int subTile, boolean blocked) {
             this.entryName = entryName;
             this.subTile = subTile;

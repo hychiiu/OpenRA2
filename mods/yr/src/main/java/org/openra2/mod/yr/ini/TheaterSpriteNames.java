@@ -82,6 +82,48 @@ public final class TheaterSpriteNames {
     }
 
     /**
+     * 给出温带地形物件或覆层的查找顺序。
+     *
+     * <p>{@code Theater=yes} 的物件通常使用剧场后缀（温带为 {@code .tem}）。{@code NewTheater=yes} 时仍先试第二个字母为 {@code
+     * t} 的 SHP，再试通用 {@code g}，并附带剧场后缀的同样变体，以免漏掉只存在于剧场包中的文件。
+     *
+     * @param image 逻辑图像名，不得为 {@code null}
+     * @param newTheater 是否启用 {@code NewTheater}
+     * @param theaterSuffix 剧场后缀，例如 {@code .tem}，不得为 {@code null} 或空白
+     * @return 按优先顺序排列的文件名，永不为 {@code null} 或空
+     * @throws NullPointerException 若 {@code image} 或 {@code theaterSuffix} 为 {@code null}
+     * @throws IllegalArgumentException 若名称为空白
+     */
+    public static List<String> temperateObjectCandidates(
+            String image, boolean newTheater, String theaterSuffix) {
+        Objects.requireNonNull(theaterSuffix, "theaterSuffix");
+        String suffix = theaterSuffix.strip().toLowerCase(Locale.ROOT);
+        if (suffix.isEmpty()) {
+            throw new IllegalArgumentException("剧场后缀不能为空白");
+        }
+        if (suffix.charAt(0) != '.') {
+            suffix = "." + suffix;
+        }
+        List<String> names = new ArrayList<>();
+        if (newTheater) {
+            addUnique(names, applyTheater(image, TEMPERATE));
+            addUnique(names, applyTheater(image, GENERIC));
+            String stem = stemOf(image);
+            if (stem.length() >= 2) {
+                addUnique(
+                        names,
+                        stem.charAt(0) + String.valueOf(TEMPERATE) + stem.substring(2) + suffix);
+                addUnique(
+                        names,
+                        stem.charAt(0) + String.valueOf(GENERIC) + stem.substring(2) + suffix);
+            }
+        }
+        addUnique(names, stemOf(image) + suffix);
+        addUnique(names, shpFileName(image));
+        return List.copyOf(names);
+    }
+
+    /**
      * 返回去掉扩展名并转为小写的词干。
      *
      * @param image 逻辑图像名，不得为 {@code null} 或空白

@@ -657,7 +657,8 @@ public final class InspectApplication {
     /**
      * 把 retail-png 改写为带原版资源开关的 sim-png 参数。
      *
-     * <p>默认场景为 place、叠画侧边栏，并使用更大的视口。若调用方已经指定了这些参数，则保留已有值。
+     * <p>默认场景为 place、叠画侧边栏。未指定 {@code --width} / {@code --height} 时，由 sim-png
+     * 按完整地图的包围盒自动选择画布；若调用方已经指定尺寸，则保留已有值。视口明显大于地图时把地图居中，周围用背景色铺满，不拉伸、不拼接地形。
      *
      * @param args 原始参数
      * @return 改写后的参数
@@ -666,8 +667,6 @@ public final class InspectApplication {
         boolean hasScenario = false;
         boolean hasSidebar = false;
         boolean hasRetail = false;
-        boolean hasWidth = false;
-        boolean hasHeight = false;
         for (int i = 1; i < args.length; i++) {
             if ("--scenario".equals(args[i])) {
                 hasScenario = true;
@@ -675,18 +674,9 @@ public final class InspectApplication {
                 hasSidebar = true;
             } else if ("--retail".equals(args[i]) || "--retail-dir".equals(args[i])) {
                 hasRetail = true;
-            } else if ("--width".equals(args[i])) {
-                hasWidth = true;
-            } else if ("--height".equals(args[i])) {
-                hasHeight = true;
             }
         }
-        int extra =
-                (hasScenario ? 0 : 2)
-                        + (hasSidebar ? 0 : 1)
-                        + (hasRetail ? 0 : 1)
-                        + (hasWidth ? 0 : 2)
-                        + (hasHeight ? 0 : 2);
+        int extra = (hasScenario ? 0 : 2) + (hasSidebar ? 0 : 1) + (hasRetail ? 0 : 1);
         String[] rewritten = new String[args.length + extra];
         rewritten[0] = "sim-png";
         System.arraycopy(args, 1, rewritten, 1, args.length - 1);
@@ -700,14 +690,6 @@ public final class InspectApplication {
         }
         if (!hasRetail) {
             rewritten[index++] = "--retail";
-        }
-        if (!hasWidth) {
-            rewritten[index++] = "--width";
-            rewritten[index++] = Integer.toString(SimPngCommand.DEFAULT_RETAIL_WIDTH);
-        }
-        if (!hasHeight) {
-            rewritten[index++] = "--height";
-            rewritten[index++] = Integer.toString(SimPngCommand.DEFAULT_RETAIL_HEIGHT);
         }
         return rewritten;
     }

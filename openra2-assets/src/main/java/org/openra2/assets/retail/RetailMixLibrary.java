@@ -26,6 +26,7 @@ public final class RetailMixLibrary {
             List.of(
                     "cache.mix",
                     "isotemp.mix",
+                    "temperat.mix",
                     "conquer.mix",
                     "generic.mix",
                     "local.mix",

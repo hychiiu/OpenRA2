@@ -653,13 +653,102 @@ final class InspectApplicationTest {
         assertTrue(out.toString().contains("language.mix/cameo.mix::powricon.shp"));
         assertFalse(out.toString().contains("SyntheticSidebarSkin"));
         BufferedImage image = ImageIO.read(output.toFile());
-        assertEquals(SimPngCommand.DEFAULT_RETAIL_WIDTH, image.getWidth());
-        assertEquals(SimPngCommand.DEFAULT_RETAIL_HEIGHT, image.getHeight());
+        assertTrue(image.getWidth() > SimPngCommand.DEFAULT_RETAIL_WIDTH, out.toString());
+        assertTrue(image.getHeight() > SimPngCommand.DEFAULT_RETAIL_HEIGHT, out.toString());
+        assertTrue(out.toString().contains("size=89x88"), out.toString());
+        assertTrue(out.toString().contains("terrain-objects="), out.toString());
+        assertFalse(out.toString().contains("terrain-objects=0"), out.toString());
+        assertTrue(out.toString().contains("overlays="), out.toString());
+        assertTrue(out.toString().contains("shadows="), out.toString());
+        assertFalse(out.toString().contains("shadows=0"), out.toString());
+        assertTrue(
+                out.toString().contains("tree21.tem") || out.toString().contains("tree22.tem"),
+                out.toString());
         assertFalse(isUniformArgb(image, SyntheticIsoScenes.DEFAULT_BACKGROUND));
         assertFalse(isOnlySyntheticDemoColors(image));
         int sidebarLeft = image.getWidth() - RetailUiAssets.SIDEBAR_WIDTH;
         assertFalse(isMostlySyntheticSidebar(image, sidebarLeft));
         assertTrue(uniqueColors(image, sidebarLeft) > 16);
+    }
+
+    @Test
+    void retailPngRendersASecondOfficialMapAtADifferentSize() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版游戏目录（例如 GitHub CI 无 /workspace/yr-retail），跳过第二张官方图校验");
+        Path output = tempDirectory.resolve("openra2-retail-riverram.png");
+        StringWriter out = new StringWriter();
+        StringWriter error = new StringWriter();
+        int code =
+                new InspectApplication()
+                        .run(
+                                new String[] {
+                                    "retail-png",
+                                    output.toString(),
+                                    "--retail-dir",
+                                    RetailPaths.require().toString(),
+                                    "--map",
+                                    "RiverRam",
+                                    "--scenario",
+                                    "path"
+                                },
+                                new PrintWriter(out, true),
+                                new PrintWriter(error, true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code, error.toString());
+        assertTrue(out.toString().contains("retail-map=RiverRam"), out.toString());
+        assertTrue(out.toString().contains("size=52x61"), out.toString());
+        assertTrue(out.toString().contains("terrain-objects="), out.toString());
+        assertFalse(out.toString().contains("terrain-objects=0"), out.toString());
+        BufferedImage image = ImageIO.read(output.toFile());
+        assertTrue(image.getWidth() > SimPngCommand.DEFAULT_RETAIL_WIDTH, out.toString());
+        assertTrue(image.getHeight() > 1000, out.toString());
+        assertFalse(isUniformArgb(image, SyntheticIsoScenes.DEFAULT_BACKGROUND));
+        int sidebarLeft = image.getWidth() - RetailUiAssets.SIDEBAR_WIDTH;
+        assertFalse(isMostlySyntheticSidebar(image, sidebarLeft));
+    }
+
+    @Test
+    void retailPngCentersASmallerMapWhenTheViewportIsLarger() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版游戏目录（例如 GitHub CI 无 /workspace/yr-retail），跳过大视口边界校验");
+        Path output = tempDirectory.resolve("openra2-retail-riverram-wide.png");
+        StringWriter out = new StringWriter();
+        StringWriter error = new StringWriter();
+        int width = 5000;
+        int height = 3000;
+        int code =
+                new InspectApplication()
+                        .run(
+                                new String[] {
+                                    "retail-png",
+                                    output.toString(),
+                                    "--retail-dir",
+                                    RetailPaths.require().toString(),
+                                    "--map",
+                                    "RiverRam",
+                                    "--scenario",
+                                    "path",
+                                    "--width",
+                                    Integer.toString(width),
+                                    "--height",
+                                    Integer.toString(height)
+                                },
+                                new PrintWriter(out, true),
+                                new PrintWriter(error, true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code, error.toString());
+        BufferedImage image = ImageIO.read(output.toFile());
+        assertEquals(width, image.getWidth());
+        assertEquals(height, image.getHeight());
+        int background = SyntheticIsoScenes.DEFAULT_BACKGROUND;
+        int inset = 8;
+        int sidebarLeft = image.getWidth() - RetailUiAssets.SIDEBAR_WIDTH;
+        assertEquals(background, image.getRGB(inset, inset));
+        assertEquals(background, image.getRGB(sidebarLeft - 1 - inset, inset));
+        assertEquals(background, image.getRGB(inset, height - 1 - inset));
+        assertEquals(background, image.getRGB(sidebarLeft - 1 - inset, height - 1 - inset));
+        assertFalse(isUniformArgb(image, background));
+        assertFalse(isMostlySyntheticSidebar(image, sidebarLeft));
     }
 
     private static boolean isUniformArgb(BufferedImage image, int argb) {

@@ -1,8 +1,6 @@
 package org.openra2.assets.pack;
 
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import org.openra2.assets.AssetFormatException;
@@ -38,43 +36,9 @@ public final class IsoMapPack5 {
             throw new IllegalArgumentException(
                     "IsoMapPack5 编号与载荷数量不一致: " + numbers.length + " / " + payloads.length);
         }
-        byte[] packed = decodeBase64(numbers, payloads);
+        byte[] packed = NumberedBase64.decode(numbers, payloads, "IsoMapPack5");
         byte[] unpacked = Format5Pack.unpack(packed);
         return parseRecords(unpacked);
-    }
-
-    /**
-     * 把编号键按数值顺序拼接并做 Base64 解码。
-     *
-     * @param numbers 编号
-     * @param payloads 载荷
-     * @return 压缩字节
-     */
-    static byte[] decodeBase64(int[] numbers, String[] payloads) {
-        int count = numbers.length;
-        if (count == 0) {
-            throw new IllegalArgumentException("IsoMapPack5 节没有编号的 Base64 键");
-        }
-        Integer[] order = new Integer[count];
-        for (int i = 0; i < count; i++) {
-            Objects.requireNonNull(payloads[i], "payloads");
-            order[i] = i;
-        }
-        Arrays.sort(order, (a, b) -> Integer.compare(numbers[a], numbers[b]));
-        StringBuilder joined = new StringBuilder();
-        for (int i = 0; i < count; i++) {
-            joined.append(payloads[order[i]].strip());
-        }
-        String raw = joined.toString();
-        int pad = (4 - (raw.length() % 4)) % 4;
-        if (pad != 0) {
-            raw = raw + "=".repeat(pad);
-        }
-        try {
-            return Base64.getDecoder().decode(raw);
-        } catch (IllegalArgumentException ex) {
-            throw new AssetFormatException("IsoMapPack5 的 Base64 无法解码", ex);
-        }
     }
 
     /**

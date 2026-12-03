@@ -75,6 +75,12 @@ final class RetailMixLibraryTest {
         assertTrue(library.openedArchiveNames().contains("generic.mix"));
 
         assertTrue(library.openedArchiveNames().contains("local.mix"));
+        assertTrue(library.openedArchiveNames().contains("temperat.mix"));
+        RetailMixLibrary.LocatedEntry tree = library.require("tree21.tem");
+        assertEquals("temperat.mix", tree.archiveName());
+        ShpFile treeSprite = ShpFile.parse(AssetId.of(AssetKind.SHP, "tree21.tem"), tree.bytes());
+        assertEquals(2, treeSprite.frameCount());
+        assertTrue(hasOpaqueSprite(treeSprite, 0));
     }
 
     @Test

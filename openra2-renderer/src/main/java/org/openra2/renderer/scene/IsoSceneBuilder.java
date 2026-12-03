@@ -50,6 +50,37 @@ public final class IsoSceneBuilder {
     }
 
     /**
+     * 在原点为零、指定缩放时测量场景的屏幕包围盒。
+     *
+     * <p>用于在尚未选定画布尺寸时先量出完整地图需要的像素范围。包围盒不会拉伸或拼接地形。
+     *
+     * @param zoom 缩放，必须为正的有限值
+     * @param scene 场景，不得为 {@code null}
+     * @param assets 资源表，不得为 {@code null}
+     * @return 屏幕包围盒，永不为 {@code null}
+     * @throws NullPointerException 若场景或资源为 {@code null}
+     * @throws IllegalArgumentException 若缩放不合法，或场景中没有任何绘制项
+     * @throws org.openra2.renderer.api.RenderException 若引用的资源或图块不存在
+     */
+    public static ScreenBounds measure(float zoom, IsoScene scene, SceneAssets assets) {
+        Objects.requireNonNull(scene, "scene");
+        Objects.requireNonNull(assets, "assets");
+        if (!(zoom > 0.0f) || Float.isInfinite(zoom)) {
+            throw new IllegalArgumentException("缩放必须是正的有限值: " + zoom);
+        }
+        if (scene.cells().isEmpty() && scene.sprites().isEmpty()) {
+            throw new IllegalArgumentException("不能为空白场景测量包围盒");
+        }
+        Camera camera = Camera.classicRa2(1, 1);
+        camera.setZoom(zoom);
+        camera.setOrigin(0.0f, 0.0f);
+        Bounds bounds = new Bounds();
+        collectTerrain(camera, scene, assets, null, bounds);
+        collectSprites(camera, scene, assets, null, bounds);
+        return new ScreenBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
+    }
+
+    /**
      * 收集地形绘制项，同时更新包围盒或写入计划。
      *
      * @param camera 摄像机
@@ -142,6 +173,35 @@ public final class IsoSceneBuilder {
             if (bounds != null) {
                 bounds.include(anchorX, anchorY, width * zoom, height * zoom);
             }
+        }
+    }
+
+    /**
+     * 场景在原点为零时的屏幕包围盒。
+     *
+     * @param minX 左缘
+     * @param minY 上缘
+     * @param maxX 右缘
+     * @param maxY 下缘
+     */
+    public record ScreenBounds(float minX, float minY, float maxX, float maxY) {
+
+        /**
+         * 返回包围盒宽度。
+         *
+         * @return 宽度，恒为非负
+         */
+        public float width() {
+            return maxX - minX;
+        }
+
+        /**
+         * 返回包围盒高度。
+         *
+         * @return 高度，恒为非负
+         */
+        public float height() {
+            return maxY - minY;
         }
     }
 

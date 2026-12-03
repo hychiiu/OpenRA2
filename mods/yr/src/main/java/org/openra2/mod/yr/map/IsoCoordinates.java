@@ -69,6 +69,85 @@ public final class IsoCoordinates {
     }
 
     /**
+     * 原版 {@code [Terrain]}、{@code [Waypoints]} 和 {@code [CellTags]} 在 {@code NewINIFormat=4} 时用
+     * {@code ry * 1000 + rx} 表示一个等距格。
+     *
+     * @param key 编号，必须为非负
+     * @return 等距 X（{@code rx}）
+     * @throws IllegalArgumentException 若编号为负
+     */
+    public static int packedIsoX(int key) {
+        if (key < 0) {
+            throw new IllegalArgumentException("单元格编号不能为负: " + key);
+        }
+        return key % 1000;
+    }
+
+    /**
+     * 从 {@code ry * 1000 + rx} 取出等距 Y。
+     *
+     * @param key 编号，必须为非负
+     * @return 等距 Y（{@code ry}）
+     * @throws IllegalArgumentException 若编号为负
+     */
+    public static int packedIsoY(int key) {
+        if (key < 0) {
+            throw new IllegalArgumentException("单元格编号不能为负: " + key);
+        }
+        return key / 1000;
+    }
+
+    /**
+     * 把等距坐标换成用于绘制的世界 X（可落在半格上）。
+     *
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @param size 地图 {@code Size} 矩形，不得为 {@code null}
+     * @return 世界 X
+     * @throws NullPointerException 若 {@code size} 为 {@code null}
+     */
+    public static float worldX(int isoX, int isoY, MapSize size) {
+        if (size == null) {
+            throw new NullPointerException("size");
+        }
+        return (isoX - isoY + size.width() - 1) / 2.0f + size.originX();
+    }
+
+    /**
+     * 把等距坐标换成用于绘制的世界 Y（可落在半格上）。
+     *
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @param size 地图 {@code Size} 矩形，不得为 {@code null}
+     * @return 世界 Y
+     * @throws NullPointerException 若 {@code size} 为 {@code null}
+     */
+    public static float worldY(int isoX, int isoY, MapSize size) {
+        if (size == null) {
+            throw new NullPointerException("size");
+        }
+        return (isoX + isoY - size.width() - 1) / 2.0f + size.originY();
+    }
+
+    /**
+     * 判断等距点投影后是否落在地图矩形上，包括落在相邻单元格之间的半格。
+     *
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @param size 地图 {@code Size} 矩形，不得为 {@code null}
+     * @return 若投影落在矩形内（含半格边界）返回 {@code true}
+     * @throws NullPointerException 若 {@code size} 为 {@code null}
+     */
+    public static boolean projectsOnto(int isoX, int isoY, MapSize size) {
+        float x = worldX(isoX, isoY, size);
+        float y = worldY(isoX, isoY, size);
+        return x >= size.originX() - 0.5f
+                && y >= size.originY() - 0.5f
+                && x <= size.originX() + size.width() - 0.5f
+                && y <= size.originY() + size.height() - 0.5f;
+    }
+
+    /**
      * 矩形网格中的一个单元格。
      *
      * @param cellX 矩形 X

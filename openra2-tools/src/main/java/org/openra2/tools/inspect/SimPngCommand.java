@@ -31,12 +31,14 @@ import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.RenderException;
 import org.openra2.renderer.scene.ArgbImage;
 import org.openra2.renderer.scene.ArgbPng;
+import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoScene;
 import org.openra2.renderer.scene.IsoSceneBuilder;
 import org.openra2.renderer.scene.MemorySceneAssets;
 import org.openra2.renderer.scene.RetailSceneAssets;
 import org.openra2.renderer.scene.SceneAssets;
+import org.openra2.renderer.scene.SpritePlacement;
 import org.openra2.renderer.scene.SyntheticIsoScenes;
 import org.openra2.renderer.scene.WorldViewIsoScene;
 import org.openra2.renderer.software.SoftwareIsoSceneRenderer;
@@ -70,6 +72,9 @@ public final class SimPngCommand {
 
     /** 原版预览默认高度。 */
     public static final int DEFAULT_RETAIL_HEIGHT = 720;
+
+    /** 自动铺满完整地图时，在包围盒外侧留出的像素边距。 */
+    public static final int FULL_MAP_PADDING = 16;
 
     /** 默认移动目标单元格 X。 */
     public static final int DEFAULT_DEST_X = 3;
@@ -140,6 +145,7 @@ public final class SimPngCommand {
                             options.spec,
                             mapAssets);
             officialWorldAssets = mapAssets.build();
+            options = options.withOfficialMap(officialMap);
             simulation.load(options.spec, options.rules, officialMap.map());
         } else {
             simulation.load(options.spec, options.rules);
@@ -207,14 +213,45 @@ public final class SimPngCommand {
                             SyntheticIsoScenes.PALETTE_ID,
                             SyntheticIsoScenes.SPRITE_ID);
         }
-        Camera camera = SyntheticIsoScenes.camera(options.width, options.height, options.zoom);
+        if (officialMap != null && !officialMap.mapObjects().isEmpty()) {
+            IsoScene.Builder merged = IsoScene.builder();
+            List<CellPlacement> cells = scene.cells();
+            for (int i = 0; i < cells.size(); i++) {
+                merged.addCell(cells.get(i));
+            }
+            List<SpritePlacement> objects = officialMap.mapObjects();
+            for (int i = 0; i < objects.size(); i++) {
+                merged.addSprite(objects.get(i));
+            }
+            List<SpritePlacement> units = scene.sprites();
+            for (int i = 0; i < units.size(); i++) {
+                merged.addSprite(units.get(i));
+            }
+            scene = merged.build();
+        }
+        int width = options.width;
+        int height = options.height;
+        int sidebarWidth = options.sidebar ? RetailUiAssets.SIDEBAR_WIDTH : 0;
+        if (options.retail && !options.explicitSize) {
+            IsoSceneBuilder.ScreenBounds bounds =
+                    IsoSceneBuilder.measure(options.zoom, scene, assets);
+            int worldWidth = Math.max(1, (int) Math.ceil(bounds.width()) + FULL_MAP_PADDING * 2);
+            int worldHeight = Math.max(1, (int) Math.ceil(bounds.height()) + FULL_MAP_PADDING * 2);
+            width = worldWidth + sidebarWidth;
+            height = worldHeight;
+        }
+        if (options.sidebar && width <= sidebarWidth) {
+            throw new IllegalArgumentException("视口宽度必须大于侧边栏宽度 " + sidebarWidth + ": " + width);
+        }
+        int worldViewportWidth = width - sidebarWidth;
+        Camera camera = SyntheticIsoScenes.camera(worldViewportWidth, height, options.zoom);
         DrawPlan plan = IsoSceneBuilder.buildCentered(camera, scene, assets);
         IsoRenderRequest request =
                 new IsoRenderRequest(
                         plan,
                         assets,
-                        options.width,
-                        options.height,
+                        width,
+                        height,
                         SyntheticIsoScenes.DEFAULT_BACKGROUND,
                         options.zoom);
         ArgbImage image;
@@ -223,12 +260,7 @@ public final class SimPngCommand {
             if (options.sidebar) {
                 SnapshotUserInterface ui =
                         new SnapshotUserInterface(
-                                options.width,
-                                options.height,
-                                0,
-                                firstLivingId(world),
-                                sidebarSkin,
-                                cameosByType);
+                                width, height, 0, firstLivingId(world), sidebarSkin, cameosByType);
                 DrawPlan.Builder uiBuilder = new DrawPlan.Builder();
                 ui.contribute(world, uiBuilder);
                 renderer.renderOverlay(image, uiBuilder.build(), assets);
@@ -287,6 +319,10 @@ public final class SimPngCommand {
                 out.println(officialMap.summary());
                 out.println(
                         "retail-map-templates=" + String.join(",", officialMap.loadedTemplates()));
+                if (!officialMap.loadedSprites().isEmpty()) {
+                    out.println(
+                            "retail-map-objects=" + String.join(",", officialMap.loadedSprites()));
+                }
             }
             if (retailBundle != null) {
                 out.println(
@@ -439,6 +475,7 @@ public final class SimPngCommand {
         float zoom = DEFAULT_ZOOM;
         boolean sidebar = false;
         boolean retail = false;
+        boolean explicitSize = false;
         Path retailDir = null;
         String mapName = null;
         int index = 2;
@@ -452,9 +489,11 @@ public final class SimPngCommand {
                 index += 2;
             } else if ("--width".equals(option) && index + 1 < args.length) {
                 width = parsePositiveInt(args[index + 1], "width");
+                explicitSize = true;
                 index += 2;
             } else if ("--height".equals(option) && index + 1 < args.length) {
                 height = parsePositiveInt(args[index + 1], "height");
+                explicitSize = true;
                 index += 2;
             } else if ("--zoom".equals(option) && index + 1 < args.length) {
                 zoom = parsePositiveFloat(args[index + 1], "zoom");
@@ -489,6 +528,7 @@ public final class SimPngCommand {
                 zoom,
                 sidebar,
                 retail,
+                explicitSize,
                 retailDir,
                 mapName);
     }
@@ -597,12 +637,15 @@ public final class SimPngCommand {
             float zoom,
             boolean sidebar,
             boolean retail,
+            boolean explicitSize,
             Path retailDir,
             String mapName,
             SyntheticWorldSpec spec,
             Rules rules,
             boolean explicitTicks,
-            PlacePlan placePlan) {
+            PlacePlan placePlan,
+            int padOriginX,
+            int padOriginY) {
 
         /**
          * 按场景名称构造选项。
@@ -628,6 +671,7 @@ public final class SimPngCommand {
                 float zoom,
                 boolean sidebar,
                 boolean retail,
+                boolean explicitSize,
                 Path retailDir,
                 String mapName) {
             SyntheticWorldSpec spec;
@@ -666,12 +710,15 @@ public final class SimPngCommand {
                     zoom,
                     sidebar,
                     retail,
+                    explicitSize,
                     retailDir,
                     mapName,
                     spec,
                     rules,
                     ticksOverride != null,
-                    PlacePlan.synthetic());
+                    PlacePlan.synthetic(),
+                    0,
+                    0);
         }
 
         /**
@@ -698,12 +745,43 @@ public final class SimPngCommand {
                     zoom,
                     sidebar,
                     retail,
+                    explicitSize,
                     retailDir,
                     mapName,
                     SyntheticWorldSpec.placement(resources),
                     importedRules,
                     explicitTicks,
-                    new PlacePlan(plant.typeId(), barracks.typeId(), powerTick, barracksTick));
+                    new PlacePlan(plant.typeId(), barracks.typeId(), powerTick, barracksTick),
+                    padOriginX,
+                    padOriginY);
+        }
+
+        /**
+         * 用官方全图替换场景规格，并把放置/移动坐标平移到可玩区锚点。
+         *
+         * @param officialMap 加载结果，不得为 {@code null}
+         * @return 新选项，永不为 {@code null}
+         */
+        private Options withOfficialMap(RetailOfficialMapSupport.Session officialMap) {
+            Objects.requireNonNull(officialMap, "officialMap");
+            return new Options(
+                    output,
+                    scenario,
+                    ticks,
+                    width,
+                    height,
+                    zoom,
+                    sidebar,
+                    retail,
+                    explicitSize,
+                    retailDir,
+                    mapName,
+                    officialMap.embeddedSpec(),
+                    rules,
+                    explicitTicks,
+                    placePlan,
+                    officialMap.padOriginX(),
+                    officialMap.padOriginY());
         }
 
         /**
@@ -726,14 +804,22 @@ public final class SimPngCommand {
                         0,
                         List.of(
                                 ScenarioCommands.move(
-                                        0, ownerId, firstId, DEFAULT_DEST_X, DEFAULT_DEST_Y)));
+                                        0,
+                                        ownerId,
+                                        firstId,
+                                        DEFAULT_DEST_X + padOriginX,
+                                        DEFAULT_DEST_Y + padOriginY)));
             }
             if ("path".equals(scenario)) {
                 return CommandBatch.of(
                         0,
                         List.of(
                                 ScenarioCommands.move(
-                                        0, ownerId, firstId, PATH_DEST_X, PATH_DEST_Y)));
+                                        0,
+                                        ownerId,
+                                        firstId,
+                                        PATH_DEST_X + padOriginX,
+                                        PATH_DEST_Y + padOriginY)));
             }
             if ("attack".equals(scenario)) {
                 int targetId = initial.entityIds()[1];
@@ -774,8 +860,8 @@ public final class SimPngCommand {
                                         tick,
                                         ownerId,
                                         placePlan.powerTypeId(),
-                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_X,
-                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_Y)));
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_X + padOriginX,
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_Y + padOriginY)));
             }
             if (tick == placePlan.barracksPlaceTick()) {
                 return CommandBatch.of(
@@ -785,8 +871,8 @@ public final class SimPngCommand {
                                         tick,
                                         ownerId,
                                         placePlan.barracksTypeId(),
-                                        SyntheticWorldSpec.BARRACKS_ORIGIN_X,
-                                        SyntheticWorldSpec.BARRACKS_ORIGIN_Y)));
+                                        SyntheticWorldSpec.BARRACKS_ORIGIN_X + padOriginX,
+                                        SyntheticWorldSpec.BARRACKS_ORIGIN_Y + padOriginY)));
             }
             return CommandBatch.empty(tick);
         }

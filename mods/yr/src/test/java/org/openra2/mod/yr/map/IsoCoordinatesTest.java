@@ -39,4 +39,24 @@ final class IsoCoordinatesTest {
         assertEquals(10, compact.height());
         assertTrue(size.contains(2, 4));
     }
+
+    @Test
+    void packedKeysSplitIntoIsoAxes() {
+        assertEquals(24, IsoCoordinates.packedIsoX(100024));
+        assertEquals(100, IsoCoordinates.packedIsoY(100024));
+    }
+
+    @Test
+    void worldCoordinatesMatchEvenParityCellsAndAllowHalfSteps() {
+        MapSize size = new MapSize(0, 0, 89, 88);
+        IsoCoordinates.IsoPair iso = IsoCoordinates.toIso(6, 17, size);
+        assertEquals(6.0f, IsoCoordinates.worldX(iso.isoX(), iso.isoY(), size));
+        assertEquals(17.0f, IsoCoordinates.worldY(iso.isoX(), iso.isoY(), size));
+        assertTrue(IsoCoordinates.projectsOnto(iso.isoX(), iso.isoY(), size));
+        // 与 (24,100) 相邻的奇数等距点 (27,100) 落在半格上，但仍在岛图范围内。
+        assertEquals(7.5f, IsoCoordinates.worldX(27, 100, size));
+        assertEquals(18.5f, IsoCoordinates.worldY(27, 100, size));
+        assertTrue(IsoCoordinates.projectsOnto(27, 100, size));
+        assertTrue(!IsoCoordinates.projectsOnto(0, 0, size));
+    }
 }
