@@ -14,7 +14,8 @@ import org.openra2.renderer.api.TerrainDraw;
 /**
  * 根据摄像机和资源，把 {@link IsoScene} 转成已经投影的 {@link DrawPlan}。
  *
- * <p>地形图块的屏幕坐标是单元格菱形顶点再向左偏移半个图块宽度后的位图左上角。精灵将其底部中心对齐到所在世界坐标投影点：该点取单元格坐标的菱形中心，即顶点下移半个图块高度。单元格高度按半个图块高度抬升屏幕
+ * <p>地形图块的屏幕坐标是单元格菱形顶点再向左偏移半个图块宽度后的位图左上角。精灵把画布中心对齐到单元格菱形顶点（官方落点 Dx×30、(Dy-高度)×15），与原版 SHP
+ * 绘制一致。树木等大画布物件的像素往往只在画布上半，若把画布底边对到菱形中心，树脚会偏离所在格，看起来像种进水里；低桥 180×120 画布也会错位留出空隙。单元格高度按半个图块高度抬升屏幕
  * Y，地表、覆层、阴影、单位和建筑都使用所在格的高度；遮挡顺序仍按未抬升的深度 Y，以免高地格子仅仅因为上移就画到更靠前的格子前面。
  */
 public final class IsoSceneBuilder {
@@ -192,7 +193,6 @@ public final class IsoSceneBuilder {
             DrawPlan.Builder plan,
             Bounds bounds) {
         float zoom = camera.zoom();
-        float halfTileHeight = (camera.tileHeight() * zoom) / 2.0f;
         for (SpritePlacement placement : scene.sprites()) {
             ShpSprite sprite = assets.sprite(placement.sprite());
             int width = sprite.width(placement.frame());
@@ -201,7 +201,7 @@ public final class IsoSceneBuilder {
                     camera.worldToScreen(
                             placement.worldX(), placement.worldY(), placement.elevation());
             float anchorX = top.x() - (width * zoom) / 2.0f;
-            float anchorY = top.y() + halfTileHeight - height * zoom;
+            float anchorY = top.y() - (height * zoom) / 2.0f;
             float sortY = anchorY + camera.elevationOffset(placement.elevation());
             if (plan != null) {
                 plan.addSprite(

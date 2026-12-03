@@ -107,9 +107,7 @@ final class RetailOfficialMapElevationTest {
         ScreenPoint flatTop =
                 camera.worldToScreen(elevatedObject.worldX(), elevatedObject.worldY(), 0);
         float flatAnchorY =
-                flatTop.y()
-                        + (camera.tileHeight() * camera.zoom()) / 2.0f
-                        - sprite.height(elevatedObject.frame()) * camera.zoom();
+                flatTop.y() - sprite.height(elevatedObject.frame()) * camera.zoom() / 2.0f;
         assertEquals(
                 (float) elevatedObject.elevation() * camera.pixelsPerHeightLevel(),
                 flatAnchorY - objectDraw.screenY(),
@@ -156,10 +154,7 @@ final class RetailOfficialMapElevationTest {
                 camera.worldToScreen(placement.worldX(), placement.worldY(), placement.elevation());
         float zoom = camera.zoom();
         float expectedX = top.x() - (sprite.width(placement.frame()) * zoom) / 2.0f;
-        float expectedY =
-                top.y()
-                        + (camera.tileHeight() * zoom) / 2.0f
-                        - sprite.height(placement.frame()) * zoom;
+        float expectedY = top.y() - (sprite.height(placement.frame()) * zoom) / 2.0f;
         List<SpriteDraw> sprites = plan.sprites();
         for (int i = 0; i < sprites.size(); i++) {
             SpriteDraw draw = sprites.get(i);

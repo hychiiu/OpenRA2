@@ -40,9 +40,7 @@ final class IsoSceneBuilderElevationTest {
         assertEquals(lowTerrain.sortY() + 2.0f * step, highTerrain.sortY(), 0.0001f);
 
         SpriteDraw highSprite = spriteAt(plan, 6.0f, 6.0f, 4, camera);
-        float halfTileHeight = (camera.tileHeight() * camera.zoom()) / 2.0f;
-        float flatAnchorY =
-                highFlat.y() + halfTileHeight - SyntheticIsoScenes.MARKER_SIZE * camera.zoom();
+        float flatAnchorY = highFlat.y() - SyntheticIsoScenes.MARKER_SIZE * camera.zoom() / 2.0f;
         assertEquals(flatAnchorY - 4.0f * step, highSprite.screenY(), 0.0001f);
         assertEquals(
                 lowTop.x(), highSprite.screenX() + SyntheticIsoScenes.MARKER_SIZE / 2.0f, 0.5f);
@@ -122,11 +120,10 @@ final class IsoSceneBuilderElevationTest {
     private static SpriteDraw spriteAt(
             DrawPlan plan, float worldX, float worldY, int elevation, Camera camera) {
         ScreenPoint top = camera.worldToScreen(worldX, worldY, elevation);
-        float halfTileHeight = (camera.tileHeight() * camera.zoom()) / 2.0f;
         float width = SyntheticIsoScenes.MARKER_SIZE * camera.zoom();
         float height = SyntheticIsoScenes.MARKER_SIZE * camera.zoom();
         float expectedX = top.x() - width / 2.0f;
-        float expectedY = top.y() + halfTileHeight - height;
+        float expectedY = top.y() - height / 2.0f;
         for (SpriteDraw draw : plan.sprites()) {
             if (Math.abs(draw.screenX() - expectedX) < 0.01f
                     && Math.abs(draw.screenY() - expectedY) < 0.01f) {
