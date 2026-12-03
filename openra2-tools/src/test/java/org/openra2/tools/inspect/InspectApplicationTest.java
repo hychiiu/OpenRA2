@@ -3,6 +3,7 @@ package org.openra2.tools.inspect;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -13,6 +14,8 @@ import java.util.List;
 import javax.imageio.ImageIO;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.openra2.assets.aud.AudCodec;
+import org.openra2.assets.aud.AudFile;
 import org.openra2.assets.csf.CsfEntry;
 import org.openra2.assets.csf.CsfFile;
 import org.openra2.assets.index.MemoryAssetIndex;
@@ -24,8 +27,14 @@ import org.openra2.assets.pal.PalFile;
 import org.openra2.assets.shp.ShpFile;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.assets.tmp.TmpTile;
+import org.openra2.assets.vxl.HvaFile;
+import org.openra2.assets.vxl.HvaTransform;
+import org.openra2.assets.vxl.VxlFile;
+import org.openra2.assets.vxl.VxlSection;
+import org.openra2.assets.vxl.VxlVoxel;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
+import org.openra2.core.math.Fixed16;
 
 final class InspectApplicationTest {
 
@@ -205,6 +214,123 @@ final class InspectApplicationTest {
                                 new PrintWriter(error, true));
         assertEquals(InspectApplication.EXIT_USAGE, code);
         assertTrue(error.toString().contains("未知命令"));
+    }
+
+    @Test
+    void rendersVoxelPreviewAndWritesWav() throws IOException {
+        int[] reds = new int[256];
+        int[] greens = new int[256];
+        int[] blues = new int[256];
+        greens[1] = 255;
+        reds[2] = 255;
+        PalFile colors =
+                PalFile.ofRgb(AssetId.of(AssetKind.PAL, "unittem.pal"), reds, greens, blues);
+        VxlSection section =
+                VxlSection.of(
+                        "body",
+                        0,
+                        3,
+                        1,
+                        2,
+                        Fixed16.ONE,
+                        HvaTransform.identity(),
+                        new Fixed16[] {Fixed16.ZERO, Fixed16.ZERO, Fixed16.ZERO},
+                        new Fixed16[] {Fixed16.fromInt(3), Fixed16.ONE, Fixed16.fromInt(2)},
+                        VxlFile.DEFAULT_NORMALS_MODE,
+                        List.of(new VxlVoxel(0, 0, 0, 1, 0), new VxlVoxel(2, 0, 0, 2, 0)));
+        VxlFile model = VxlFile.of(AssetId.of(AssetKind.VXL, "unit.vxl"), colors, List.of(section));
+        HvaFile animation =
+                HvaFile.of(
+                        AssetId.of(AssetKind.HVA, "unit.hva"),
+                        "unit",
+                        List.of("body"),
+                        new HvaTransform[][] {{HvaTransform.identity()}});
+        AudFile audio =
+                AudFile.ofPcm(
+                        AssetId.of(AssetKind.AUD, "tone.aud"),
+                        22050,
+                        1,
+                        new short[] {0, 1234, -1234, 8000},
+                        AudCodec.IMA_ADPCM);
+        Path vxlFile = tempDirectory.resolve("unit.vxl");
+        Path hvaFile = tempDirectory.resolve("unit.hva");
+        Path palFile = tempDirectory.resolve("unittem.pal");
+        Path audFile = tempDirectory.resolve("tone.aud");
+        Files.write(vxlFile, model.toAssetBytes().toByteArray());
+        Files.write(hvaFile, animation.toAssetBytes().toByteArray());
+        Files.write(palFile, colors.toAssetBytes().toByteArray());
+        Files.write(audFile, audio.toAssetBytes().toByteArray());
+
+        Path preview = tempDirectory.resolve("unit.png");
+        InspectApplication app = new InspectApplication();
+        StringWriter previewOut = new StringWriter();
+        int previewCode =
+                app.run(
+                        new String[] {
+                            "vxl-png",
+                            vxlFile.toString(),
+                            palFile.toString(),
+                            preview.toString(),
+                            "--hva",
+                            hvaFile.toString(),
+                            "--frame",
+                            "0"
+                        },
+                        new PrintWriter(previewOut, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, previewCode);
+        assertTrue(previewOut.toString().contains("voxels=2"));
+        BufferedImage image = ImageIO.read(preview.toFile());
+        boolean sawGreen = false;
+        boolean sawRed = false;
+        int firstGreenX = -1;
+        int firstRedX = -1;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int pixel = image.getRGB(x, y);
+                if (pixel == 0xFF00FF00 && !sawGreen) {
+                    sawGreen = true;
+                    firstGreenX = x;
+                }
+                if (pixel == 0xFFFF0000 && !sawRed) {
+                    sawRed = true;
+                    firstRedX = x;
+                }
+            }
+        }
+        assertTrue(sawGreen);
+        assertTrue(sawRed);
+        assertTrue(firstGreenX != firstRedX);
+
+        StandardAssetInspector inspector = new StandardAssetInspector();
+        MemoryAssetIndex index = MemoryAssetIndex.of(model.id(), model.toAssetBytes());
+        assertTrue(inspector.describe(index, model.id()).contains("sections=1"));
+
+        StringWriter infoOut = new StringWriter();
+        int infoCode =
+                app.run(
+                        new String[] {"aud-info", audFile.toString()},
+                        new PrintWriter(infoOut, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, infoCode);
+        assertTrue(infoOut.toString().contains("IMA_ADPCM"));
+
+        Path wavFile = tempDirectory.resolve("tone.wav");
+        int wavCode =
+                app.run(
+                        new String[] {"aud-wav", audFile.toString(), wavFile.toString()},
+                        new PrintWriter(new StringWriter(), true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, wavCode);
+        byte[] wav = Files.readAllBytes(wavFile);
+        assertEquals("RIFF", new String(wav, 0, 4, StandardCharsets.US_ASCII));
+        assertEquals("WAVE", new String(wav, 8, 4, StandardCharsets.US_ASCII));
+        assertTrue(wav.length > 44);
+
+        MemoryAssetIndex audIndex = MemoryAssetIndex.of(audio.id(), audio.toAssetBytes());
+        assertTrue(inspector.describe(audIndex, audio.id()).contains("AUD"));
+        MemoryAssetIndex hvaIndex = MemoryAssetIndex.of(animation.id(), animation.toAssetBytes());
+        assertTrue(inspector.describe(hvaIndex, animation.id()).contains("frames=1"));
     }
 
     private static PalFile solidPalette(int red, int green, int blue) {

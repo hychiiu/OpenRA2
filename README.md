@@ -9,7 +9,7 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 | 模块 | 职责 |
 |------|------|
 | `openra2-core` | 定点数学、确定性 RNG、逻辑时钟、指令、快照缓冲、公共接口。不含玩法，零原生库。 |
-| `openra2-assets` | MIX、SHP、PAL、TMP、CSF 的解析与写出，以及 VXL/AUD 的 CPU 侧契约。 |
+| `openra2-assets` | MIX、SHP、PAL、TMP、CSF、VXL、HVA、AUD 的 CPU 侧解析与写出。 |
 | `openra2-simulation` | 地图、战斗、经济、寻路、系统顺序、存档与锁步契约。 |
 | `openra2-renderer` | 绘制计划与 `RenderBackend`；Vulkan 只能出现在 `vulkan` 包。 |
 | `openra2-client` | 桌面入口、输入到指令的映射、界面与音频契约。 |
@@ -61,6 +61,14 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 
 # 列出 CSF 字符串
 ./gradlew :openra2-tools:run --args="csf-list ra2.csf"
+
+# 将 VXL 体素投影为等距 PNG；调色盘写成 - 时使用文件内嵌调色盘
+./gradlew :openra2-tools:run --args="vxl-png unit.vxl unittem.pal /tmp/unit.png"
+./gradlew :openra2-tools:run --args="vxl-png file.mix::unit.vxl - /tmp/unit.png --hva file.mix::unit.hva --frame 0"
+
+# 查看 AUD 信息，或解码为可播放的 16 位 PCM WAV
+./gradlew :openra2-tools:run --args="aud-info file.mix::tone.aud"
+./gradlew :openra2-tools:run --args="aud-wav tone.aud /tmp/tone.wav"
 ```
 
 更完整的参数说明见 `InspectApplication` 的 JavaDoc。

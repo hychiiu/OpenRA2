@@ -60,4 +60,27 @@ public interface VoxelAnimation {
      * @throws IllegalArgumentException 若下标越界
      */
     Fixed16 translationZ(int section, int frame);
+
+    /**
+     * 返回指定节的名称。
+     *
+     * @param section 节下标，必须位于 {@code [0, sectionCount())}
+     * @return 名称，永不为 {@code null}
+     * @throws IllegalArgumentException 若下标越界
+     */
+    String sectionName(int section);
+
+    /**
+     * 返回指定节在指定帧的 3×3 线性分量（旋转、缩放或剪切）。
+     *
+     * <p>分量以定点存储，对应文件中 3×4 矩阵左侧的 3×3，不引入浮点。
+     *
+     * @param section 节下标，必须位于 {@code [0, sectionCount())}
+     * @param frame 帧下标，必须位于 {@code [0, frameCount())}
+     * @param row 行，位于 {@code [0, 3)}
+     * @param column 列，位于 {@code [0, 3)}
+     * @return 分量，永不为 {@code null}
+     * @throws IllegalArgumentException 若任一下标越界
+     */
+    Fixed16 rotation(int section, int frame, int row, int column);
 }

@@ -1,5 +1,6 @@
 package org.openra2.assets.io;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import org.openra2.assets.AssetFormatException;
 import org.openra2.core.api.AssetBytes;
@@ -216,6 +217,48 @@ public final class LittleEndianInput {
             chars[i] = (char) (tag[i] & 0xFF);
         }
         return new String(chars);
+    }
+
+    /**
+     * 读取一个小端 IEEE 754 单精度浮点数。
+     *
+     * <p>本方法只还原文件中的位模式。资源逻辑不应把结果送进模拟；需要参与逻辑时，应立即转换为 {@code Fixed16}。
+     *
+     * @return 浮点值
+     * @throws AssetFormatException 若剩余字节不足 4
+     */
+    public float readF32() {
+        return Float.intBitsToFloat(readI32());
+    }
+
+    /**
+     * 读取固定长度的字节，并按 ISO-8859-1 解释为以 0 结尾的字符串。
+     *
+     * <p>第一个 0 之后的填充会被忽略。若字段中没有 0，则返回全部 {@code length} 个字符。
+     *
+     * @param length 字段长度，必须为非负
+     * @return 去掉终止符后的字符串，永不为 {@code null}
+     * @throws AssetFormatException 若长度为负或剩余字节不足
+     */
+    public String readAsciiZ(int length) {
+        byte[] raw = readBytes(length);
+        int end = 0;
+        while (end < raw.length && raw[end] != 0) {
+            end++;
+        }
+        return new String(raw, 0, end, StandardCharsets.ISO_8859_1);
+    }
+
+    /**
+     * 读取固定长度的字节，并按 ISO-8859-1 解释为字符串，不去掉尾部空白或 0。
+     *
+     * @param length 字段长度，必须为非负
+     * @return 长度为 {@code length} 的字符串，永不为 {@code null}
+     * @throws AssetFormatException 若长度为负或剩余字节不足
+     */
+    public String readFixedAscii(int length) {
+        byte[] raw = readBytes(length);
+        return new String(raw, 0, raw.length, StandardCharsets.ISO_8859_1);
     }
 
     /**

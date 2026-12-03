@@ -36,6 +36,21 @@ final class LittleEndianInputTest {
     }
 
     @Test
+    void readsAndWritesFloatingPointAndAsciiFields() {
+        LittleEndianOutput output = new LittleEndianOutput();
+        output.writeF32(1.0f);
+        output.writeF32(-2.5f);
+        output.writeAsciiZ("turret", 16);
+        LittleEndianInput input = new LittleEndianInput(output.toByteArray());
+        assertEquals(1.0f, input.readF32());
+        assertEquals(-2.5f, input.readF32());
+        assertEquals("turret", input.readAsciiZ(16));
+        assertEquals(
+                org.openra2.core.math.Fixed16.ONE,
+                org.openra2.assets.io.Fixed16Floats.toFixed16(1.0f));
+    }
+
+    @Test
     void seekAndSkipStayWithinBounds() {
         LittleEndianInput input = new LittleEndianInput(new byte[] {1, 2, 3, 4});
         input.seek(3);

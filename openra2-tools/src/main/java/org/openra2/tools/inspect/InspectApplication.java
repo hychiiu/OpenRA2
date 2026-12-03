@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.openra2.assets.AssetFormatException;
+import org.openra2.assets.aud.AudFile;
 import org.openra2.assets.csf.CsfEntry;
 import org.openra2.assets.csf.CsfFile;
 import org.openra2.assets.mix.MixEntry;
@@ -17,6 +18,8 @@ import org.openra2.assets.mix.MixFile;
 import org.openra2.assets.pal.PalFile;
 import org.openra2.assets.shp.ShpFile;
 import org.openra2.assets.tmp.TmpFile;
+import org.openra2.assets.vxl.HvaFile;
+import org.openra2.assets.vxl.VxlFile;
 import org.openra2.core.api.AssetBytes;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
@@ -34,6 +37,9 @@ import org.openra2.core.api.AssetKind;
  *   inspect tmp-png &lt;tmp文件&gt; &lt;pal文件&gt; &lt;输出目录&gt;
  *   inspect pal-png &lt;pal文件&gt; &lt;输出png&gt;
  *   inspect csf-list &lt;csf文件&gt;
+ *   inspect vxl-png  &lt;vxl文件&gt; &lt;pal文件|-&gt; &lt;输出png&gt; [--hva &lt;hva文件&gt;] [--frame &lt;帧&gt;]
+ *   inspect aud-wav  &lt;aud文件&gt; &lt;输出wav&gt;
+ *   inspect aud-info &lt;aud文件&gt;
  *
  * 示例:
  *   ./gradlew :openra2-tools:run --args="list fixtures/demo.mix --names fixtures/names.txt"
@@ -103,6 +109,9 @@ public final class InspectApplication {
                 case "tmp-png" -> runTmpPng(args, out);
                 case "pal-png" -> runPalPng(args, out);
                 case "csf-list" -> runCsfList(args, out);
+                case "vxl-png" -> runVxlPng(args, out);
+                case "aud-wav" -> runAudWav(args, out);
+                case "aud-info" -> runAudInfo(args, out);
                 case "help", "-h", "--help" -> {
                     printUsage(out);
                     yield EXIT_SUCCESS;
@@ -276,6 +285,118 @@ public final class InspectApplication {
     }
 
     /**
+     * 把 VXL 体素投影成等距 PNG。调色盘参数写成 {@code -} 时改用文件内嵌调色盘。
+     *
+     * @param args 参数
+     * @param out 输出
+     * @return 退出码
+     * @throws IOException 若读写失败
+     */
+    private int runVxlPng(String[] args, PrintWriter out) throws IOException {
+        ParsedArgs parsed =
+                parseNamed(
+                        args,
+                        3,
+                        3,
+                        "vxl-png <vxl文件> <pal文件|-> <输出png> [--hva <hva文件>] [--frame <帧>]",
+                        true);
+        AssetBytes vxlBytes = readMaybeFromMix(parsed.positional.get(0), parsed.namesFile);
+        VxlFile vxl = VxlFile.parse(idFromPath(parsed.positional.get(0), AssetKind.VXL), vxlBytes);
+        PalFile pal;
+        if ("-".equals(parsed.positional.get(1))) {
+            pal = vxl.embeddedPalette();
+        } else {
+            AssetBytes palBytes = readMaybeFromMix(parsed.positional.get(1), parsed.namesFile);
+            pal = PalFile.parse(idFromPath(parsed.positional.get(1), AssetKind.PAL), palBytes);
+        }
+        Optional<HvaFile> animation = Optional.empty();
+        int frame = 0;
+        if (parsed.hvaFile != null) {
+            HvaFile hva =
+                    HvaFile.parse(
+                            idFromPath(parsed.hvaFile, AssetKind.HVA),
+                            readMaybeFromMix(parsed.hvaFile, parsed.namesFile));
+            if (hva.sectionCount() < vxl.sectionCount()) {
+                throw new IllegalArgumentException(
+                        "HVA 节数 " + hva.sectionCount() + " 少于 VXL 部件数 " + vxl.sectionCount());
+            }
+            animation = Optional.of(hva);
+            frame = parsed.frame == null ? 0 : parsed.frame;
+            if (frame < 0 || frame >= hva.frameCount()) {
+                throw new IllegalArgumentException(
+                        "HVA 帧 " + frame + " 越界，有效范围为 [0, " + hva.frameCount() + ")");
+            }
+        } else if (parsed.frame != null) {
+            throw new IllegalArgumentException("指定 --frame 时必须同时提供 --hva");
+        }
+        Path output = Path.of(parsed.positional.get(2));
+        VoxelPreviewRenderer.writePng(vxl, pal, animation, frame, output);
+        out.println(
+                "wrote "
+                        + output
+                        + " sections="
+                        + vxl.sectionCount()
+                        + " voxels="
+                        + vxl.voxelCount()
+                        + " frame="
+                        + frame);
+        return EXIT_SUCCESS;
+    }
+
+    /**
+     * 把 AUD 解码为 16 位 PCM WAV。
+     *
+     * @param args 参数
+     * @param out 输出
+     * @return 退出码
+     * @throws IOException 若读写失败
+     */
+    private int runAudWav(String[] args, PrintWriter out) throws IOException {
+        ParsedArgs parsed = parseNamed(args, 2, 2, "aud-wav <aud文件> <输出wav>", false);
+        AssetBytes bytes = readMaybeFromMix(parsed.positional.get(0), parsed.namesFile);
+        AudFile aud = AudFile.parse(idFromPath(parsed.positional.get(0), AssetKind.AUD), bytes);
+        Path output = Path.of(parsed.positional.get(1));
+        PcmWavWriter.write(aud, output);
+        out.println(describeAud(aud) + " wrote " + output);
+        return EXIT_SUCCESS;
+    }
+
+    /**
+     * 打印 AUD 的采样率和长度，不写文件。
+     *
+     * @param args 参数
+     * @param out 输出
+     * @return 退出码
+     * @throws IOException 若读取失败
+     */
+    private int runAudInfo(String[] args, PrintWriter out) throws IOException {
+        ParsedArgs parsed = parseNamed(args, 1, 1, "aud-info <aud文件>", false);
+        AssetBytes bytes = readMaybeFromMix(parsed.positional.get(0), parsed.namesFile);
+        AudFile aud = AudFile.parse(idFromPath(parsed.positional.get(0), AssetKind.AUD), bytes);
+        out.println(describeAud(aud));
+        return EXIT_SUCCESS;
+    }
+
+    /**
+     * 生成 AUD 的一行摘要。
+     *
+     * @param aud 样本
+     * @return 摘要
+     */
+    private static String describeAud(AudFile aud) {
+        return "AUD "
+                + aud.id().name()
+                + " rate="
+                + aud.sampleRate()
+                + " channels="
+                + aud.channelCount()
+                + " frames="
+                + aud.frameCount()
+                + " codec="
+                + aud.codec();
+    }
+
+    /**
      * 解析位置参数与可选的 {@code --names}。
      *
      * @param args 全部参数
@@ -285,8 +406,25 @@ public final class InspectApplication {
      * @return 解析结果
      */
     private static ParsedArgs parseNamed(String[] args, int min, int max, String usage) {
+        return parseNamed(args, min, max, usage, false);
+    }
+
+    /**
+     * 解析位置参数与可选选项。
+     *
+     * @param args 全部参数
+     * @param min 最少位置参数个数
+     * @param max 最多位置参数个数
+     * @param usage 用法片段
+     * @param allowVoxelOptions 是否接受 {@code --hva} 与 {@code --frame}
+     * @return 解析结果
+     */
+    private static ParsedArgs parseNamed(
+            String[] args, int min, int max, String usage, boolean allowVoxelOptions) {
         List<String> positional = new ArrayList<>();
         Path namesFile = null;
+        String hvaFile = null;
+        Integer frame = null;
         for (int i = 1; i < args.length; i++) {
             if ("--names".equals(args[i])) {
                 if (i + 1 >= args.length) {
@@ -296,7 +434,33 @@ public final class InspectApplication {
                 i++;
                 continue;
             }
-            if (args[i].startsWith("-")) {
+            if ("--hva".equals(args[i])) {
+                if (!allowVoxelOptions) {
+                    throw new IllegalArgumentException("未知选项 --hva。用法: inspect " + usage);
+                }
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("缺少 --hva 参数值。用法: inspect " + usage);
+                }
+                hvaFile = args[i + 1];
+                i++;
+                continue;
+            }
+            if ("--frame".equals(args[i])) {
+                if (!allowVoxelOptions) {
+                    throw new IllegalArgumentException("未知选项 --frame。用法: inspect " + usage);
+                }
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("缺少 --frame 参数值。用法: inspect " + usage);
+                }
+                try {
+                    frame = Integer.valueOf(args[i + 1]);
+                } catch (NumberFormatException exception) {
+                    throw new IllegalArgumentException("帧号不是整数: " + args[i + 1], exception);
+                }
+                i++;
+                continue;
+            }
+            if (args[i].startsWith("-") && !"-".equals(args[i])) {
                 throw new IllegalArgumentException("未知选项 " + args[i] + "。用法: inspect " + usage);
             }
             positional.add(args[i]);
@@ -304,7 +468,7 @@ public final class InspectApplication {
         if (positional.size() < min || positional.size() > max) {
             throw new IllegalArgumentException("参数个数不正确。用法: inspect " + usage);
         }
-        return new ParsedArgs(positional, namesFile);
+        return new ParsedArgs(positional, namesFile, hvaFile, frame);
     }
 
     /**
@@ -424,7 +588,11 @@ public final class InspectApplication {
         writer.println("  inspect tmp-png <tmp文件> <pal文件> <输出目录>");
         writer.println("  inspect pal-png <pal文件> <输出png>");
         writer.println("  inspect csf-list <csf文件>");
-        writer.println("可把 shp/pal/tmp/csf 参数写成  mix文件::条目名  以读取容器内文件。");
+        writer.println(
+                "  inspect vxl-png  <vxl文件> <pal文件|-> <输出png> [--hva <hva文件>] [--frame <帧>]");
+        writer.println("  inspect aud-wav  <aud文件> <输出wav>");
+        writer.println("  inspect aud-info <aud文件>");
+        writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
     }
 
     /**
@@ -432,6 +600,9 @@ public final class InspectApplication {
      *
      * @param positional 位置参数
      * @param namesFile 可选名称列表
+     * @param hvaFile 可选 HVA 路径或 mix 内引用
+     * @param frame 可选动画帧
      */
-    private record ParsedArgs(List<String> positional, Path namesFile) {}
+    private record ParsedArgs(
+            List<String> positional, Path namesFile, String hvaFile, Integer frame) {}
 }

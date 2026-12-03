@@ -1,6 +1,6 @@
 /**
- * AUD 音频样本的 CPU 侧契约。
+ * Westwood AUD 音频的 CPU 侧解析。
  *
- * <p>描述采样率、声道与 PCM 样本视图，不包含解码实现。
+ * <p>把 IMA ADPCM 与未压缩 PCM 解码为 16 位样本，不接触 OpenAL。
  */
 package org.openra2.assets.aud;

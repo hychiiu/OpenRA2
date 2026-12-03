@@ -2,11 +2,14 @@ package org.openra2.tools.inspect;
 
 import java.util.List;
 import java.util.Objects;
+import org.openra2.assets.aud.AudFile;
 import org.openra2.assets.csf.CsfFile;
 import org.openra2.assets.mix.MixFile;
 import org.openra2.assets.pal.PalFile;
 import org.openra2.assets.shp.ShpFile;
 import org.openra2.assets.tmp.TmpFile;
+import org.openra2.assets.vxl.HvaFile;
+import org.openra2.assets.vxl.VxlFile;
 import org.openra2.core.api.AssetBytes;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetIndex;
@@ -14,7 +17,7 @@ import org.openra2.core.api.AssetIndex;
 /**
  * 基于已实现格式解析器的资源查看器。
  *
- * <p>只描述索引中的逻辑资源，不加载或捆绑原版游戏文件。尚未在本节点实现解析的种类只会报告原始字节长度。
+ * <p>只描述索引中的逻辑资源，不加载或捆绑原版游戏文件。根据已实现的解析器报告格式摘要。
  */
 public final class StandardAssetInspector implements AssetInspector {
 
@@ -38,8 +41,9 @@ public final class StandardAssetInspector implements AssetInspector {
             case PAL -> describePal(id, bytes);
             case TMP -> describeTmp(id, bytes);
             case CSF -> describeCsf(id, bytes);
-            case VXL, HVA, AUD ->
-                    id.kind() + " " + id.name() + "（本节点尚未解析，原始字节 " + bytes.size() + "）";
+            case VXL -> describeVxl(id, bytes);
+            case HVA -> describeHva(id, bytes);
+            case AUD -> describeAud(id, bytes);
         };
     }
 
@@ -135,5 +139,60 @@ public final class StandardAssetInspector implements AssetInspector {
                 + csf.version()
                 + " language="
                 + csf.languageCode();
+    }
+
+    /**
+     * 描述体素模型。
+     *
+     * @param id 标识
+     * @param bytes 字节
+     * @return 说明
+     */
+    private static String describeVxl(AssetId id, AssetBytes bytes) {
+        VxlFile model = VxlFile.parse(id, bytes);
+        return "VXL "
+                + id.name()
+                + " sections="
+                + model.sectionCount()
+                + " voxels="
+                + model.voxelCount();
+    }
+
+    /**
+     * 描述体素动画。
+     *
+     * @param id 标识
+     * @param bytes 字节
+     * @return 说明
+     */
+    private static String describeHva(AssetId id, AssetBytes bytes) {
+        HvaFile animation = HvaFile.parse(id, bytes);
+        return "HVA "
+                + id.name()
+                + " sections="
+                + animation.sectionCount()
+                + " frames="
+                + animation.frameCount();
+    }
+
+    /**
+     * 描述音频样本。
+     *
+     * @param id 标识
+     * @param bytes 字节
+     * @return 说明
+     */
+    private static String describeAud(AssetId id, AssetBytes bytes) {
+        AudFile sample = AudFile.parse(id, bytes);
+        return "AUD "
+                + id.name()
+                + " rate="
+                + sample.sampleRate()
+                + " channels="
+                + sample.channelCount()
+                + " frames="
+                + sample.frameCount()
+                + " codec="
+                + sample.codec();
     }
 }

@@ -133,6 +133,50 @@ public final class LittleEndianOutput {
     }
 
     /**
+     * 写出一个小端 IEEE 754 单精度浮点数。
+     *
+     * @param value 浮点值
+     */
+    public void writeF32(float value) {
+        writeI32(Float.floatToIntBits(value));
+    }
+
+    /**
+     * 把字符串写成固定长度的 ISO-8859-1 字段，并以 0 填充剩余字节。
+     *
+     * <p>若字符串本身含有 0，则只写入 0 之前的部分。剩余字节填 0。字符串长度可以等于字段长度，此时不写终止符。
+     *
+     * @param value 字符串，不得为 {@code null}
+     * @param length 字段长度，必须为非负
+     * @throws NullPointerException 若 {@code value} 为 {@code null}
+     * @throws IllegalArgumentException 若长度非法、字符串过长，或含有非 Latin-1 字符
+     */
+    public void writeAsciiZ(String value, int length) {
+        Objects.requireNonNull(value, "value");
+        if (length < 0) {
+            throw new IllegalArgumentException("字段长度不能为负: " + length);
+        }
+        int end = value.length();
+        int zero = value.indexOf('\0');
+        if (zero >= 0) {
+            end = zero;
+        }
+        if (end > length) {
+            throw new IllegalArgumentException(
+                    "字符串长度为 " + end + "，无法放入长度为 " + length + " 的字段: " + value);
+        }
+        byte[] field = new byte[length];
+        for (int i = 0; i < end; i++) {
+            char ch = value.charAt(i);
+            if (ch > 0xFF) {
+                throw new IllegalArgumentException("字符串含有非 Latin-1 字符: " + value);
+            }
+            field[i] = (byte) ch;
+        }
+        writeBytes(field);
+    }
+
+    /**
      * 将当前内容复制为新的字节数组。
      *
      * @return 已写出字节的副本，永不为 {@code null}
