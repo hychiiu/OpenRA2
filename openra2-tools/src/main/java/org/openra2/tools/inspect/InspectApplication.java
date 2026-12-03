@@ -23,6 +23,7 @@ import org.openra2.assets.vxl.VxlFile;
 import org.openra2.core.api.AssetBytes;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
+import org.openra2.renderer.api.RenderException;
 
 /**
  * OpenRA2 资源查看器的命令行入口。
@@ -40,6 +41,8 @@ import org.openra2.core.api.AssetKind;
  *   inspect vxl-png  &lt;vxl文件&gt; &lt;pal文件|-&gt; &lt;输出png&gt; [--hva &lt;hva文件&gt;] [--frame &lt;帧&gt;]
  *   inspect aud-wav  &lt;aud文件&gt; &lt;输出wav&gt;
  *   inspect aud-info &lt;aud文件&gt;
+ *   inspect scene-png &lt;输出png&gt; [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]
+ *   inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]
  *
  * 示例:
  *   ./gradlew :openra2-tools:run --args="list fixtures/demo.mix --names fixtures/names.txt"
@@ -112,6 +115,8 @@ public final class InspectApplication {
                 case "vxl-png" -> runVxlPng(args, out);
                 case "aud-wav" -> runAudWav(args, out);
                 case "aud-info" -> runAudInfo(args, out);
+                case "scene-png" -> new IsoSceneCommand().runPng(args, out);
+                case "scene-window" -> new IsoSceneCommand().runWindow(args, out);
                 case "help", "-h", "--help" -> {
                     printUsage(out);
                     yield EXIT_SUCCESS;
@@ -122,7 +127,7 @@ public final class InspectApplication {
                     yield EXIT_USAGE;
                 }
             };
-        } catch (IllegalArgumentException | AssetFormatException exception) {
+        } catch (IllegalArgumentException | AssetFormatException | RenderException exception) {
             error.println(exception.getMessage());
             return EXIT_FAILURE;
         } catch (IOException exception) {
@@ -592,7 +597,11 @@ public final class InspectApplication {
                 "  inspect vxl-png  <vxl文件> <pal文件|-> <输出png> [--hva <hva文件>] [--frame <帧>]");
         writer.println("  inspect aud-wav  <aud文件> <输出wav>");
         writer.println("  inspect aud-info <aud文件>");
+        writer.println(
+                "  inspect scene-png <输出png> [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]");
+        writer.println("  inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
+        writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
     }
 
     /**

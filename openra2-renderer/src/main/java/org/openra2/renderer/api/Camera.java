@@ -13,9 +13,18 @@ import org.openra2.core.math.Fixed16;
  * screenY = (worldX + worldY) * (tileHeight / 2) * zoom - originY
  * </pre>
  *
+ * <p>经典 RA2 单元格使用 {@link #CLASSIC_TILE_WIDTH}×{@link #CLASSIC_TILE_HEIGHT}，在缩放为 1、原点为 0 时退化为 {@code
+ * px = (x - y) * 30}、{@code py = (x + y) * 15}。该点是单元格菱形的顶点（顶部），把 60×30 的图块位图贴到屏幕时，应再向左偏移半个图块宽度。
+ *
  * <p>本类型不是线程安全的，由客户端主线程持有。位置和缩放可以使用浮点，因为它们只服务于视觉插值，不写回模拟。
  */
 public final class Camera {
+
+    /** 经典 RA2 等距单元格在缩放为 1 时的屏幕宽度（像素）。 */
+    public static final int CLASSIC_TILE_WIDTH = 60;
+
+    /** 经典 RA2 等距单元格在缩放为 1 时的屏幕高度（像素）。 */
+    public static final int CLASSIC_TILE_HEIGHT = 30;
 
     private final int tileWidth;
     private final int tileHeight;
@@ -53,6 +62,18 @@ public final class Camera {
         this.originX = 0.0f;
         this.originY = 0.0f;
         this.zoom = 1.0f;
+    }
+
+    /**
+     * 创建使用经典 RA2 60×30 菱形投影的摄像机。
+     *
+     * @param viewportWidth 视口宽度（像素），必须为正
+     * @param viewportHeight 视口高度（像素），必须为正
+     * @return 摄像机，永不为 {@code null}
+     * @throws IllegalArgumentException 若视口尺寸不是正数
+     */
+    public static Camera classicRa2(int viewportWidth, int viewportHeight) {
+        return new Camera(CLASSIC_TILE_WIDTH, CLASSIC_TILE_HEIGHT, viewportWidth, viewportHeight);
     }
 
     /**
@@ -204,5 +225,45 @@ public final class Camera {
         float worldX = (xMinusY + xPlusY) / 2.0f;
         float worldY = (xPlusY - xMinusY) / 2.0f;
         return new WorldPoint(worldX, worldY);
+    }
+
+    /**
+     * 把世界坐标投影到屏幕，但忽略当前原点偏移。
+     *
+     * <p>用于在尚未选定原点时计算包围盒，再交给 {@link #centerScreenBounds(float, float, float, float)}。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @return 未平移的屏幕坐标，永不为 {@code null}
+     */
+    public ScreenPoint projectUntranslated(float worldX, float worldY) {
+        float screenX = (worldX - worldY) * (tileWidth / 2.0f) * zoom;
+        float screenY = (worldX + worldY) * (tileHeight / 2.0f) * zoom;
+        return new ScreenPoint(screenX, screenY);
+    }
+
+    /**
+     * 把在原点为零时得到的屏幕包围盒对齐到视口中心。
+     *
+     * @param minX 包围盒左缘
+     * @param minY 包围盒上缘
+     * @param maxX 包围盒右缘，必须不小于 {@code minX}
+     * @param maxY 包围盒下缘，必须不小于 {@code minY}
+     * @throws IllegalArgumentException 若包围盒宽高为负或不是有限值
+     */
+    public void centerScreenBounds(float minX, float minY, float maxX, float maxY) {
+        if (!Float.isFinite(minX)
+                || !Float.isFinite(minY)
+                || !Float.isFinite(maxX)
+                || !Float.isFinite(maxY)
+                || maxX < minX
+                || maxY < minY) {
+            throw new IllegalArgumentException(
+                    "屏幕包围盒必须是有限值且右下不小于左上: (" + minX + "," + minY + ")-(" + maxX + "," + maxY + ")");
+        }
+        float boundsWidth = maxX - minX;
+        float boundsHeight = maxY - minY;
+        this.originX = minX - (viewportWidth - boundsWidth) / 2.0f;
+        this.originY = minY - (viewportHeight - boundsHeight) / 2.0f;
     }
 }

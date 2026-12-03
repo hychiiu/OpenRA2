@@ -39,6 +39,33 @@ final class CameraTest {
     }
 
     @Test
+    void classicRa2ProjectsDiamondAtSixtyByThirty() {
+        Camera camera = Camera.classicRa2(640, 480);
+        assertEquals(0.0f, camera.worldToScreen(0.0f, 0.0f).x());
+        assertEquals(0.0f, camera.worldToScreen(0.0f, 0.0f).y());
+        assertEquals(30.0f, camera.worldToScreen(1.0f, 0.0f).x());
+        assertEquals(15.0f, camera.worldToScreen(1.0f, 0.0f).y());
+        assertEquals(-30.0f, camera.worldToScreen(0.0f, 1.0f).x());
+        assertEquals(15.0f, camera.worldToScreen(0.0f, 1.0f).y());
+        camera.setZoom(2.0f);
+        assertEquals(60.0f, camera.worldToScreen(1.0f, 0.0f).x());
+        assertEquals(30.0f, camera.worldToScreen(1.0f, 0.0f).y());
+    }
+
+    @Test
+    void centerScreenBoundsMovesOriginToViewportCenter() {
+        Camera camera = Camera.classicRa2(200, 100);
+        camera.centerScreenBounds(-50.0f, -20.0f, 50.0f, 20.0f);
+        // 原点为零时包围盒中心在 (0, 0)，应落到视口中心 (100, 50)，因此 origin = 中心 - 视口/2。
+        assertEquals(-100.0f, camera.originX());
+        assertEquals(-50.0f, camera.originY());
+        WorldPoint world = camera.screenToWorld(new ScreenPoint(100.0f, 50.0f));
+        ScreenPoint untranslated = camera.projectUntranslated(world.x(), world.y());
+        assertEquals(0.0f, untranslated.x(), 0.0001f);
+        assertEquals(0.0f, untranslated.y(), 0.0001f);
+    }
+
+    @Test
     void rejectsInvalidDimensionsAndZoom() {
         assertThrows(IllegalArgumentException.class, () -> new Camera(0, 32, 100, 100));
         assertThrows(IllegalArgumentException.class, () -> new Camera(32, 32, -1, 100));

@@ -6,7 +6,8 @@ import java.util.Objects;
  * 一次索引化实例绘制命令。
  *
  * @param pipeline 管线，不得为 {@code null}
- * @param vertexBuffer 顶点缓冲，不得为 {@code null}
+ * @param vertexBuffer 单位四边形所在的顶点缓冲，不得为 {@code null}
+ * @param instanceBuffer 逐实例数据缓冲，不得为 {@code null}
  * @param indexBuffer 索引缓冲，不得为 {@code null}
  * @param indexCount 索引数量，必须为正
  * @param instanceCount 实例数量，必须为正
@@ -17,6 +18,7 @@ import java.util.Objects;
 public record DrawIndexedCommand(
         GpuPipeline pipeline,
         GpuBuffer vertexBuffer,
+        GpuBuffer instanceBuffer,
         GpuBuffer indexBuffer,
         int indexCount,
         int instanceCount,
@@ -33,6 +35,7 @@ public record DrawIndexedCommand(
     public DrawIndexedCommand {
         Objects.requireNonNull(pipeline, "pipeline");
         Objects.requireNonNull(vertexBuffer, "vertexBuffer");
+        Objects.requireNonNull(instanceBuffer, "instanceBuffer");
         Objects.requireNonNull(indexBuffer, "indexBuffer");
         if (indexCount <= 0 || instanceCount <= 0) {
             throw new IllegalArgumentException(

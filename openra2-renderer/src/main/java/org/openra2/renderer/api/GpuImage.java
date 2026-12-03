@@ -21,6 +21,13 @@ public interface GpuImage extends AutoCloseable {
      */
     int height();
 
+    /**
+     * 返回像素格式。
+     *
+     * @return 格式，永不为 {@code null}
+     */
+    ImageFormat format();
+
     /** 释放该图像占用的 GPU 资源。重复关闭必须是安全的。 */
     @Override
     void close();

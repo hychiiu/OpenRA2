@@ -11,7 +11,7 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 | `openra2-core` | 定点数学、确定性 RNG、逻辑时钟、指令、快照缓冲、公共接口。不含玩法，零原生库。 |
 | `openra2-assets` | MIX、SHP、PAL、TMP、CSF、VXL、HVA、AUD 的 CPU 侧解析与写出。 |
 | `openra2-simulation` | 地图、战斗、经济、寻路、系统顺序、存档与锁步契约。 |
-| `openra2-renderer` | 绘制计划与 `RenderBackend`；Vulkan 只能出现在 `vulkan` 包。 |
+| `openra2-renderer` | 等距绘制计划、调色盘精灵批、软件离屏渲染；Vulkan 只能出现在 `vulkan` 包。 |
 | `openra2-client` | 桌面入口、输入到指令的映射、界面与音频契约。 |
 | `openra2-mod` | 内容包契约与加载器接口。 |
 | `openra2-tools` | 资源查看器与回放契约。 |
@@ -72,6 +72,26 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 ```
 
 更完整的参数说明见 `InspectApplication` 的 JavaDoc。
+
+## 等距场景演示
+
+下列命令会渲染一块合成的 5×5 等距小地图（棋盘地形 + 三个标记精灵），不需要原版游戏资源。默认使用纯 CPU 渲染，因此在没有显示服务器或 Vulkan 设备时也能导出 PNG。
+
+```bash
+# 软件离屏渲染（默认，适合无窗口环境验收）
+./gradlew :openra2-tools:run --args="scene-png /tmp/openra2-scene.png"
+
+# 指定尺寸与缩放
+./gradlew :openra2-tools:run --args="scene-png /tmp/openra2-scene.png --width 800 --height 600 --zoom 2"
+
+# 若本机有可用的 Vulkan 设备，可改用 GPU 离屏路径
+./gradlew :openra2-tools:run --args="scene-png /tmp/openra2-scene.png --backend vulkan"
+
+# GLFW 窗口预览（需要 Vulkan 设备和显示服务器；关闭窗口后结束）
+./gradlew :openra2-tools:run --args="scene-window --width 640 --height 480"
+```
+
+着色器源文件位于 `openra2-renderer/src/main/resources/shaders/`，由 shaderc 在运行时编译为 SPIR-V。
 
 ## 许可证
 

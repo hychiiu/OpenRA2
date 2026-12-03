@@ -1,0 +1,238 @@
+package org.openra2.renderer.scene;
+
+import java.util.Arrays;
+import java.util.Objects;
+import org.openra2.assets.shp.ShpSprite;
+import org.openra2.assets.tmp.IsoDiamondLayout;
+import org.openra2.assets.tmp.TmpTile;
+import org.openra2.core.api.AssetId;
+
+/**
+ * 一块调色盘索引位图，以及相对于锚点的左上角偏移。
+ *
+ * <p>地形图块的锚点是单元格菱形位图的左上角（宽×高画布的 (0, 0)）。若包含附加图形，位图会被扩大，{@link #originX()} 或 {@link #originY()}
+ * 可能为负。精灵的锚点是画布左上角，偏移恒为 0。本类型使用普通类而不是 record，因为像素数组不能作为 record 组件。
+ */
+public final class IndexedBitmap {
+
+    private final AtlasKey key;
+    private final int originX;
+    private final int originY;
+    private final int width;
+    private final int height;
+    private final byte[] indices;
+
+    /**
+     * 校验并构造位图。
+     *
+     * @param key 图集键，不得为 {@code null}
+     * @param originX 位图左上角相对锚点的 X 偏移
+     * @param originY 位图左上角相对锚点的 Y 偏移
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @param indices 长度为 {@code width * height} 的行主序索引，不得为 {@code null}
+     * @throws NullPointerException 若键或像素为 {@code null}
+     * @throws IllegalArgumentException 若尺寸不是正数或长度不匹配
+     */
+    public IndexedBitmap(
+            AtlasKey key, int originX, int originY, int width, int height, byte[] indices) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(indices, "indices");
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("位图尺寸必须为正: " + width + "x" + height);
+        }
+        if (indices.length != width * height) {
+            throw new IllegalArgumentException(
+                    "索引长度应为 " + (width * height) + "，实际为 " + indices.length);
+        }
+        this.key = key;
+        this.originX = originX;
+        this.originY = originY;
+        this.width = width;
+        this.height = height;
+        this.indices = indices.clone();
+    }
+
+    /**
+     * 返回图集键。
+     *
+     * @return 键，永不为 {@code null}
+     */
+    public AtlasKey key() {
+        return key;
+    }
+
+    /**
+     * 返回位图左上角相对锚点的 X 偏移。
+     *
+     * @return X 偏移
+     */
+    public int originX() {
+        return originX;
+    }
+
+    /**
+     * 返回位图左上角相对锚点的 Y 偏移。
+     *
+     * @return Y 偏移
+     */
+    public int originY() {
+        return originY;
+    }
+
+    /**
+     * 返回宽度。
+     *
+     * @return 宽度，恒为正
+     */
+    public int width() {
+        return width;
+    }
+
+    /**
+     * 返回高度。
+     *
+     * @return 高度，恒为正
+     */
+    public int height() {
+        return height;
+    }
+
+    /**
+     * 读取指定像素的调色盘索引。
+     *
+     * @param x 像素 X，必须位于 {@code [0, width)}
+     * @param y 像素 Y，必须位于 {@code [0, height)}
+     * @return 索引，位于 {@code [0, 255]}
+     * @throws IllegalArgumentException 若坐标越界
+     */
+    public int colorIndex(int x, int y) {
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            throw new IllegalArgumentException(
+                    "像素坐标越界: " + x + "," + y + " 于 " + width + "x" + height);
+        }
+        return indices[y * width + x] & 0xFF;
+    }
+
+    /**
+     * 返回索引数组的防御性副本。
+     *
+     * @return 副本，永不为 {@code null}
+     */
+    public byte[] indicesCopy() {
+        return indices.clone();
+    }
+
+    /**
+     * 把一帧精灵展开为索引位图。
+     *
+     * @param sprite 精灵，不得为 {@code null}
+     * @param frame 帧下标
+     * @return 位图，永不为 {@code null}
+     * @throws NullPointerException 若 {@code sprite} 为 {@code null}
+     * @throws IllegalArgumentException 若帧下标越界
+     */
+    public static IndexedBitmap fromSprite(ShpSprite sprite, int frame) {
+        Objects.requireNonNull(sprite, "sprite");
+        int width = sprite.width(frame);
+        int height = sprite.height(frame);
+        byte[] indices = new byte[width * height];
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                indices[y * width + x] = (byte) sprite.colorIndex(frame, x, y);
+            }
+        }
+        return new IndexedBitmap(AtlasKey.sprite(sprite.id(), frame), 0, 0, width, height, indices);
+    }
+
+    /**
+     * 把一个地形图块（含可选附加图形）合成到一张索引位图中。
+     *
+     * @param tile 图块，不得为 {@code null}
+     * @param tilesetId 模板标识，用作图集键，不得为 {@code null}
+     * @return 位图，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public static IndexedBitmap fromTile(TmpTile tile, AssetId tilesetId) {
+        Objects.requireNonNull(tile, "tile");
+        Objects.requireNonNull(tilesetId, "tilesetId");
+        int minX = 0;
+        int minY = 0;
+        int maxX = tile.width();
+        int maxY = tile.height();
+        if (tile.hasExtraGraphics()) {
+            minX = Math.min(minX, tile.extraX());
+            minY = Math.min(minY, tile.extraY());
+            maxX = Math.max(maxX, tile.extraX() + tile.extraWidth());
+            maxY = Math.max(maxY, tile.extraY() + tile.extraHeight());
+        }
+        int width = maxX - minX;
+        int height = maxY - minY;
+        byte[] indices = new byte[width * height];
+        for (int y = 0; y < tile.height(); y++) {
+            int span = IsoDiamondLayout.rowWidth(y, tile.width(), tile.height());
+            int startX = IsoDiamondLayout.rowStartX(y, tile.width(), tile.height());
+            for (int x = 0; x < span; x++) {
+                int color = tile.colorIndex(startX + x, y);
+                if (color != 0) {
+                    int destX = startX + x - minX;
+                    int destY = y - minY;
+                    indices[destY * width + destX] = (byte) color;
+                }
+            }
+        }
+        if (tile.hasExtraGraphics()) {
+            for (int y = 0; y < tile.extraHeight(); y++) {
+                for (int x = 0; x < tile.extraWidth(); x++) {
+                    int color = tile.extraColorIndex(x, y);
+                    if (color != 0) {
+                        int destX = tile.extraX() + x - minX;
+                        int destY = tile.extraY() + y - minY;
+                        indices[destY * width + destX] = (byte) color;
+                    }
+                }
+            }
+        }
+        return new IndexedBitmap(
+                AtlasKey.tile(tilesetId, tile.column(), tile.row()),
+                minX,
+                minY,
+                width,
+                height,
+                indices);
+    }
+
+    /**
+     * 按键、偏移、尺寸和像素比较。
+     *
+     * @param obj 另一个对象，可以为 {@code null}
+     * @return 当且仅当内容相同时返回 {@code true}
+     */
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof IndexedBitmap other)) {
+            return false;
+        }
+        return originX == other.originX
+                && originY == other.originY
+                && width == other.width
+                && height == other.height
+                && key.equals(other.key)
+                && Arrays.equals(indices, other.indices);
+    }
+
+    /**
+     * 返回基于键、偏移、尺寸和像素的哈希码。
+     *
+     * @return 哈希码
+     */
+    @Override
+    public int hashCode() {
+        int result = Objects.hash(key, originX, originY, width, height);
+        result = 31 * result + Arrays.hashCode(indices);
+        return result;
+    }
+}

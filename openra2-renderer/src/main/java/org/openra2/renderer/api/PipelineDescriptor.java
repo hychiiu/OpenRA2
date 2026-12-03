@@ -5,7 +5,9 @@ import java.util.Objects;
 /**
  * 创建图形管线所需的描述。
  *
- * <p>着色器以逻辑名引用 {@code shaders/} 目录中的 GLSL 源，由后端在实现阶段编译。骨架不包含占位着色器文件。
+ * <p>着色器以逻辑名引用类路径 {@code shaders/} 目录中的 GLSL 源，由后端用 shaderc 编译为 SPIR-V。本阶段的图形管线固定为调色盘精灵批约定：顶点绑定 0
+ * 提供单位四边形的二维偏移，实例绑定 1 提供目标矩形、图集 UV 与调色盘行，push constant 提供视口像素尺寸；描述符集 0 的 binding 0 是索引图集，binding 1
+ * 是调色盘表。
  *
  * @param name 管线逻辑名，不得为 {@code null} 或空白
  * @param vertexShader 顶点着色器逻辑名，不得为 {@code null} 或空白

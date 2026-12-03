@@ -1,12 +1,13 @@
 package org.openra2.renderer.api;
 
+import java.util.List;
 import org.openra2.core.api.AssetBytes;
 
 /**
  * 图形后端契约。
  *
  * <p>本接口隔离具体的图形 API。Vulkan 实现只能放在 {@code org.openra2.renderer.vulkan}。调用方必须以 {@link #beginFrame()}
- * 与 {@link #endFrame(FrameToken)} 成对管理帧，并在不再使用时关闭后端。本骨架不提供会谎称已经可以呈现的实现。
+ * 与 {@link #endFrame(FrameToken)} 成对管理帧，并在不再使用时关闭后端。上层只通过本接口提交缓冲、图像、管线和绘制，不得直接调用 {@code vk*}。
  */
 public interface RenderBackend extends AutoCloseable {
 
@@ -90,6 +91,51 @@ public interface RenderBackend extends AutoCloseable {
      * @throws IllegalStateException 若后端已经关闭，或当前有未结束的帧
      */
     void resize(int width, int height);
+
+    /**
+     * 把紧密排列的像素写入图像的整幅区域。
+     *
+     * <p>字节布局由 {@link GpuImage#format()} 决定：{@link ImageFormat#R8_UINT} 为每像素 1 字节；{@link
+     * ImageFormat#R8G8B8A8_UNORM} 为每像素 4 字节，按 R、G、B、A 排列。
+     *
+     * @param image 目标图像，不得为 {@code null}，且必须由本后端创建
+     * @param pixels 像素字节，不得为 {@code null}，长度必须等于格式规定的紧密排列大小
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若长度不匹配，或图像不属于本后端
+     * @throws IllegalStateException 若后端或图像已经关闭，或当前有未结束的帧
+     */
+    void writeImage(GpuImage image, AssetBytes pixels);
+
+    /**
+     * 设置随后 {@link #beginFrame()} 使用的清除色，分量位于 {@code [0, 1]}。
+     *
+     * @param red 红色
+     * @param green 绿色
+     * @param blue 蓝色
+     * @param alpha 透明度
+     * @throws IllegalArgumentException 若任一分量不是位于闭区间内的有限值
+     * @throws IllegalStateException 若后端已经关闭
+     */
+    void setClearColor(float red, float green, float blue, float alpha);
+
+    /**
+     * 把采样图像按列表顺序绑定到描述符集 0 的 binding 0、1、…，对随后的 {@link #drawIndexedInstanced(DrawIndexedCommand)}
+     * 生效。
+     *
+     * @param images 图像列表，不得为 {@code null} 或空，元素不得为 {@code null}，且必须由本后端创建
+     * @throws NullPointerException 若列表或其元素为 {@code null}
+     * @throws IllegalArgumentException 若列表为空，或图像不属于本后端
+     * @throws IllegalStateException 若当前没有未结束的帧，或后端已经关闭
+     */
+    void bindSampledImages(List<GpuImage> images);
+
+    /**
+     * 在成功的 {@link #endFrame(FrameToken)} 之后，读回颜色附件中紧密排列的 {@link ImageFormat#R8G8B8A8_UNORM} 像素。
+     *
+     * @return 像素字节，永不为 {@code null}，长度为 {@code 宽 × 高 × 4}
+     * @throws IllegalStateException 若后端已经关闭，或尚未成功结束过一帧
+     */
+    AssetBytes readColorPixels();
 
     /**
      * 判断本后端是否已经关闭。

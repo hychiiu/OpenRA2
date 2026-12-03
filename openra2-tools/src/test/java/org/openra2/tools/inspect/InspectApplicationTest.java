@@ -333,6 +333,35 @@ final class InspectApplicationTest {
         assertTrue(inspector.describe(hvaIndex, animation.id()).contains("frames=1"));
     }
 
+    @Test
+    void rendersSyntheticIsoSceneToPng() throws IOException {
+        Path output = tempDirectory.resolve("scene.png");
+        InspectApplication app = new InspectApplication();
+        StringWriter out = new StringWriter();
+        int code =
+                app.run(
+                        new String[] {
+                            "scene-png",
+                            output.toString(),
+                            "--backend",
+                            "software",
+                            "--width",
+                            "320",
+                            "--height",
+                            "240"
+                        },
+                        new PrintWriter(out, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        assertTrue(out.toString().contains("backend=software"));
+        BufferedImage image = ImageIO.read(output.toFile());
+        assertEquals(320, image.getWidth());
+        assertEquals(240, image.getHeight());
+        assertEquals(
+                org.openra2.renderer.scene.SyntheticIsoScenes.DEFAULT_BACKGROUND,
+                image.getRGB(0, 0));
+    }
+
     private static PalFile solidPalette(int red, int green, int blue) {
         int[] reds = new int[256];
         int[] greens = new int[256];

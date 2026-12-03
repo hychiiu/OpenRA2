@@ -4,23 +4,44 @@ import java.util.Objects;
 import org.openra2.core.api.AssetId;
 
 /**
- * 一条待提交的地形图块绘制项，坐标为已经投影后的屏幕像素。
+ * 一条待提交的地形图块绘制项，坐标为已经投影并完成原点对齐后的位图左上角（屏幕像素）。
  *
- * @param tile 地形图块资源标识，不得为 {@code null}
- * @param screenX 屏幕 X 坐标
- * @param screenY 屏幕 Y 坐标
+ * @param tile 地形模板资源标识，不得为 {@code null}
+ * @param column 模板网格中的列下标，必须非负
+ * @param row 模板网格中的行下标，必须非负
+ * @param screenX 位图左上角的屏幕 X 坐标
+ * @param screenY 位图左上角的屏幕 Y 坐标
  * @param z 绘制深度，值更大的项后画
  * @param palette 调色盘资源标识，不得为 {@code null}
  */
-public record TerrainDraw(AssetId tile, float screenX, float screenY, int z, AssetId palette) {
+public record TerrainDraw(
+        AssetId tile, int column, int row, float screenX, float screenY, int z, AssetId palette) {
 
     /**
      * 校验绘制项。
      *
      * @throws NullPointerException 若图块或调色盘标识为 {@code null}
+     * @throws IllegalArgumentException 若列或行下标为负
      */
     public TerrainDraw {
         Objects.requireNonNull(tile, "tile");
         Objects.requireNonNull(palette, "palette");
+        if (column < 0 || row < 0) {
+            throw new IllegalArgumentException("模板网格坐标必须非负: " + column + "," + row);
+        }
+    }
+
+    /**
+     * 构造使用模板左上角图块（列 0、行 0）的绘制项。
+     *
+     * @param tile 地形模板资源标识，不得为 {@code null}
+     * @param screenX 位图左上角的屏幕 X 坐标
+     * @param screenY 位图左上角的屏幕 Y 坐标
+     * @param z 绘制深度
+     * @param palette 调色盘资源标识，不得为 {@code null}
+     * @throws NullPointerException 若图块或调色盘标识为 {@code null}
+     */
+    public TerrainDraw(AssetId tile, float screenX, float screenY, int z, AssetId palette) {
+        this(tile, 0, 0, screenX, screenY, z, palette);
     }
 }

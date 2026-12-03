@@ -2,13 +2,20 @@ plugins {
     id("openra2.java-conventions")
 }
 
-description = "OpenRA2 渲染：绘制计划与 RenderBackend 契约；Vulkan/LWJGL 实现仅允许出现在 vulkan 包。"
+description = "OpenRA2 渲染：绘制计划、精灵批、软件离屏渲染，以及仅允许出现在 vulkan 包中的 Vulkan/LWJGL 实现。"
+
+val lwjglNatives = lwjglNativesClassifier()
 
 dependencies {
     api(project(":openra2-core"))
     api(project(":openra2-assets"))
+    implementation(libs.lwjgl)
+    implementation(libs.lwjgl.vulkan)
+    implementation(libs.lwjgl.shaderc)
+    implementation(libs.lwjgl.vma)
+    implementation(libs.lwjgl.glfw)
+    runtimeOnly(variantOf(libs.lwjgl) { classifier(lwjglNatives) })
+    runtimeOnly(variantOf(libs.lwjgl.shaderc) { classifier(lwjglNatives) })
+    runtimeOnly(variantOf(libs.lwjgl.vma) { classifier(lwjglNatives) })
+    runtimeOnly(variantOf(libs.lwjgl.glfw) { classifier(lwjglNatives) })
 }
-
-// LWJGL 3 版本已锁定在 gradle/libs.versions.toml（lwjgl、glfw、vulkan、vma、shaderc、openal、stb）。
-// 本骨架不引入 implementation 依赖，以免在尚无 vulkan 实现时拉取各平台 natives、拖慢 check。
-// 实现 vulkan 包时再按需要改为 implementation，并附加对应平台的 natives。
