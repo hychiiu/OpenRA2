@@ -51,4 +51,13 @@ public interface ShpSprite {
      * @throws IllegalArgumentException 若帧或坐标越界
      */
     int colorIndex(int frame, int x, int y);
+
+    /**
+     * 判断指定帧是否完全透明（所有像素的调色盘索引都是 0）。
+     *
+     * @param frame 帧下标，必须位于 {@code [0, frameCount())}
+     * @return 若整帧都是透明返回 {@code true}
+     * @throws IllegalArgumentException 若帧下标越界
+     */
+    boolean isBlank(int frame);
 }

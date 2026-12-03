@@ -1,5 +1,6 @@
 package org.openra2.renderer.scene;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import org.openra2.core.api.AssetId;
@@ -125,6 +126,12 @@ public final class WorldViewIsoScene {
                                 0,
                                 0,
                                 binding.terrainPalette()));
+            }
+        }
+        if (terrain != null) {
+            List<CellPlacement> extras = terrain.extraPlacements();
+            for (int i = 0; i < extras.size(); i++) {
+                builder.addCell(extras.get(i));
             }
         }
     }

@@ -1,5 +1,6 @@
 package org.openra2.renderer.scene;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -18,4 +19,15 @@ public interface CellTerrainAppearance {
      * @return 放置；该格不绘制时为空
      */
     Optional<CellPlacement> placement(int cellX, int cellY);
+
+    /**
+     * 返回除逐格主放置以外的衔接图块（例如补在低处的悬崖立面）。
+     *
+     * <p>默认没有额外放置。
+     *
+     * @return 额外放置，永不为 {@code null}
+     */
+    default List<CellPlacement> extraPlacements() {
+        return List.of();
+    }
 }

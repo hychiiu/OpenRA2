@@ -20,6 +20,20 @@ public final class TheaterTilesets {
     private final int waterSet;
     private final int blackTile;
     private final int waterCliffs;
+    private final int clearTile;
+    private final int roughTile;
+    private final int clearToRoughLat;
+    private final int sandTile;
+    private final int clearToSandLat;
+    private final int greenTile;
+    private final int clearToGreenLat;
+    private final int paveTile;
+    private final int clearToPaveLat;
+    private final int cliffSet;
+    private final int shorePieces;
+    private final int rampBase;
+    private final int slopeSetPieces;
+    private final int cliffRamps;
     private final TileSet[] sets;
 
     /**
@@ -35,9 +49,23 @@ public final class TheaterTilesets {
         Objects.requireNonNull(profile, "profile");
         Objects.requireNonNull(document, "document");
         IniSection general = document.section("General").orElse(null);
-        int waterSet = general == null ? -1 : general.getInt("WaterSet", -1);
-        int blackTile = general == null ? -1 : general.getInt("BlackTile", -1);
-        int waterCliffs = general == null ? -1 : general.getInt("WaterCliffs", -1);
+        int waterSet = generalInt(general, "WaterSet");
+        int blackTile = generalInt(general, "BlackTile");
+        int waterCliffs = generalInt(general, "WaterCliffs");
+        int clearTile = generalInt(general, "ClearTile");
+        int roughTile = generalInt(general, "RoughTile");
+        int clearToRoughLat = generalInt(general, "ClearToRoughLat");
+        int sandTile = generalInt(general, "SandTile");
+        int clearToSandLat = generalInt(general, "ClearToSandLat");
+        int greenTile = generalInt(general, "GreenTile");
+        int clearToGreenLat = generalInt(general, "ClearToGreenLat");
+        int paveTile = generalInt(general, "PaveTile");
+        int clearToPaveLat = generalInt(general, "ClearToPaveLat");
+        int cliffSet = generalInt(general, "CliffSet");
+        int shorePieces = generalInt(general, "ShorePieces");
+        int rampBase = generalInt(general, "RampBase");
+        int slopeSetPieces = generalInt(general, "SlopeSetPieces");
+        int cliffRamps = generalInt(general, "CliffRamps");
         List<TileSet> collected = new ArrayList<>();
         for (int index = 0; ; index++) {
             String name = "TileSet" + fourDigits(index);
@@ -51,7 +79,25 @@ public final class TheaterTilesets {
             throw new IllegalArgumentException("剧场 INI 中没有 TileSet0000 节");
         }
         return new TheaterTilesets(
-                profile, waterSet, blackTile, waterCliffs, collected.toArray(TileSet[]::new));
+                profile,
+                waterSet,
+                blackTile,
+                waterCliffs,
+                clearTile,
+                roughTile,
+                clearToRoughLat,
+                sandTile,
+                clearToSandLat,
+                greenTile,
+                clearToGreenLat,
+                paveTile,
+                clearToPaveLat,
+                cliffSet,
+                shorePieces,
+                rampBase,
+                slopeSetPieces,
+                cliffRamps,
+                collected.toArray(TileSet[]::new));
     }
 
     /**
@@ -61,14 +107,60 @@ public final class TheaterTilesets {
      * @param waterSet 水域图块集编号，未知时为 -1
      * @param blackTile 黑色占位图块集编号，未知时为 -1
      * @param waterCliffs 水崖图块集编号，未知时为 -1
+     * @param clearTile 空地底图块集，未知时为 -1
+     * @param roughTile 粗糙底图块集，未知时为 -1
+     * @param clearToRoughLat 空地与粗糙的过渡图块集，未知时为 -1
+     * @param sandTile 沙地底图块集，未知时为 -1
+     * @param clearToSandLat 空地与沙地的过渡图块集，未知时为 -1
+     * @param greenTile 绿地底图块集，未知时为 -1
+     * @param clearToGreenLat 沙地与绿地的过渡图块集，未知时为 -1
+     * @param paveTile 铺装底图块集，未知时为 -1
+     * @param clearToPaveLat 铺装过渡图块集，未知时为 -1
+     * @param cliffSet 悬崖图块集，未知时为 -1
+     * @param shorePieces 岸线图块集，未知时为 -1
+     * @param rampBase 坡道底图块集，未知时为 -1
+     * @param slopeSetPieces 斜坡零件图块集，未知时为 -1
+     * @param cliffRamps 悬崖坡道图块集，未知时为 -1
      * @param sets 按节号排列的图块集
      */
     private TheaterTilesets(
-            TheaterProfile profile, int waterSet, int blackTile, int waterCliffs, TileSet[] sets) {
+            TheaterProfile profile,
+            int waterSet,
+            int blackTile,
+            int waterCliffs,
+            int clearTile,
+            int roughTile,
+            int clearToRoughLat,
+            int sandTile,
+            int clearToSandLat,
+            int greenTile,
+            int clearToGreenLat,
+            int paveTile,
+            int clearToPaveLat,
+            int cliffSet,
+            int shorePieces,
+            int rampBase,
+            int slopeSetPieces,
+            int cliffRamps,
+            TileSet[] sets) {
         this.profile = profile;
         this.waterSet = waterSet;
         this.blackTile = blackTile;
         this.waterCliffs = waterCliffs;
+        this.clearTile = clearTile;
+        this.roughTile = roughTile;
+        this.clearToRoughLat = clearToRoughLat;
+        this.sandTile = sandTile;
+        this.clearToSandLat = clearToSandLat;
+        this.greenTile = greenTile;
+        this.clearToGreenLat = clearToGreenLat;
+        this.paveTile = paveTile;
+        this.clearToPaveLat = clearToPaveLat;
+        this.cliffSet = cliffSet;
+        this.shorePieces = shorePieces;
+        this.rampBase = rampBase;
+        this.slopeSetPieces = slopeSetPieces;
+        this.cliffRamps = cliffRamps;
         this.sets = sets;
     }
 
@@ -88,6 +180,192 @@ public final class TheaterTilesets {
      */
     public int setCount() {
         return sets.length;
+    }
+
+    /**
+     * 返回指定节号的图块集。
+     *
+     * @param index 节号
+     * @return 图块集；节号越界时为空
+     */
+    public Optional<TileSet> set(int index) {
+        if (index < 0 || index >= sets.length) {
+            return Optional.empty();
+        }
+        return Optional.of(sets[index]);
+    }
+
+    /**
+     * 按图块集节号和从 1 起的模板序号解析条目。
+     *
+     * @param setIndex 图块集节号
+     * @param fileIndex 从 1 起的模板序号
+     * @return 解析结果；节不存在、占位或序号越界时为空
+     */
+    public Optional<ResolvedTile> resolveSetFile(int setIndex, int fileIndex) {
+        Optional<TileSet> maybe = set(setIndex);
+        if (maybe.isEmpty()) {
+            return Optional.empty();
+        }
+        TileSet tileSet = maybe.get();
+        if (tileSet.tilesInSet() <= 0 || fileIndex <= 0 || fileIndex > tileSet.tilesInSet()) {
+            return Optional.empty();
+        }
+        String entry =
+                tileSet.fileName().toLowerCase(Locale.ROOT)
+                        + twoDigits(fileIndex)
+                        + profile.tileSuffix();
+        return Optional.of(
+                new ResolvedTile(
+                        tileSet.index(),
+                        tileSet.fileName(),
+                        entry,
+                        fileIndex,
+                        isBlocked(tileSet, entry)));
+    }
+
+    /**
+     * 水域图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int waterSet() {
+        return waterSet;
+    }
+
+    /**
+     * 水崖图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int waterCliffs() {
+        return waterCliffs;
+    }
+
+    /**
+     * 空地底图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int clearTile() {
+        return clearTile;
+    }
+
+    /**
+     * 粗糙底图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int roughTile() {
+        return roughTile;
+    }
+
+    /**
+     * 空地与粗糙的过渡图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int clearToRoughLat() {
+        return clearToRoughLat;
+    }
+
+    /**
+     * 沙地底图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int sandTile() {
+        return sandTile;
+    }
+
+    /**
+     * 空地与沙地的过渡图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int clearToSandLat() {
+        return clearToSandLat;
+    }
+
+    /**
+     * 绿地底图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int greenTile() {
+        return greenTile;
+    }
+
+    /**
+     * 沙地与绿地的过渡图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int clearToGreenLat() {
+        return clearToGreenLat;
+    }
+
+    /**
+     * 铺装底图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int paveTile() {
+        return paveTile;
+    }
+
+    /**
+     * 铺装过渡图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int clearToPaveLat() {
+        return clearToPaveLat;
+    }
+
+    /**
+     * 悬崖图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int cliffSet() {
+        return cliffSet;
+    }
+
+    /**
+     * 岸线图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int shorePieces() {
+        return shorePieces;
+    }
+
+    /**
+     * 坡道底图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int rampBase() {
+        return rampBase;
+    }
+
+    /**
+     * 斜坡零件图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int slopeSetPieces() {
+        return slopeSetPieces;
+    }
+
+    /**
+     * 悬崖坡道图块集节号，未知时为 {@code -1}。
+     *
+     * @return 节号
+     */
+    public int cliffRamps() {
+        return cliffRamps;
     }
 
     /**
@@ -134,6 +412,20 @@ public final class TheaterTilesets {
         }
         String lower = entry.toLowerCase(Locale.ROOT);
         return lower.startsWith("water");
+    }
+
+    /**
+     * 读取 {@code [General]} 中的整数项，缺省或不存在时返回 {@code -1}。
+     *
+     * @param general 总节，可为 {@code null}
+     * @param key 键名，不得为 {@code null}
+     * @return 整数值；未知时为 {@code -1}
+     */
+    private static int generalInt(IniSection general, String key) {
+        if (general == null) {
+            return -1;
+        }
+        return general.getInt(key, -1);
     }
 
     /**

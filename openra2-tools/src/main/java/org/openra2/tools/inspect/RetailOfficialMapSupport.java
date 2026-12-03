@@ -209,7 +209,8 @@ public final class RetailOfficialMapSupport {
             throw new IllegalStateException(located.sourceLabel() + " 的全图中没有可绑定的原版地形模板");
         }
         Map<String, TmpFile> templates = new HashMap<>();
-        List<String> loaded = registerTemplates(library, assets, usedTemplates, profile, templates);
+        List<String> loaded =
+                registerTemplates(library, assets, usedTemplates, profile, tilesets, templates);
         registerShadowPalette(assets);
         ObjectPalette objects = loadMapObjects(library, assets, document, profile, grid);
         CellPlacement[][] placements = new CellPlacement[grid.height()][grid.width()];
@@ -255,20 +256,35 @@ public final class RetailOfficialMapSupport {
                                 visual.height);
             }
         }
-        holeFill(placements, templates, profile, grid);
+        int[][] setIndex = new int[grid.height()][grid.width()];
+        String[][] entryName = new String[grid.height()][grid.width()];
+        int[][] subTiles = new int[grid.height()][grid.width()];
+        int[][] heightLevel = new int[grid.height()][grid.width()];
+        for (int y = 0; y < grid.height(); y++) {
+            for (int x = 0; x < grid.width(); x++) {
+                CellVisual visual = grid.visual(x, y);
+                setIndex[y][x] = visual.setIndex;
+                entryName[y][x] = visual.entryName;
+                subTiles[y][x] = visual.subTile;
+                heightLevel[y][x] = visual.height;
+            }
+        }
+        holeFill(placements, setIndex, entryName, templates, tilesets, profile, grid);
+        OfficialTerrainJoins.applyLat(
+                placements, setIndex, tilesets, templates, grid.width(), grid.height());
+        List<CellPlacement> joinFaces =
+                OfficialTerrainJoins.cliffFaces(
+                        placements,
+                        setIndex,
+                        entryName,
+                        subTiles,
+                        heightLevel,
+                        tilesets,
+                        templates,
+                        document.size());
         AssetId mapId = AssetId.of(AssetKind.TMP, located.logicalName());
         GridGameMap map = new GridGameMap(mapId, grid.width(), grid.height(), terrainIds);
-        CellTerrainAppearance appearance =
-                (cellX, cellY) -> {
-                    if (cellY < 0
-                            || cellY >= placements.length
-                            || cellX < 0
-                            || cellX >= placements[cellY].length) {
-                        return Optional.empty();
-                    }
-                    CellPlacement placement = placements[cellY][cellX];
-                    return placement == null ? Optional.empty() : Optional.of(placement);
-                };
+        CellTerrainAppearance appearance = new OfficialAppearance(placements, joinFaces);
         SyntheticWorldSpec embedded = embedSpec(spec, mapId, grid.width(), grid.height(), pad);
         return new Session(
                 located,
@@ -377,7 +393,12 @@ public final class RetailOfficialMapSupport {
             return CellVisual.missing(record.height());
         }
         TheaterTilesets.ResolvedTile tile = resolved.get();
-        return new CellVisual(tile.entryName(), record.subTile(), tile.blocked(), record.height());
+        return new CellVisual(
+                tile.entryName(),
+                tile.setIndex(),
+                record.subTile(),
+                tile.blocked(),
+                record.height());
     }
 
     /**
@@ -580,8 +601,10 @@ public final class RetailOfficialMapSupport {
             MemorySceneAssets.Builder assets,
             Set<String> used,
             TheaterProfile profile,
+            TheaterTilesets tilesets,
             Map<String, TmpFile> templates) {
         LinkedHashSet<String> required = new LinkedHashSet<>(used);
+        required.addAll(OfficialTerrainJoins.requiredTemplates(tilesets, profile));
         required.add("clear01" + profile.tileSuffix());
         List<String> loaded = new ArrayList<>();
         for (String name : required) {
@@ -829,7 +852,7 @@ public final class RetailOfficialMapSupport {
      * @param worldX 世界 X
      * @param worldY 世界 Y
      * @param sprite 精灵
-     * @param frame 主体帧；越界时回退到 0
+     * @param frame 主体帧；空白或越界时，仅当编号落在前三个常见主体状态里才回退到第一帧有像素的画面，以免把桥面镂空，也不会把连接掩码误画成整段桥
      * @param elevation 所在格的高度等级
      */
     private static void addObjectSprites(
@@ -840,15 +863,18 @@ public final class RetailOfficialMapSupport {
             int frame,
             int elevation) {
         ShpFile shp = sprite.file;
-        int body = frame;
-        if (body < 0 || body >= shp.frameCount()) {
-            body = 0;
+        int body = resolveBodyFrame(shp, frame);
+        if (body < 0) {
+            return;
         }
         int shadow = -1;
         if ((shp.frameCount() & 1) == 0 && shp.frameCount() >= 2) {
             int half = shp.frameCount() / 2;
             if (body < half) {
-                shadow = body + half;
+                int candidate = body + half;
+                if (candidate < shp.frameCount() && !shp.isBlank(candidate)) {
+                    shadow = candidate;
+                }
             }
         }
         if (shadow >= 0) {
@@ -871,6 +897,35 @@ public final class RetailOfficialMapSupport {
                         OBJECT_Z,
                         RetailSceneAssets.TERRAIN_PALETTE_ID,
                         elevation));
+    }
+
+    /**
+     * 为覆层或地形物件选择一帧可画的主体。
+     *
+     * <p>低桥等剧场物件往往把完好、损伤、损毁写在前三帧，但本机资源可能只留下其中一帧有像素。编号落在这一范围内且该帧空白时，改用第一帧有画面的帧。超出这一范围的编号（例如连接掩码）在没有对应画面时不绘制，以免整片陆地被同一段桥面盖住。
+     *
+     * @param shp 精灵
+     * @param frame 覆层数据中的帧号
+     * @return 主体帧；不应绘制时为 {@code -1}
+     */
+    private static int resolveBodyFrame(ShpFile shp, int frame) {
+        if (frame >= 0 && frame < shp.frameCount() && !shp.isBlank(frame)) {
+            return frame;
+        }
+        if (frame >= 0 && frame < 3) {
+            int last = Math.min(3, shp.frameCount());
+            for (int i = 0; i < last; i++) {
+                if (!shp.isBlank(i)) {
+                    return i;
+                }
+            }
+            for (int i = 0; i < shp.frameCount(); i++) {
+                if (!shp.isBlank(i)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     /**
@@ -1041,32 +1096,91 @@ public final class RetailOfficialMapSupport {
      */
     private static void holeFill(
             CellPlacement[][] placements,
+            int[][] setIndex,
+            String[][] entryName,
             Map<String, TmpFile> templates,
+            TheaterTilesets tilesets,
             TheaterProfile profile,
             TerrainGrid grid) {
         String clearName = "clear01" + profile.tileSuffix();
-        TmpFile clear = templates.get(clearName);
-        if (clear == null || clear.tileAt(0, 0).isEmpty()) {
-            return;
-        }
-        AssetId clearId = AssetId.of(AssetKind.TMP, clearName);
+        int[] dx = {-1, 0, 1, -1, 1, -1, 0, 1};
+        int[] dy = {-1, -1, -1, 0, 0, 1, 1, 1};
         for (int y = 0; y < placements.length; y++) {
             for (int x = 0; x < placements[y].length; x++) {
                 if (placements[y][x] != null) {
                     continue;
                 }
+                int[] neighborSets = new int[8];
+                String[] neighborEntries = new String[8];
+                for (int i = 0; i < 8; i++) {
+                    int nx = x + dx[i];
+                    int ny = y + dy[i];
+                    if (ny < 0
+                            || nx < 0
+                            || ny >= placements.length
+                            || nx >= placements[ny].length
+                            || setIndex[ny][nx] < 0) {
+                        neighborSets[i] = -1;
+                        neighborEntries[i] = null;
+                    } else {
+                        neighborSets[i] = setIndex[ny][nx];
+                        neighborEntries[i] = entryName[ny][nx];
+                    }
+                }
+                String name =
+                        OfficialTerrainJoins.holeFillTemplate(
+                                        tilesets, profile, neighborSets, neighborEntries)
+                                .orElse(clearName);
+                TmpFile tmp = templates.get(name);
+                int useSet = -1;
+                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                    name = clearName;
+                    tmp = templates.get(name);
+                    if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                        continue;
+                    }
+                    useSet = tilesets.clearTile();
+                } else {
+                    useSet = setIndexOfName(tilesets, name);
+                }
                 placements[y][x] =
                         new CellPlacement(
                                 x,
                                 y,
-                                clearId,
+                                AssetId.of(AssetKind.TMP, name),
                                 0,
                                 0,
                                 0,
                                 RetailSceneAssets.TERRAIN_PALETTE_ID,
                                 grid.visual(x, y).height);
+                entryName[y][x] = name;
+                setIndex[y][x] = useSet;
             }
         }
+    }
+
+    /**
+     * 根据已解析的条目名反查图块集节号。
+     *
+     * @param tilesets 图块表
+     * @param name 条目名
+     * @return 节号；找不到时为 {@code -1}
+     */
+    private static int setIndexOfName(TheaterTilesets tilesets, String name) {
+        for (int i = 0; i < tilesets.setCount(); i++) {
+            Optional<TheaterTilesets.TileSet> maybe = tilesets.set(i);
+            if (maybe.isEmpty() || maybe.get().tilesInSet() <= 0) {
+                continue;
+            }
+            TheaterTilesets.TileSet set = maybe.get();
+            for (int file = 1; file <= set.tilesInSet(); file++) {
+                Optional<TheaterTilesets.ResolvedTile> resolved = tilesets.resolveSetFile(i, file);
+                if (resolved.isPresent() && resolved.get().entryName().equals(name)) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     /** 全图栅格。 */
@@ -1096,6 +1210,35 @@ public final class RetailOfficialMapSupport {
         }
     }
 
+    /** 全图逐格外观，并附带高度衔接立面。 */
+    private static final class OfficialAppearance implements CellTerrainAppearance {
+
+        private final CellPlacement[][] placements;
+        private final List<CellPlacement> extras;
+
+        private OfficialAppearance(CellPlacement[][] placements, List<CellPlacement> extras) {
+            this.placements = placements;
+            this.extras = List.copyOf(extras);
+        }
+
+        @Override
+        public Optional<CellPlacement> placement(int cellX, int cellY) {
+            if (cellY < 0
+                    || cellY >= placements.length
+                    || cellX < 0
+                    || cellX >= placements[cellY].length) {
+                return Optional.empty();
+            }
+            CellPlacement placement = placements[cellY][cellX];
+            return placement == null ? Optional.empty() : Optional.of(placement);
+        }
+
+        @Override
+        public List<CellPlacement> extraPlacements() {
+            return extras;
+        }
+    }
+
     /**
      * 一个已选锚点。
      *
@@ -1109,16 +1252,19 @@ public final class RetailOfficialMapSupport {
         private static final CellVisual MISSING = missing(0);
 
         private final String entryName;
+        private final int setIndex;
         private final int subTile;
         private final boolean blocked;
         private final int height;
 
         private static CellVisual missing(int height) {
-            return new CellVisual(null, 0, true, height);
+            return new CellVisual(null, -1, 0, true, height);
         }
 
-        private CellVisual(String entryName, int subTile, boolean blocked, int height) {
+        private CellVisual(
+                String entryName, int setIndex, int subTile, boolean blocked, int height) {
             this.entryName = entryName;
+            this.setIndex = setIndex;
             this.subTile = subTile;
             this.blocked = blocked;
             this.height = height;

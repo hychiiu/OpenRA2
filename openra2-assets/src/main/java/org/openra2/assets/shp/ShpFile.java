@@ -255,6 +255,18 @@ public final class ShpFile implements ShpSprite {
     }
 
     @Override
+    public boolean isBlank(int frame) {
+        checkFrame(frame);
+        byte[] pixels = frames[frame].pixels;
+        for (int i = 0; i < pixels.length; i++) {
+            if (pixels[i] != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
     public int colorIndex(int frame, int x, int y) {
         checkFrame(frame);
         if (x < 0 || x >= canvasWidth || y < 0 || y >= canvasHeight) {
