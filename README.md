@@ -10,11 +10,11 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 |------|------|
 | `openra2-core` | 定点数学、确定性 RNG、逻辑时钟、指令、快照缓冲、公共接口。不含玩法，零原生库。 |
 | `openra2-assets` | MIX、SHP、PAL、TMP、CSF、VXL、HVA、AUD 的 CPU 侧解析与写出。 |
-| `openra2-simulation` | 地图、战斗、经济、寻路、系统顺序、存档与锁步契约。 |
+| `openra2-simulation` | 地图、占格、最小模拟（单位按命令移动并发布快照）、战斗/经济/寻路契约。 |
 | `openra2-renderer` | 等距绘制计划、调色盘精灵批、软件离屏渲染；Vulkan 只能出现在 `vulkan` 包。 |
 | `openra2-client` | 桌面入口、输入到指令的映射、界面与音频契约。 |
 | `openra2-mod` | 内容包契约与加载器接口。 |
-| `openra2-tools` | 资源查看器与回放契约。 |
+| `openra2-tools` | 资源查看器、回放契约与最小模拟 PNG 演示。 |
 | `mods/yr` | 默认内容包。原版风格 INI 只在这里转换为引擎 `Rules`。 |
 
 更完整的分层与依赖规则见 [ARCHITECTURE.md](ARCHITECTURE.md)。编码规范见 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md)。
@@ -92,6 +92,18 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 ```
 
 着色器源文件位于 `openra2-renderer/src/main/resources/shaders/`，由 shaderc 在运行时编译为 SPIR-V。
+
+## 最小模拟演示
+
+下列命令会加载一张合成的 5×5 地图，把一个单位从 (1, 1) 移动到 (3, 3)，推进若干逻辑帧，再把只读快照用软件等距渲染写成 PNG。不需要原版游戏资源。
+
+```bash
+# 默认推进 60 帧并导出 PNG
+./gradlew :openra2-tools:run --args="sim-png /tmp/openra2-sim.png"
+
+# 指定帧数与视口
+./gradlew :openra2-tools:run --args="sim-png /tmp/openra2-sim.png --ticks 90 --width 800 --height 600 --zoom 2"
+```
 
 ## 许可证
 

@@ -1,0 +1,187 @@
+package org.openra2.renderer.scene;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+import org.openra2.core.api.EntityView;
+import org.openra2.core.api.FogView;
+import org.openra2.core.api.MapView;
+import org.openra2.core.api.PlayerEconomyView;
+import org.openra2.core.api.ProjectileView;
+import org.openra2.core.api.WorldView;
+import org.openra2.core.math.Angle;
+import org.openra2.core.math.Fixed16;
+import org.openra2.renderer.api.FixedConversions;
+
+final class WorldViewIsoSceneTest {
+
+    @Test
+    void copiesTerrainAndPlacesAliveEntitiesAtFixedPointPositions() {
+        IsoScene scene =
+                WorldViewIsoScene.from(
+                        new StubWorld(),
+                        SyntheticIsoScenes.TILESET_ID,
+                        SyntheticIsoScenes.PALETTE_ID,
+                        SyntheticIsoScenes.SPRITE_ID);
+        assertEquals(4, scene.cells().size());
+        assertEquals(0, scene.cells().get(0).cellX());
+        assertEquals(0, scene.cells().get(0).cellY());
+        assertEquals(0, scene.cells().get(0).tileColumn());
+        assertEquals(1, scene.cells().get(1).tileColumn());
+        assertEquals(1, scene.sprites().size());
+        SpritePlacement unit = scene.sprites().get(0);
+        assertEquals(FixedConversions.toFloat(Fixed16.fromRatio(3, 2)), unit.worldX());
+        assertEquals(1.0f, unit.worldY());
+        assertEquals(SyntheticIsoScenes.SPRITE_ID, unit.sprite());
+    }
+
+    private static final class StubWorld implements WorldView {
+
+        @Override
+        public long tick() {
+            return 4L;
+        }
+
+        @Override
+        public int playerCount() {
+            return 1;
+        }
+
+        @Override
+        public long checksum() {
+            return 1L;
+        }
+
+        @Override
+        public MapView map() {
+            return new StubMap();
+        }
+
+        @Override
+        public FogView fog() {
+            return new FogView() {
+                @Override
+                public boolean isExplored(int playerId, int cellX, int cellY) {
+                    return true;
+                }
+
+                @Override
+                public boolean isVisible(int playerId, int cellX, int cellY) {
+                    return true;
+                }
+            };
+        }
+
+        @Override
+        public int[] entityIds() {
+            return new int[] {1, 2};
+        }
+
+        @Override
+        public EntityView entity(int entityId) {
+            if (entityId == 1) {
+                return new StubEntity(1, Fixed16.fromRatio(3, 2), Fixed16.ONE, true);
+            }
+            if (entityId == 2) {
+                return new StubEntity(2, Fixed16.fromInt(1), Fixed16.ZERO, false);
+            }
+            throw new IllegalArgumentException("未知实体: " + entityId);
+        }
+
+        @Override
+        public int[] projectileIds() {
+            return new int[0];
+        }
+
+        @Override
+        public ProjectileView projectile(int projectileId) {
+            throw new IllegalArgumentException("未知弹道: " + projectileId);
+        }
+
+        @Override
+        public PlayerEconomyView economy(int playerId) {
+            return new PlayerEconomyView() {
+                @Override
+                public int playerId() {
+                    return 0;
+                }
+
+                @Override
+                public int resources() {
+                    return 0;
+                }
+
+                @Override
+                public int powerSupplied() {
+                    return 0;
+                }
+
+                @Override
+                public int powerConsumed() {
+                    return 0;
+                }
+            };
+        }
+    }
+
+    private static final class StubMap implements MapView {
+
+        @Override
+        public int width() {
+            return 2;
+        }
+
+        @Override
+        public int height() {
+            return 2;
+        }
+
+        @Override
+        public boolean inBounds(int cellX, int cellY) {
+            return cellX >= 0 && cellX < 2 && cellY >= 0 && cellY < 2;
+        }
+
+        @Override
+        public int terrainId(int cellX, int cellY) {
+            return (cellX + cellY) & 1;
+        }
+
+        @Override
+        public boolean isOccupied(int cellX, int cellY) {
+            return cellX == 0 && cellY == 0;
+        }
+
+        @Override
+        public int occupantId(int cellX, int cellY) {
+            return isOccupied(cellX, cellY) ? 1 : NO_ENTITY;
+        }
+    }
+
+    private record StubEntity(int id, Fixed16 x, Fixed16 y, boolean alive) implements EntityView {
+
+        @Override
+        public int ownerId() {
+            return 0;
+        }
+
+        @Override
+        public int typeId() {
+            return 1;
+        }
+
+        @Override
+        public Angle heading() {
+            return Angle.ZERO;
+        }
+
+        @Override
+        public int health() {
+            return alive ? 10 : 0;
+        }
+
+        @Override
+        public boolean isAlive() {
+            return alive;
+        }
+    }
+}

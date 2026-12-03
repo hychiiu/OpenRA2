@@ -362,6 +362,56 @@ final class InspectApplicationTest {
                 image.getRGB(0, 0));
     }
 
+    @Test
+    void rendersSimulationSnapshotToPng() throws IOException {
+        Path output = tempDirectory.resolve("sim.png");
+        InspectApplication app = new InspectApplication();
+        StringWriter out = new StringWriter();
+        int code =
+                app.run(
+                        new String[] {
+                            "sim-png",
+                            output.toString(),
+                            "--ticks",
+                            "60",
+                            "--width",
+                            "320",
+                            "--height",
+                            "240"
+                        },
+                        new PrintWriter(out, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        String text = out.toString();
+        assertTrue(text.contains("tick=60"));
+        assertTrue(text.contains("pos=3,1") || text.contains("pos=3,3"));
+        assertTrue(Files.size(output) > 0);
+        BufferedImage image = ImageIO.read(output.toFile());
+        assertEquals(320, image.getWidth());
+        assertEquals(240, image.getHeight());
+        assertEquals(
+                org.openra2.renderer.scene.SyntheticIsoScenes.DEFAULT_BACKGROUND,
+                image.getRGB(0, 0));
+        boolean sawTerrain = false;
+        boolean sawMarker = false;
+        int grass = org.openra2.renderer.scene.SyntheticIsoScenes.LIGHT_GRASS_ARGB;
+        int dark = org.openra2.renderer.scene.SyntheticIsoScenes.DARK_GRASS_ARGB;
+        int marker = org.openra2.renderer.scene.SyntheticIsoScenes.MARKER_ARGB;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int pixel = image.getRGB(x, y);
+                if (pixel == grass || pixel == dark) {
+                    sawTerrain = true;
+                }
+                if (pixel == marker) {
+                    sawMarker = true;
+                }
+            }
+        }
+        assertTrue(sawTerrain);
+        assertTrue(sawMarker);
+    }
+
     private static PalFile solidPalette(int red, int green, int blue) {
         int[] reds = new int[256];
         int[] greens = new int[256];

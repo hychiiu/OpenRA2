@@ -1,0 +1,134 @@
+package org.openra2.sim;
+
+import java.util.Objects;
+import org.openra2.core.api.CommandBatch;
+import org.openra2.core.api.Rules;
+import org.openra2.core.api.Simulation;
+import org.openra2.core.api.WorldSpec;
+import org.openra2.core.api.WorldView;
+import org.openra2.core.snapshot.SnapshotBuffer;
+import org.openra2.sim.scenario.SyntheticWorldSpec;
+import org.openra2.sim.state.PublishedWorldView;
+import org.openra2.sim.state.SnapshotSlot;
+import org.openra2.sim.state.WorldState;
+import org.openra2.sim.systems.ApplyCommandsSystem;
+import org.openra2.sim.systems.IdleSystem;
+import org.openra2.sim.systems.MovementSystem;
+import org.openra2.sim.systems.SettlementSystem;
+import org.openra2.sim.systems.SimulationSystem;
+import org.openra2.sim.systems.SystemOrder;
+import org.openra2.sim.systems.SystemPhase;
+
+/**
+ * 本节点的确定性模拟实现。
+ *
+ * <p>加载后立即发布第 0 帧快照，其中包含起始格上已经占格的单位。{@link #step(CommandBatch)} 要求批次帧号等于当前时钟，然后按 {@link
+ * SystemOrder} 跑完所有阶段，把时钟推进恰好一帧并发布新的只读 {@link WorldView}。超时不会跳帧，因为本实现没有追帧逻辑。
+ *
+ * <p>快照通过 {@link SnapshotBuffer} 的三缓冲协议发布。{@link #view()}
+ * 返回的是每次捕获的不可变副本，因此在后续步进之后，先前拿到的快照仍然稳定。本节点支持 {@code MOVE} 与 {@code
+ * STOP}，使用相邻格步进；攻击、弹道、生产与触发器是明确的空阶段。
+ *
+ * <p>本节点只加载 {@link SyntheticWorldSpec} 描述的合成地图，不解析原版地图文件。
+ */
+public final class DeterministicSimulation implements Simulation {
+
+    private WorldState world;
+    private SimulationSystem[] systems;
+    private SnapshotBuffer<SnapshotSlot> snapshots;
+    private WorldView latest;
+
+    /** 构造一个尚未加载对局的模拟器。 */
+    public DeterministicSimulation() {}
+
+    @Override
+    public void load(WorldSpec spec, Rules rules) {
+        Objects.requireNonNull(spec, "spec");
+        Objects.requireNonNull(rules, "rules");
+        if (!(spec instanceof SyntheticWorldSpec synthetic)) {
+            throw new IllegalArgumentException(
+                    "本节点只加载 SyntheticWorldSpec，收到: " + spec.getClass().getName());
+        }
+        this.world = new WorldState(synthetic, rules);
+        this.systems = createSystems(world);
+        this.snapshots =
+                new SnapshotBuffer<>(new SnapshotSlot(), new SnapshotSlot(), new SnapshotSlot());
+        publishLatest();
+    }
+
+    @Override
+    public void step(CommandBatch commands) {
+        Objects.requireNonNull(commands, "commands");
+        ensureLoaded();
+        long current = world.clock().tick();
+        if (current > Integer.MAX_VALUE || commands.tick() != (int) current) {
+            throw new IllegalArgumentException(
+                    "批次帧号 " + commands.tick() + " 与当前逻辑帧 " + current + " 不一致");
+        }
+        // 结算之前先把时钟推进到即将发布的帧号，这样快照的 tick 与校验和写入的是同一帧。
+        for (int i = 0; i < systems.length; i++) {
+            if (systems[i].phase() != SystemPhase.SETTLEMENT) {
+                systems[i].step(world, commands);
+            }
+        }
+        world.clock().advance();
+        for (int i = 0; i < systems.length; i++) {
+            if (systems[i].phase() == SystemPhase.SETTLEMENT) {
+                systems[i].step(world, commands);
+            }
+        }
+        publishLatest();
+    }
+
+    @Override
+    public WorldView view() {
+        ensureLoaded();
+        return latest;
+    }
+
+    @Override
+    public long checksum() {
+        ensureLoaded();
+        return latest.checksum();
+    }
+
+    /**
+     * 按写死的阶段顺序构造本帧系统表。
+     *
+     * @param world 世界状态
+     * @return 与 {@link SystemOrder#phases()} 一一对应的系统
+     */
+    private static SimulationSystem[] createSystems(WorldState world) {
+        SimulationSystem[] systems = new SimulationSystem[SystemOrder.phases().size()];
+        int index = 0;
+        for (SystemPhase phase : SystemOrder.phases()) {
+            systems[index++] =
+                    switch (phase) {
+                        case APPLY_COMMANDS -> new ApplyCommandsSystem(world);
+                        case MOVEMENT -> new MovementSystem(world);
+                        case ATTACK, PROJECTILES, PRODUCTION, TRIGGERS -> new IdleSystem(phase);
+                        case SETTLEMENT -> new SettlementSystem(world);
+                    };
+        }
+        return systems;
+    }
+
+    /** 捕获当前状态并发布到三缓冲，同时保留不可变引用给 {@link #view()}。 */
+    private void publishLatest() {
+        PublishedWorldView snapshot = PublishedWorldView.capture(world);
+        snapshots.writable().set(snapshot);
+        snapshots.publish();
+        this.latest = snapshot;
+    }
+
+    /**
+     * 确认已经加载对局。
+     *
+     * @throws IllegalStateException 若尚未加载
+     */
+    private void ensureLoaded() {
+        if (world == null || latest == null) {
+            throw new IllegalStateException("尚未加载对局");
+        }
+    }
+}

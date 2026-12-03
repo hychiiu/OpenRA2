@@ -1,0 +1,102 @@
+package org.openra2.sim.scenario;
+
+import java.util.Objects;
+import org.openra2.core.api.UnitRules;
+import org.openra2.core.math.Fixed16;
+
+/**
+ * 一条不可变的合成单位规则。
+ *
+ * @param typeId 类型标识
+ * @param logicalId 逻辑名称，不得为 {@code null} 或空白
+ * @param maxHealth 生命值上限，必须为正
+ * @param armorTypeId 护甲类型标识
+ * @param cost 花费，必须为非负
+ * @param maxSpeed 每秒最大移动速度，不得为 {@code null}，且必须非负
+ * @param weaponTypeId 主武器标识，或 {@link UnitRules#NO_WEAPON}
+ * @param footprintWidth 占地宽度，必须为正
+ * @param footprintHeight 占地高度，必须为正
+ */
+public record SyntheticUnitRules(
+        int typeId,
+        String logicalId,
+        int maxHealth,
+        int armorTypeId,
+        int cost,
+        Fixed16 maxSpeed,
+        int weaponTypeId,
+        int footprintWidth,
+        int footprintHeight)
+        implements UnitRules {
+
+    /**
+     * 校验规则字段。
+     *
+     * @throws NullPointerException 若逻辑名称或速度为 {@code null}
+     * @throws IllegalArgumentException 若名称空白，或数值约束被打破
+     */
+    public SyntheticUnitRules {
+        Objects.requireNonNull(logicalId, "logicalId");
+        Objects.requireNonNull(maxSpeed, "maxSpeed");
+        if (logicalId.isBlank()) {
+            throw new IllegalArgumentException("单位逻辑名称不能为空白");
+        }
+        if (maxHealth <= 0) {
+            throw new IllegalArgumentException("生命值上限必须为正: " + maxHealth);
+        }
+        if (cost < 0) {
+            throw new IllegalArgumentException("花费必须非负: " + cost);
+        }
+        if (maxSpeed.isNegative()) {
+            throw new IllegalArgumentException("最大速度必须非负: " + maxSpeed);
+        }
+        if (footprintWidth <= 0 || footprintHeight <= 0) {
+            throw new IllegalArgumentException("占地必须为正: " + footprintWidth + "x" + footprintHeight);
+        }
+    }
+
+    @Override
+    public int typeId() {
+        return typeId;
+    }
+
+    @Override
+    public String logicalId() {
+        return logicalId;
+    }
+
+    @Override
+    public int maxHealth() {
+        return maxHealth;
+    }
+
+    @Override
+    public int armorTypeId() {
+        return armorTypeId;
+    }
+
+    @Override
+    public int cost() {
+        return cost;
+    }
+
+    @Override
+    public Fixed16 maxSpeed() {
+        return maxSpeed;
+    }
+
+    @Override
+    public int weaponTypeId() {
+        return weaponTypeId;
+    }
+
+    @Override
+    public int footprintWidth() {
+        return footprintWidth;
+    }
+
+    @Override
+    public int footprintHeight() {
+        return footprintHeight;
+    }
+}

@@ -1,0 +1,115 @@
+package org.openra2.sim.world;
+
+import java.util.Arrays;
+import java.util.Objects;
+import org.openra2.core.api.AssetId;
+
+/**
+ * 以规则网格保存地形的合成地图。
+ *
+ * <p>地形在加载时确定，本节点不会在模拟过程中改写地形标识。默认合成地图使用棋盘交错的两种地形（0 与 1），以便等距渲染复用已有的浅色/深色图块。
+ */
+public final class GridGameMap implements GameMap {
+
+    private final AssetId id;
+    private final int width;
+    private final int height;
+    private final int[] terrainIds;
+
+    /**
+     * 用已有的地形数组构造地图。
+     *
+     * @param id 地图逻辑标识，不得为 {@code null}
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @param terrainIds 行优先的地形标识，长度必须等于 {@code width * height}，不得为 {@code null}
+     * @throws NullPointerException 若标识或数组为 {@code null}
+     * @throws IllegalArgumentException 若尺寸不是正数或数组长度不匹配
+     */
+    public GridGameMap(AssetId id, int width, int height, int[] terrainIds) {
+        this.id = Objects.requireNonNull(id, "id");
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("地图尺寸必须为正: " + width + "x" + height);
+        }
+        Objects.requireNonNull(terrainIds, "terrainIds");
+        int expected = width * height;
+        if (terrainIds.length != expected) {
+            throw new IllegalArgumentException(
+                    "地形数组长度必须为 " + expected + "，实际为 " + terrainIds.length);
+        }
+        this.width = width;
+        this.height = height;
+        this.terrainIds = Arrays.copyOf(terrainIds, terrainIds.length);
+    }
+
+    /**
+     * 构造棋盘交错地形的合成地图。
+     *
+     * @param id 地图逻辑标识，不得为 {@code null}
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @return 地图，永不为 {@code null}
+     * @throws NullPointerException 若 {@code id} 为 {@code null}
+     * @throws IllegalArgumentException 若尺寸不是正数
+     */
+    public static GridGameMap checkerboard(AssetId id, int width, int height) {
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("地图尺寸必须为正: " + width + "x" + height);
+        }
+        int[] terrainIds = new int[width * height];
+        for (int cellY = 0; cellY < height; cellY++) {
+            for (int cellX = 0; cellX < width; cellX++) {
+                terrainIds[cellY * width + cellX] = (cellX + cellY) & 1;
+            }
+        }
+        return new GridGameMap(id, width, height, terrainIds);
+    }
+
+    @Override
+    public AssetId id() {
+        return id;
+    }
+
+    @Override
+    public int width() {
+        return width;
+    }
+
+    @Override
+    public int height() {
+        return height;
+    }
+
+    @Override
+    public boolean inBounds(int cellX, int cellY) {
+        return cellX >= 0 && cellX < width && cellY >= 0 && cellY < height;
+    }
+
+    @Override
+    public int terrainId(int cellX, int cellY) {
+        return terrainIds[index(cellX, cellY)];
+    }
+
+    /**
+     * 复制地形数组，供快照使用。
+     *
+     * @return 行优先副本，永不为 {@code null}
+     */
+    public int[] copyTerrainIds() {
+        return Arrays.copyOf(terrainIds, terrainIds.length);
+    }
+
+    /**
+     * 把坐标转换为行优先下标。
+     *
+     * @param cellX 单元格 X
+     * @param cellY 单元格 Y
+     * @return 下标
+     */
+    private int index(int cellX, int cellY) {
+        if (!inBounds(cellX, cellY)) {
+            throw new IllegalArgumentException("单元格越界: " + cellX + "," + cellY);
+        }
+        return cellY * width + cellX;
+    }
+}
