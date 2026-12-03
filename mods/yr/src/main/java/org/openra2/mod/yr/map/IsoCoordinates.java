@@ -148,6 +148,38 @@ public final class IsoCoordinates {
     }
 
     /**
+     * 等距坐标在显示网格中的原始 X（{@code isoX - isoY + width - 1}），含奇数半格。
+     *
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @param size 地图尺寸，不得为 {@code null}
+     * @return 原始 X
+     * @throws NullPointerException 若 {@code size} 为 {@code null}
+     */
+    public static int rawX(int isoX, int isoY, MapSize size) {
+        if (size == null) {
+            throw new NullPointerException("size");
+        }
+        return isoX - isoY + size.width() - 1;
+    }
+
+    /**
+     * 等距坐标在显示网格中的原始 Y（{@code isoX + isoY - width - 1}），含奇数半格。
+     *
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @param size 地图尺寸，不得为 {@code null}
+     * @return 原始 Y
+     * @throws NullPointerException 若 {@code size} 为 {@code null}
+     */
+    public static int rawY(int isoX, int isoY, MapSize size) {
+        if (size == null) {
+            throw new NullPointerException("size");
+        }
+        return isoX + isoY - size.width() - 1;
+    }
+
+    /**
      * 矩形网格中的一个单元格。
      *
      * @param cellX 矩形 X

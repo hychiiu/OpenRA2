@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -196,6 +197,7 @@ public final class RetailOfficialMapSupport {
         TheaterTilesets tilesets = loadTilesets(library, profile);
         TerrainGrid grid = rasterize(document, tilesets, packCells);
         Window pad = choosePad(grid, document.localSize(), spec);
+        List<HalfCell> halfCells = collectHalfCells(document, tilesets, packCells);
         LinkedHashSet<String> usedTemplates = new LinkedHashSet<>();
         for (int y = 0; y < grid.height(); y++) {
             for (int x = 0; x < grid.width(); x++) {
@@ -203,6 +205,11 @@ public final class RetailOfficialMapSupport {
                 if (visual.entryName != null) {
                     usedTemplates.add(visual.entryName);
                 }
+            }
+        }
+        for (int i = 0; i < halfCells.size(); i++) {
+            if (halfCells.get(i).visual.entryName != null) {
+                usedTemplates.add(halfCells.get(i).visual.entryName);
             }
         }
         if (usedTemplates.isEmpty()) {
@@ -270,21 +277,34 @@ public final class RetailOfficialMapSupport {
             }
         }
         holeFill(placements, setIndex, entryName, templates, tilesets, profile, grid);
-        OfficialTerrainJoins.applyLat(
-                placements, setIndex, tilesets, templates, grid.width(), grid.height());
-        List<CellPlacement> joinFaces =
-                OfficialTerrainJoins.cliffFaces(
+        OfficialTerrainJoins.LatCell[][] fine =
+                buildFineLayer(
+                        document.size(),
                         placements,
                         setIndex,
                         entryName,
                         subTiles,
                         heightLevel,
-                        tilesets,
-                        templates,
-                        document.size());
+                        halfCells,
+                        templates);
+        OfficialTerrainJoins.applyLat(fine, tilesets, templates);
+        List<CellPlacement> halfPlacements =
+                writeFineLayer(
+                        document.size(),
+                        fine,
+                        placements,
+                        setIndex,
+                        entryName,
+                        subTiles,
+                        heightLevel);
+        List<CellPlacement> joinFaces =
+                OfficialTerrainJoins.cliffFaces(
+                        placements, entryName, subTiles, heightLevel, templates, document.size());
+        List<CellPlacement> extras = new ArrayList<>(halfPlacements);
+        extras.addAll(joinFaces);
         AssetId mapId = AssetId.of(AssetKind.TMP, located.logicalName());
         GridGameMap map = new GridGameMap(mapId, grid.width(), grid.height(), terrainIds);
-        CellTerrainAppearance appearance = new OfficialAppearance(placements, joinFaces);
+        CellTerrainAppearance appearance = new OfficialAppearance(placements, extras);
         SyntheticWorldSpec embedded = embedSpec(spec, mapId, grid.width(), grid.height(), pad);
         return new Session(
                 located,
@@ -703,13 +723,20 @@ public final class RetailOfficialMapSupport {
                     overlayCells++;
                     float worldX = IsoCoordinates.worldX(rx, ry, document.size());
                     float worldY = IsoCoordinates.worldY(rx, ry, document.size());
+                    int elevation = elevationAt(grid, worldX, worldY);
+                    if (isHighBridge(typeName)) {
+                        // 高桥陆于较低的格子，绘制时再抬升四级；桥面完整跨段按单元格位置在四个互换帧里选一格。
+                        elevation += 4;
+                        frame = highBridgeFrame(frame, rx, ry);
+                    }
                     addObjectSprites(
                             placements,
                             worldX,
                             worldY,
                             sprite,
                             frame,
-                            elevationAt(grid, worldX, worldY));
+                            elevation,
+                            RetailSceneAssets.TERRAIN_PALETTE_ID);
                 }
             }
         }
@@ -753,9 +780,26 @@ public final class RetailOfficialMapSupport {
                 float worldX = IsoCoordinates.worldX(isoX, isoY, document.size());
                 float worldY = IsoCoordinates.worldY(isoX, isoY, document.size());
                 addObjectSprites(
-                        placements, worldX, worldY, sprite, 0, elevationAt(grid, worldX, worldY));
+                        placements,
+                        worldX,
+                        worldY,
+                        sprite,
+                        0,
+                        elevationAt(grid, worldX, worldY),
+                        RetailSceneAssets.TERRAIN_PALETTE_ID);
             }
         }
+        loadStructures(
+                library,
+                assets,
+                document,
+                profile,
+                grid,
+                rules,
+                art,
+                sprites,
+                loadedNames,
+                placements);
         int shadows = 0;
         for (int i = 0; i < placements.size(); i++) {
             if (placements.get(i).z() == SHADOW_Z) {
@@ -861,7 +905,8 @@ public final class RetailOfficialMapSupport {
             float worldY,
             ResolvedSprite sprite,
             int frame,
-            int elevation) {
+            int elevation,
+            AssetId palette) {
         ShpFile shp = sprite.file;
         int body = resolveBodyFrame(shp, frame);
         if (body < 0) {
@@ -889,14 +934,194 @@ public final class RetailOfficialMapSupport {
                             elevation));
         }
         placements.add(
-                new SpritePlacement(
+                new SpritePlacement(worldX, worldY, shp.id(), body, OBJECT_Z, palette, elevation));
+    }
+
+    /**
+     * 判断覆层是否为陆于低格、需要抬升绘制的高桥。
+     *
+     * @param typeName 覆层类型名
+     * @return 若是高桥返回 {@code true}
+     */
+    private static boolean isHighBridge(String typeName) {
+        String lower = typeName.toLowerCase(Locale.ROOT);
+        return lower.startsWith("bridge")
+                && !lower.startsWith("bridgel")
+                && !lower.contains("lobrdg");
+    }
+
+    /**
+     * 为高桥完整跨段按单元格位置挑选互换帧。地图通常只写下每组的首帧（0 或 9）。
+     *
+     * @param frame 覆层数据中的帧号
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @return 用于绘制的帧号
+     */
+    private static int highBridgeFrame(int frame, int isoX, int isoY) {
+        if (frame == 0 || frame == 9) {
+            return frame + ((isoX + isoY * 2) & 3);
+        }
+        return frame;
+    }
+
+    /**
+     * 从地图 {@code [Structures]} 读出建筑，按建筑 SHP（含活动动画）用单位调色盘绘制。
+     *
+     * @param library 库
+     * @param assets 资源
+     * @param document 地图
+     * @param profile 剧场
+     * @param grid 高度栅格
+     * @param rules 规则
+     * @param art 艺术表
+     * @param sprites 精灵缓存
+     * @param loadedNames 已注册文件名
+     * @param placements 输出
+     */
+    private static void loadStructures(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            YrMapDocument document,
+            TheaterProfile profile,
+            TerrainGrid grid,
+            IniDocument rules,
+            IniDocument art,
+            Map<String, ShpFile> sprites,
+            Set<String> loadedNames,
+            List<SpritePlacement> placements)
+            throws IOException {
+        Optional<IniSection> section = document.section("Structures");
+        if (section.isEmpty()) {
+            return;
+        }
+        List<String> keys = section.get().keyNames();
+        for (int i = 0; i < keys.size(); i++) {
+            String raw = section.get().get(keys.get(i)).orElse("").strip();
+            if (raw.isEmpty()) {
+                continue;
+            }
+            String[] fields = raw.split(",", -1);
+            if (fields.length < 4) {
+                continue;
+            }
+            String typeName = fields[1].strip();
+            int isoX;
+            int isoY;
+            try {
+                // 官方图通常写成 Health,X,Y；少数旧格式把单元格收成 ry*1000+rx。
+                int first = Integer.parseInt(fields[3].strip());
+                if (fields.length >= 5 && isDecimal(fields[4].strip())) {
+                    isoX = first;
+                    isoY = Integer.parseInt(fields[4].strip());
+                } else if (first >= 0) {
+                    isoX = IsoCoordinates.packedIsoX(first);
+                    isoY = IsoCoordinates.packedIsoY(first);
+                } else {
+                    continue;
+                }
+            } catch (NumberFormatException ex) {
+                continue;
+            }
+            if (!IsoCoordinates.projectsOnto(isoX, isoY, document.size())) {
+                continue;
+            }
+            float worldX = IsoCoordinates.worldX(isoX, isoY, document.size());
+            float worldY = IsoCoordinates.worldY(isoX, isoY, document.size());
+            int elevation = elevationAt(grid, worldX, worldY);
+            List<String> images = structureImages(typeName, rules, art);
+            for (int n = 0; n < images.size(); n++) {
+                ResolvedSprite sprite =
+                        resolveSprite(
+                                library,
+                                assets,
+                                sprites,
+                                loadedNames,
+                                rules,
+                                art,
+                                profile,
+                                images.get(n));
+                if (sprite == null) {
+                    continue;
+                }
+                addObjectSprites(
+                        placements,
                         worldX,
                         worldY,
-                        shp.id(),
-                        body,
-                        OBJECT_Z,
-                        RetailSceneAssets.TERRAIN_PALETTE_ID,
-                        elevation));
+                        sprite,
+                        0,
+                        elevation,
+                        RetailSceneAssets.UNIT_PALETTE_ID);
+            }
+        }
+    }
+
+    /**
+     * 收集一座建筑要画的图像逻辑名：主体，以及艺术节里的活动或空闲动画。
+     *
+     * @param typeName 建筑类型
+     * @param rules 规则
+     * @param art 艺术表
+     * @return 逻辑名列表
+     */
+    private static List<String> structureImages(
+            String typeName, IniDocument rules, IniDocument art) {
+        LinkedHashSet<String> images = new LinkedHashSet<>();
+        images.add(typeName);
+        if (art != null) {
+            Optional<IniSection> artSection = art.section(typeName);
+            if (artSection.isEmpty() && rules != null) {
+                Optional<IniSection> ruleSection = rules.section(typeName);
+                if (ruleSection.isPresent()) {
+                    String listed = ruleSection.get().get("Image").orElse("").strip();
+                    if (!listed.isEmpty()) {
+                        artSection = art.section(listed);
+                    }
+                }
+            }
+            if (artSection.isPresent()) {
+                IniSection section = artSection.get();
+                addIfPresent(images, section.get("Image").orElse(""));
+                addIfPresent(images, section.get("IdleAnim").orElse(""));
+                addIfPresent(images, section.get("ActiveAnim").orElse(""));
+            }
+        }
+        return List.copyOf(images);
+    }
+
+    /**
+     * 把非空图像名加入集合。
+     *
+     * @param images 集合
+     * @param raw 原始值
+     */
+    private static void addIfPresent(Set<String> images, String raw) {
+        String name = raw.strip();
+        if (!name.isEmpty()) {
+            images.add(name);
+        }
+    }
+
+    /**
+     * 判断字段是否为整数坐标。
+     *
+     * @param raw 字段
+     * @return 若可解析为整数返回 {@code true}
+     */
+    private static boolean isDecimal(String raw) {
+        if (raw.isEmpty()) {
+            return false;
+        }
+        int i = 0;
+        if (raw.charAt(0) == '-' && raw.length() > 1) {
+            i = 1;
+        }
+        for (; i < raw.length(); i++) {
+            if (raw.charAt(i) < '0' || raw.charAt(i) > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -1085,6 +1310,191 @@ public final class RetailOfficialMapSupport {
         }
         assets.addPalette(PalFile.ofRgb(SHADOW_PALETTE_ID, reds, greens, blues));
     }
+
+    /**
+     * 收集未落入整数矩形格、但应画在半格位置上的等距奇偶记录。
+     *
+     * @param document 地图文档
+     * @param tilesets 图块表
+     * @param records IsoMapPack5 记录
+     * @return 半格列表
+     */
+    private static List<HalfCell> collectHalfCells(
+            YrMapDocument document, TheaterTilesets tilesets, List<IsoMapCell> records) {
+        MapSize size = document.size();
+        int rawWidth = size.width() * 2 - 1;
+        int rawHeight = size.height() * 2 - 1;
+        List<HalfCell> halves = new ArrayList<>();
+        for (int i = 0; i < records.size(); i++) {
+            IsoMapCell record = records.get(i);
+            int rawX = IsoCoordinates.rawX(record.isoX(), record.isoY(), size);
+            int rawY = IsoCoordinates.rawY(record.isoX(), record.isoY(), size);
+            if (rawX < 0 || rawY < 0 || rawX >= rawWidth || rawY >= rawHeight) {
+                continue;
+            }
+            if ((rawX & 1) == 0 && (rawY & 1) == 0) {
+                continue;
+            }
+            CellVisual visual = resolveVisual(tilesets, record);
+            if (visual.entryName == null) {
+                continue;
+            }
+            float worldX = rawX / 2.0f + size.originX();
+            float worldY = rawY / 2.0f + size.originY();
+            halves.add(new HalfCell(rawX, rawY, worldX, worldY, visual));
+        }
+        return halves;
+    }
+
+    /**
+     * 把整数格与半格拼成完整显示网格，供 LAT 重算使用。
+     *
+     * @param size 地图尺寸
+     * @param placements 整数格放置
+     * @param setIndex 节号
+     * @param entryName 条目名
+     * @param subTiles 子图块
+     * @param heightLevel 高度
+     * @param halves 半格
+     * @param templates 模板
+     * @return 显示网格
+     */
+    private static OfficialTerrainJoins.LatCell[][] buildFineLayer(
+            MapSize size,
+            CellPlacement[][] placements,
+            int[][] setIndex,
+            String[][] entryName,
+            int[][] subTiles,
+            int[][] heightLevel,
+            List<HalfCell> halves,
+            Map<String, TmpFile> templates) {
+        int rawWidth = size.width() * 2 - 1;
+        int rawHeight = size.height() * 2 - 1;
+        OfficialTerrainJoins.LatCell[][] fine =
+                new OfficialTerrainJoins.LatCell[rawHeight][rawWidth];
+        for (int y = 0; y < size.height(); y++) {
+            for (int x = 0; x < size.width(); x++) {
+                if (placements[y][x] == null) {
+                    continue;
+                }
+                int rawX = (x - size.originX()) * 2;
+                int rawY = (y - size.originY()) * 2;
+                if (rawX < 0 || rawY < 0 || rawX >= rawWidth || rawY >= rawHeight) {
+                    continue;
+                }
+                int column = placements[y][x].tileColumn();
+                int row = placements[y][x].tileRow();
+                fine[rawY][rawX] =
+                        new OfficialTerrainJoins.LatCell(
+                                x,
+                                y,
+                                setIndex[y][x],
+                                entryName[y][x],
+                                subTiles[y][x],
+                                heightLevel[y][x],
+                                column,
+                                row);
+            }
+        }
+        for (int i = 0; i < halves.size(); i++) {
+            HalfCell half = halves.get(i);
+            if (half.rawX < 0
+                    || half.rawY < 0
+                    || half.rawX >= rawWidth
+                    || half.rawY >= rawHeight
+                    || fine[half.rawY][half.rawX] != null) {
+                continue;
+            }
+            TmpFile tmp = templates.get(half.visual.entryName);
+            int column = 0;
+            int row = 0;
+            if (tmp != null && tmp.tilesX() > 0) {
+                column = half.visual.subTile % tmp.tilesX();
+                row = half.visual.subTile / tmp.tilesX();
+                if (tmp.tileAt(column, row).isEmpty()) {
+                    column = 0;
+                    row = 0;
+                }
+            }
+            fine[half.rawY][half.rawX] =
+                    new OfficialTerrainJoins.LatCell(
+                            half.worldX,
+                            half.worldY,
+                            half.visual.setIndex,
+                            half.visual.entryName,
+                            half.visual.subTile,
+                            half.visual.height,
+                            column,
+                            row);
+        }
+        return fine;
+    }
+
+    /**
+     * 把重算后的显示网格写回整数栅格，并收集半格放置。
+     *
+     * @param size 尺寸
+     * @param fine 显示网格
+     * @param placements 整数格放置
+     * @param setIndex 节号
+     * @param entryName 条目名
+     * @param subTiles 子图块
+     * @param heightLevel 高度
+     * @return 半格放置
+     */
+    private static List<CellPlacement> writeFineLayer(
+            MapSize size,
+            OfficialTerrainJoins.LatCell[][] fine,
+            CellPlacement[][] placements,
+            int[][] setIndex,
+            String[][] entryName,
+            int[][] subTiles,
+            int[][] heightLevel) {
+        List<CellPlacement> halves = new ArrayList<>();
+        for (int rawY = 0; rawY < fine.length; rawY++) {
+            for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
+                OfficialTerrainJoins.LatCell cell = fine[rawY][rawX];
+                if (cell == null || cell.entryName == null) {
+                    continue;
+                }
+                CellPlacement placement =
+                        new CellPlacement(
+                                cell.worldX,
+                                cell.worldY,
+                                AssetId.of(AssetKind.TMP, cell.entryName),
+                                cell.column,
+                                cell.row,
+                                0,
+                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                cell.height);
+                if ((rawX & 1) == 0 && (rawY & 1) == 0) {
+                    int x = rawX / 2 + size.originX();
+                    int y = rawY / 2 + size.originY();
+                    if (y >= 0 && y < placements.length && x >= 0 && x < placements[y].length) {
+                        placements[y][x] = placement;
+                        setIndex[y][x] = cell.setIndex;
+                        entryName[y][x] = cell.entryName;
+                        subTiles[y][x] = cell.subTile;
+                        heightLevel[y][x] = cell.height;
+                    }
+                } else {
+                    halves.add(placement);
+                }
+            }
+        }
+        return halves;
+    }
+
+    /**
+     * 一条画在半格上的地形记录。
+     *
+     * @param rawX 显示网格 X
+     * @param rawY 显示网格 Y
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param visual 外观
+     */
+    private record HalfCell(int rawX, int rawY, float worldX, float worldY, CellVisual visual) {}
 
     /**
      * 用 clear 模板填上没有画到的格子，避免全图出现背景色镂空。

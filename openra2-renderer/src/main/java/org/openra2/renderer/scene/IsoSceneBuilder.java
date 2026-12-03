@@ -147,9 +147,7 @@ public final class IsoSceneBuilder {
                                                             + ","
                                                             + cell.tileRow()
                                                             + " 没有图块"));
-            ScreenPoint top =
-                    camera.worldToScreen(
-                            (float) cell.cellX(), (float) cell.cellY(), cell.elevation());
+            ScreenPoint top = camera.worldToScreen(cell.cellX(), cell.cellY(), cell.elevation());
             float screenX = top.x() - (tile.width() * zoom) / 2.0f;
             float screenY = top.y();
             float sortY = screenY + camera.elevationOffset(cell.elevation());
@@ -163,10 +161,12 @@ public final class IsoSceneBuilder {
                                 screenY,
                                 cell.z(),
                                 cell.palette(),
-                                sortY));
+                                sortY,
+                                cell.extraOnly()));
             }
             if (bounds != null) {
-                IndexedBitmap bitmap = IndexedBitmap.fromTile(tile, cell.tileset());
+                IndexedBitmap bitmap =
+                        IndexedBitmap.fromTile(tile, cell.tileset(), cell.extraOnly());
                 bounds.include(
                         screenX + bitmap.originX() * zoom,
                         screenY + bitmap.originY() * zoom,

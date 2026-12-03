@@ -80,11 +80,9 @@ final class RetailOfficialMapElevationTest {
         Camera camera = Camera.classicRa2(2000, 2000);
         camera.setZoom(1.0f);
         DrawPlan plan = IsoSceneBuilder.buildCentered(camera, scene.build(), assets);
-        ScreenPoint lowTop =
-                camera.worldToScreen((float) low.cellX(), (float) low.cellY(), low.elevation());
-        ScreenPoint highTop =
-                camera.worldToScreen((float) high.cellX(), (float) high.cellY(), high.elevation());
-        ScreenPoint highFlat = camera.worldToScreen((float) high.cellX(), (float) high.cellY(), 0);
+        ScreenPoint lowTop = camera.worldToScreen(low.cellX(), low.cellY(), low.elevation());
+        ScreenPoint highTop = camera.worldToScreen(high.cellX(), high.cellY(), high.elevation());
+        ScreenPoint highFlat = camera.worldToScreen(high.cellX(), high.cellY(), 0);
         float step = camera.pixelsPerHeightLevel();
         assertEquals(lowTop.x(), highTop.x(), 0.01f);
         assertEquals(highFlat.y() - high.elevation() * step, highTop.y(), 0.01f);
@@ -122,7 +120,7 @@ final class RetailOfficialMapElevationTest {
         Map<Integer, CellPlacement> firstByColumn = new HashMap<>();
         for (int i = 0; i < cells.size(); i++) {
             CellPlacement cell = cells.get(i);
-            int column = cell.cellX() - cell.cellY();
+            int column = Math.round(cell.cellX() - cell.cellY());
             CellPlacement previous = firstByColumn.get(column);
             if (previous == null) {
                 firstByColumn.put(column, cell);

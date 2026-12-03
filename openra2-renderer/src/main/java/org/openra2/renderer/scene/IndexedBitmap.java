@@ -146,7 +146,7 @@ public final class IndexedBitmap {
     }
 
     /**
-     * 把一个地形图块（含可选附加图形）合成到一张索引位图中。
+     * 把一个地形图块（含可选附加图形）合成到一张索引位图中。附加图形按相对图块基座原点（{@code extra - cell}）对齐。
      *
      * @param tile 图块，不得为 {@code null}
      * @param tilesetId 模板标识，用作图集键，不得为 {@code null}
@@ -154,17 +154,56 @@ public final class IndexedBitmap {
      * @throws NullPointerException 若任一参数为 {@code null}
      */
     public static IndexedBitmap fromTile(TmpTile tile, AssetId tilesetId) {
+        return fromTile(tile, tilesetId, false);
+    }
+
+    /**
+     * 把一个地形图块合成到索引位图中；{@code extraOnly} 为真时只保留向上的立面附加图形。
+     *
+     * @param tile 图块，不得为 {@code null}
+     * @param tilesetId 模板标识，用作图集键，不得为 {@code null}
+     * @param extraOnly 是否只画附加图形
+     * @return 位图，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public static IndexedBitmap fromTile(TmpTile tile, AssetId tilesetId, boolean extraOnly) {
         Objects.requireNonNull(tile, "tile");
         Objects.requireNonNull(tilesetId, "tilesetId");
+        if (extraOnly) {
+            int width = Math.max(1, tile.extraWidth());
+            int height = Math.max(1, tile.extraHeight());
+            byte[] extraIndices = new byte[width * height];
+            int originX = tile.extraX() - tile.cellX();
+            int originY = tile.extraY() - tile.cellY();
+            if (tile.hasExtraGraphics()) {
+                for (int y = 0; y < tile.extraHeight(); y++) {
+                    for (int x = 0; x < tile.extraWidth(); x++) {
+                        int color = tile.extraColorIndex(x, y);
+                        if (color != 0) {
+                            extraIndices[y * width + x] = (byte) color;
+                        }
+                    }
+                }
+            }
+            return new IndexedBitmap(
+                    AtlasKey.tileExtra(tilesetId, tile.column(), tile.row()),
+                    originX,
+                    originY,
+                    width,
+                    height,
+                    extraIndices);
+        }
         int minX = 0;
         int minY = 0;
         int maxX = tile.width();
         int maxY = tile.height();
+        int relExtraX = tile.extraX() - tile.cellX();
+        int relExtraY = tile.extraY() - tile.cellY();
         if (tile.hasExtraGraphics()) {
-            minX = Math.min(minX, tile.extraX());
-            minY = Math.min(minY, tile.extraY());
-            maxX = Math.max(maxX, tile.extraX() + tile.extraWidth());
-            maxY = Math.max(maxY, tile.extraY() + tile.extraHeight());
+            minX = Math.min(minX, relExtraX);
+            minY = Math.min(minY, relExtraY);
+            maxX = Math.max(maxX, relExtraX + tile.extraWidth());
+            maxY = Math.max(maxY, relExtraY + tile.extraHeight());
         }
         int width = maxX - minX;
         int height = maxY - minY;
@@ -186,8 +225,8 @@ public final class IndexedBitmap {
                 for (int x = 0; x < tile.extraWidth(); x++) {
                     int color = tile.extraColorIndex(x, y);
                     if (color != 0) {
-                        int destX = tile.extraX() + x - minX;
-                        int destY = tile.extraY() + y - minY;
+                        int destX = relExtraX + x - minX;
+                        int destY = relExtraY + y - minY;
                         indices[destY * width + destX] = (byte) color;
                     }
                 }

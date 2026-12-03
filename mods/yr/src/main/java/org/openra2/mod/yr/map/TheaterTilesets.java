@@ -34,6 +34,10 @@ public final class TheaterTilesets {
     private final int rampBase;
     private final int slopeSetPieces;
     private final int cliffRamps;
+    private final int waterBridge;
+    private final int pavedRoads;
+    private final int medians;
+    private final int miscPaveTile;
     private final TileSet[] sets;
 
     /**
@@ -66,6 +70,10 @@ public final class TheaterTilesets {
         int rampBase = generalInt(general, "RampBase");
         int slopeSetPieces = generalInt(general, "SlopeSetPieces");
         int cliffRamps = generalInt(general, "CliffRamps");
+        int waterBridge = generalInt(general, "WaterBridge");
+        int pavedRoads = generalInt(general, "PavedRoads");
+        int medians = generalInt(general, "Medians");
+        int miscPaveTile = generalInt(general, "MiscPaveTile");
         List<TileSet> collected = new ArrayList<>();
         for (int index = 0; ; index++) {
             String name = "TileSet" + fourDigits(index);
@@ -97,6 +105,10 @@ public final class TheaterTilesets {
                 rampBase,
                 slopeSetPieces,
                 cliffRamps,
+                waterBridge,
+                pavedRoads,
+                medians,
+                miscPaveTile,
                 collected.toArray(TileSet[]::new));
     }
 
@@ -121,6 +133,10 @@ public final class TheaterTilesets {
      * @param rampBase 坡道底图块集，未知时为 -1
      * @param slopeSetPieces 斜坡零件图块集，未知时为 -1
      * @param cliffRamps 悬崖坡道图块集，未知时为 -1
+     * @param waterBridge 水桥图块集，未知时为 -1
+     * @param pavedRoads 铺装道路图块集，未知时为 -1
+     * @param medians 道路隔离带图块集，未知时为 -1
+     * @param miscPaveTile 其他铺装图块集，未知时为 -1
      * @param sets 按节号排列的图块集
      */
     private TheaterTilesets(
@@ -142,6 +158,10 @@ public final class TheaterTilesets {
             int rampBase,
             int slopeSetPieces,
             int cliffRamps,
+            int waterBridge,
+            int pavedRoads,
+            int medians,
+            int miscPaveTile,
             TileSet[] sets) {
         this.profile = profile;
         this.waterSet = waterSet;
@@ -161,6 +181,10 @@ public final class TheaterTilesets {
         this.rampBase = rampBase;
         this.slopeSetPieces = slopeSetPieces;
         this.cliffRamps = cliffRamps;
+        this.waterBridge = waterBridge;
+        this.pavedRoads = pavedRoads;
+        this.medians = medians;
+        this.miscPaveTile = miscPaveTile;
         this.sets = sets;
     }
 
@@ -373,6 +397,48 @@ public final class TheaterTilesets {
      *
      * @param tileNumber 线性编号
      * @return 解析结果；编号为占位值（例如 65535）或超出表范围时为空
+     */
+    /**
+     * 返回水桥图块集节号。
+     *
+     * @return 节号；未知时为 {@code -1}
+     */
+    public int waterBridge() {
+        return waterBridge;
+    }
+
+    /**
+     * 返回铺装道路图块集节号。
+     *
+     * @return 节号；未知时为 {@code -1}
+     */
+    public int pavedRoads() {
+        return pavedRoads;
+    }
+
+    /**
+     * 返回道路隔离带图块集节号。
+     *
+     * @return 节号；未知时为 {@code -1}
+     */
+    public int medians() {
+        return medians;
+    }
+
+    /**
+     * 返回其他铺装图块集节号。
+     *
+     * @return 节号；未知时为 {@code -1}
+     */
+    public int miscPaveTile() {
+        return miscPaveTile;
+    }
+
+    /**
+     * 把 IsoMapPack 中的线性图块编号解析成剧场模板。
+     *
+     * @param tileNumber 线性编号；{@code 0xFFFF} 或负数视为空
+     * @return 解析结果；无法对应时为空
      */
     public Optional<ResolvedTile> resolve(int tileNumber) {
         if (tileNumber < 0 || tileNumber == 0xFFFF) {

@@ -4,10 +4,12 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * 按剧场 {@code [General]} 中的 LAT 配对，为底图块选择过渡子模板。
+ * 按原版加载地图时的 LAT 规则，为沙地、绿地、粗糙和铺装底图块选择过渡模板。
  *
- * <p>原版地图常常只在单元格里写下底图块（例如绿地 {@code GreenTile}），邻接另一种地面时要改画对应的 16 块过渡模板（例如 {@code
- * glat}）。掩码的四个比特依次表示矩形网格中北、东、南、西四个邻居是否属于配对的另一方或已经是过渡块。掩码为 0 时仍使用底图块。
+ * <p>先把地图里已经写下的连接块（CLAT）还原成对应的底图块集，再只对底图块查看四个对角方向的邻格：右上、右下、左下、左上分别对应掩码 1、2、4、8。若邻格需要连接，就改画对应的 CLAT
+ * 模板，但保持本格的图块集节号不变，以免周围格子把过渡块当成另一种地面而连锁成棋盘格。
+ *
+ * <p>绿地不与岸线或水桥连接。铺装不与铺装道路、隔离带或其他铺装零件连接。除此之外，底图块会与任何不同节号的邻格连接。
  */
 public final class LandAutoTiling {
 
@@ -35,56 +37,55 @@ public final class LandAutoTiling {
     }
 
     /**
-     * 若本格是可变形的 LAT 底图块，且四邻中有配对地面，则返回应改画的过渡模板。
+     * 若本格是 LAT 底图块，且四个对角邻格中有需要连接的地面，则返回应改画的过渡模板。
      *
      * @param tilesets 剧场图块表，不得为 {@code null}
      * @param selfSet 本格图块集节号，未知时为 {@code -1}
-     * @param northSet 北邻节号，越界或空洞时为 {@code -1}
-     * @param eastSet 东邻节号
-     * @param southSet 南邻节号
-     * @param westSet 西邻节号
+     * @param topRightSet 右上邻节号，越界或空洞时为 {@code -1}
+     * @param bottomRightSet 右下邻节号
+     * @param bottomLeftSet 左下邻节号
+     * @param topLeftSet 左上邻节号
      * @return 过渡选择；无需改画时为空
      * @throws NullPointerException 若 {@code tilesets} 为 {@code null}
      */
     public static Optional<Choice> transition(
             TheaterTilesets tilesets,
             int selfSet,
-            int northSet,
-            int eastSet,
-            int southSet,
-            int westSet) {
+            int topRightSet,
+            int bottomRightSet,
+            int bottomLeftSet,
+            int topLeftSet) {
         Objects.requireNonNull(tilesets, "tilesets");
-        Pair[] pairs = pairsOf(tilesets, selfSet);
-        for (int i = 0; i < pairs.length; i++) {
-            Pair pair = pairs[i];
-            int mask = 0;
-            if (pair.isPartner(selfSet, northSet)) {
-                mask |= 1;
-            }
-            if (pair.isPartner(selfSet, eastSet)) {
-                mask |= 2;
-            }
-            if (pair.isPartner(selfSet, southSet)) {
-                mask |= 4;
-            }
-            if (pair.isPartner(selfSet, westSet)) {
-                mask |= 8;
-            }
-            if (mask == 0) {
-                continue;
-            }
-            Optional<TheaterTilesets.ResolvedTile> tile =
-                    tilesets.resolveSetFile(pair.latSet, mask);
-            if (tile.isPresent()) {
-                TheaterTilesets.ResolvedTile resolved = tile.get();
-                return Optional.of(new Choice(resolved.setIndex(), resolved.fileIndex()));
-            }
+        int clat = clatSet(tilesets, selfSet);
+        if (clat < 0) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        int mask = 0;
+        if (connects(tilesets, selfSet, topRightSet)) {
+            mask |= 1;
+        }
+        if (connects(tilesets, selfSet, bottomRightSet)) {
+            mask |= 2;
+        }
+        if (connects(tilesets, selfSet, bottomLeftSet)) {
+            mask |= 4;
+        }
+        if (connects(tilesets, selfSet, topLeftSet)) {
+            mask |= 8;
+        }
+        if (mask == 0) {
+            return Optional.empty();
+        }
+        Optional<TheaterTilesets.ResolvedTile> tile = tilesets.resolveSetFile(clat, mask);
+        if (tile.isEmpty()) {
+            return Optional.empty();
+        }
+        TheaterTilesets.ResolvedTile resolved = tile.get();
+        return Optional.of(new Choice(resolved.setIndex(), resolved.fileIndex()));
     }
 
     /**
-     * 判断给定节号是否属于某个 LAT 底图块（不含过渡集本身）。
+     * 判断给定节号是否属于会参与自动过渡的 LAT 底图块（不含连接块本身）。
      *
      * @param tilesets 剧场图块表，不得为 {@code null}
      * @param setIndex 节号
@@ -93,90 +94,124 @@ public final class LandAutoTiling {
      */
     public static boolean isBase(TheaterTilesets tilesets, int setIndex) {
         Objects.requireNonNull(tilesets, "tilesets");
-        return pairsOf(tilesets, setIndex).length > 0;
+        return clatSet(tilesets, setIndex) >= 0;
     }
 
     /**
-     * 找出本格所属的 LAT 配对。一块底图块可能同时出现在多对中（例如空地既对粗糙又对沙地）；优先使用邻居也能对上的那一对，本方法只按本格节号取第一对。
+     * 判断给定节号是否属于连接块集（CLAT）。
      *
-     * @param tilesets 图块表
+     * @param tilesets 剧场图块表，不得为 {@code null}
+     * @param setIndex 节号
+     * @return 若是连接块返回 {@code true}
+     * @throws NullPointerException 若 {@code tilesets} 为 {@code null}
+     */
+    public static boolean isClat(TheaterTilesets tilesets, int setIndex) {
+        Objects.requireNonNull(tilesets, "tilesets");
+        return latSet(tilesets, setIndex) >= 0;
+    }
+
+    /**
+     * 把连接块集还原为对应的 LAT 底图块集。
+     *
+     * @param tilesets 剧场图块表，不得为 {@code null}
+     * @param clatSet 连接块节号
+     * @return 底图块节号；不是连接块时为 {@code -1}
+     * @throws NullPointerException 若 {@code tilesets} 为 {@code null}
+     */
+    public static int latSet(TheaterTilesets tilesets, int clatSet) {
+        Objects.requireNonNull(tilesets, "tilesets");
+        if (clatSet < 0) {
+            return -1;
+        }
+        if (clatSet == tilesets.clearToRoughLat()) {
+            return tilesets.roughTile();
+        }
+        if (clatSet == tilesets.clearToSandLat()) {
+            return tilesets.sandTile();
+        }
+        if (clatSet == tilesets.clearToGreenLat()) {
+            return tilesets.greenTile();
+        }
+        if (clatSet == tilesets.clearToPaveLat()) {
+            return tilesets.paveTile();
+        }
+        return -1;
+    }
+
+    /**
+     * 返回一块 LAT 底图块对应的连接块集。
+     *
+     * @param tilesets 剧场图块表，不得为 {@code null}
+     * @param latSet 底图块节号
+     * @return 连接块节号；不是底图块时为 {@code -1}
+     * @throws NullPointerException 若 {@code tilesets} 为 {@code null}
+     */
+    public static int clatSet(TheaterTilesets tilesets, int latSet) {
+        Objects.requireNonNull(tilesets, "tilesets");
+        if (latSet < 0) {
+            return -1;
+        }
+        if (latSet == tilesets.roughTile()) {
+            return tilesets.clearToRoughLat();
+        }
+        if (latSet == tilesets.sandTile()) {
+            return tilesets.clearToSandLat();
+        }
+        if (latSet == tilesets.greenTile()) {
+            return tilesets.clearToGreenLat();
+        }
+        if (latSet == tilesets.paveTile()) {
+            return tilesets.clearToPaveLat();
+        }
+        return -1;
+    }
+
+    /**
+     * 判断两个图块集在自动过渡时是否需要连接。
+     *
+     * @param tilesets 剧场图块表，不得为 {@code null}
      * @param selfSet 本格节号
-     * @return 配对；不是底图块时为 {@code null}
+     * @param neighborSet 邻格节号
+     * @return 若应连接返回 {@code true}
+     * @throws NullPointerException 若 {@code tilesets} 为 {@code null}
      */
-    private static Pair[] pairsOf(TheaterTilesets tilesets, int selfSet) {
-        if (selfSet < 0) {
-            return new Pair[0];
-        }
-        Pair[] all =
-                new Pair[] {
-                    new Pair(
-                            tilesets.clearTile(),
-                            tilesets.roughTile(),
-                            tilesets.clearToRoughLat(),
-                            -1),
-                    new Pair(
-                            tilesets.clearTile(),
-                            tilesets.sandTile(),
-                            tilesets.clearToSandLat(),
-                            tilesets.shorePieces()),
-                    new Pair(
-                            tilesets.greenTile(),
-                            -1,
-                            tilesets.clearToGreenLat(),
-                            tilesets.shorePieces()),
-                    new Pair(
-                            tilesets.paveTile(),
-                            tilesets.clearTile(),
-                            tilesets.clearToPaveLat(),
-                            -1)
-                };
-        int count = 0;
-        for (int i = 0; i < all.length; i++) {
-            if (all[i].containsBase(selfSet) && all[i].latSet >= 0) {
-                count++;
-            }
-        }
-        Pair[] matches = new Pair[count];
-        int w = 0;
-        for (int i = 0; i < all.length; i++) {
-            if (all[i].containsBase(selfSet) && all[i].latSet >= 0) {
-                matches[w++] = all[i];
-            }
-        }
-        return matches;
-    }
-
-    /**
-     * 一对可互相过渡的底图块。
-     *
-     * @param left 左侧底图块集
-     * @param right 右侧底图块集，没有时为 {@code -1}
-     * @param latSet 16 块过渡图块集
-     * @param extraPartner 额外视为“另一侧”的图块集（例如岸线），没有时为 {@code -1}
-     */
-    private record Pair(int left, int right, int latSet, int extraPartner) {
-
-        private boolean containsBase(int setIndex) {
-            return setIndex >= 0 && (setIndex == left || setIndex == right);
-        }
-
-        private boolean isPartner(int selfSet, int neighborSet) {
-            if (neighborSet < 0 || neighborSet == selfSet) {
-                return false;
-            }
-            if (neighborSet == latSet) {
-                return true;
-            }
-            if (extraPartner >= 0 && neighborSet == extraPartner) {
-                return true;
-            }
-            if (selfSet == left) {
-                return right >= 0 && neighborSet == right;
-            }
-            if (selfSet == right) {
-                return left >= 0 && neighborSet == left;
-            }
+    public static boolean connects(TheaterTilesets tilesets, int selfSet, int neighborSet) {
+        Objects.requireNonNull(tilesets, "tilesets");
+        if (selfSet < 0 || neighborSet < 0 || selfSet == neighborSet) {
             return false;
         }
+        if (exemptPair(tilesets.greenTile(), tilesets.shorePieces(), selfSet, neighborSet)) {
+            return false;
+        }
+        if (exemptPair(tilesets.greenTile(), tilesets.waterBridge(), selfSet, neighborSet)) {
+            return false;
+        }
+        if (exemptPair(tilesets.paveTile(), tilesets.pavedRoads(), selfSet, neighborSet)) {
+            return false;
+        }
+        if (exemptPair(tilesets.paveTile(), tilesets.medians(), selfSet, neighborSet)) {
+            return false;
+        }
+        if (exemptPair(tilesets.paveTile(), tilesets.miscPaveTile(), selfSet, neighborSet)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 判断两个节号是否构成一对不连接的组合（顺序无关）。
+     *
+     * @param left 左侧
+     * @param right 右侧
+     * @param selfSet 本格
+     * @param neighborSet 邻格
+     * @return 若匹配该对返回 {@code true}
+     */
+    private static boolean exemptPair(int left, int right, int selfSet, int neighborSet) {
+        if (left < 0 || right < 0) {
+            return false;
+        }
+        return (selfSet == left && neighborSet == right)
+                || (selfSet == right && neighborSet == left);
     }
 }

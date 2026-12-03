@@ -18,7 +18,9 @@ public record AtlasKey(Kind kind, AssetId asset, int primary, int secondary) {
         /** SHP 精灵的一帧。 */
         SPRITE,
         /** TMP 模板中的一个图块。 */
-        TILE
+        TILE,
+        /** TMP 图块中只含立面附加图形的裁剪。 */
+        TILE_EXTRA
     }
 
     /**
@@ -60,5 +62,19 @@ public record AtlasKey(Kind kind, AssetId asset, int primary, int secondary) {
      */
     public static AtlasKey tile(AssetId asset, int column, int row) {
         return new AtlasKey(Kind.TILE, asset, column, row);
+    }
+
+    /**
+     * 构造只含立面附加图形的地形图块键。
+     *
+     * @param asset 模板标识，不得为 {@code null}
+     * @param column 列下标，必须非负
+     * @param row 行下标，必须非负
+     * @return 键，永不为 {@code null}
+     * @throws NullPointerException 若 {@code asset} 为 {@code null}
+     * @throws IllegalArgumentException 若坐标为负
+     */
+    public static AtlasKey tileExtra(AssetId asset, int column, int row) {
+        return new AtlasKey(Kind.TILE_EXTRA, asset, column, row);
     }
 }

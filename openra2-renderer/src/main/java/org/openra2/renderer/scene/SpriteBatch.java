@@ -79,7 +79,7 @@ public final class SpriteBatch {
                                                             + ","
                                                             + draw.row()
                                                             + " 没有图块"));
-            IndexedBitmap bitmap = IndexedBitmap.fromTile(tile, draw.tile());
+            IndexedBitmap bitmap = IndexedBitmap.fromTile(tile, draw.tile(), draw.extraOnly());
             if (seenKeys.add(bitmap.key())) {
                 bitmaps.add(bitmap);
             }
