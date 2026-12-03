@@ -10,7 +10,7 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 |------|------|
 | `openra2-core` | 定点数学、确定性 RNG、逻辑时钟、指令、快照缓冲、公共接口。不含玩法，零原生库。 |
 | `openra2-assets` | MIX、SHP、PAL、TMP、CSF、VXL、HVA、AUD 的 CPU 侧解析与写出。 |
-| `openra2-simulation` | 地图、占格、确定性 A* 寻路、攻击与弹道、预扣费用的生产队列，以及只读快照。 |
+| `openra2-simulation` | 地图、占格、确定性 A* 寻路、攻击与弹道、预扣费用的生产队列、二进制存档、进程内锁步与合成战役。 |
 | `openra2-renderer` | 等距绘制计划、调色盘精灵批、软件离屏渲染；Vulkan 只能出现在 `vulkan` 包。 |
 | `openra2-client` | 无窗口软件入口、输入到指令的映射、由快照绘制的侧边栏，以及记录式/可选 OpenAL 音频引擎。 |
 | `openra2-mod` | 内容包契约与加载器接口。 |
@@ -122,9 +122,19 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 
 # 用记录式引擎列出开火、死亡或生产完成等声音提示（不打开声卡）
 ./gradlew :openra2-tools:run --args="audio-cues --scenario attack"
+
+# 合成歼灭任务，导出带侧边栏的胜负画面
+./gradlew :openra2-tools:run --args="mission-png /tmp/openra2-mission.png --mission first-strike"
+
+# 到达指定单元格的侦察任务
+./gradlew :openra2-tools:run --args="mission-png /tmp/openra2-recon.png --mission recon"
+
+# 两个独立模拟做进程内锁步，对账后导出其中一侧画面
+./gradlew :openra2-tools:run --args="lockstep-png /tmp/openra2-lockstep.png"
 ```
 
-存档的显式二进制布局见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)。GLFW 窗口演示仍需要可用的显示服务器和 Vulkan 设备；没有声卡时请使用记录式音频路径，不要把设备回放当作 `check` 的前提。
+存档的显式二进制布局见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)。锁步交换帧布局见 [docs/LOCKSTEP_FORMAT.md](docs/LOCKSTEP_FORMAT.md)。GLFW 窗口演示仍需要可用的显示服务器和 Vulkan 设备；没有声卡时请使用记录式音频路径，不要把设备回放当作 `check` 的前提。
+
 
 ## 许可证
 

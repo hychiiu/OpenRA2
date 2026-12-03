@@ -7,6 +7,7 @@ import java.util.Optional;
 import org.openra2.core.api.Command;
 import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.CommandType;
+import org.openra2.core.api.MissionStatus;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.UnitRules;
 import org.openra2.core.api.WeaponRules;
@@ -14,6 +15,8 @@ import org.openra2.core.clock.GameClock;
 import org.openra2.core.math.Checksum;
 import org.openra2.core.math.DeterministicRng;
 import org.openra2.core.math.Fixed16;
+import org.openra2.sim.campaign.Mission;
+import org.openra2.sim.campaign.MissionObjective;
 import org.openra2.sim.combat.DamageCalculator;
 import org.openra2.sim.combat.RulesDamageCalculator;
 import org.openra2.sim.economy.PlayerLedger;
@@ -65,6 +68,10 @@ public final class WorldState implements SimulationContext {
     private int nextUnitId;
     private int nextProjectileId;
     private long publishedChecksum;
+    private Mission mission;
+    private MissionStatus missionStatus = MissionStatus.NONE;
+    private boolean[] objectiveSatisfied = new boolean[0];
+    private boolean[] objectiveFailed = new boolean[0];
 
     /**
      * 按合成规格与规则表构造初始世界，并在起始格生成单位。
@@ -688,6 +695,104 @@ public final class WorldState implements SimulationContext {
      *
      * @return 校验和
      */
+
+    /**
+     * 绑定一条合成任务，并立即按当前世界状态求值。
+     *
+     * <p>若任务已经分出胜负，之后的求值不会把结果改回去。绑定后会重算校验和，因为任务状态是确定性状态的一部分。
+     *
+     * @param mission 任务，不得为 {@code null}
+     * @throws NullPointerException 若 {@code mission} 为 {@code null}
+     * @throws IllegalStateException 若已经绑定了任务
+     */
+    public void attachMission(Mission mission) {
+        Objects.requireNonNull(mission, "mission");
+        if (this.mission != null) {
+            throw new IllegalStateException("本局已经绑定任务: " + this.mission.id());
+        }
+        this.mission = mission;
+        this.missionStatus = MissionStatus.IN_PROGRESS;
+        this.objectiveSatisfied = new boolean[mission.objectiveCount()];
+        this.objectiveFailed = new boolean[mission.objectiveCount()];
+        evaluateMission();
+        this.publishedChecksum = computeChecksum();
+    }
+
+    /** 在触发器阶段根据目标更新胜负。没有任务或已经终局时保持不变。 */
+    public void evaluateMission() {
+        if (mission == null
+                || missionStatus == MissionStatus.VICTORY
+                || missionStatus == MissionStatus.DEFEAT) {
+            return;
+        }
+        boolean allSatisfied = true;
+        boolean anyFailed = false;
+        for (int i = 0; i < mission.objectiveCount(); i++) {
+            MissionObjective objective = mission.objective(i);
+            objectiveSatisfied[i] = objective.isSatisfied(this);
+            objectiveFailed[i] = objective.isFailed(this);
+            if (!objectiveSatisfied[i]) {
+                allSatisfied = false;
+            }
+            if (objectiveFailed[i]) {
+                anyFailed = true;
+            }
+        }
+        if (anyFailed) {
+            missionStatus = MissionStatus.DEFEAT;
+        } else if (allSatisfied) {
+            missionStatus = MissionStatus.VICTORY;
+        } else {
+            missionStatus = MissionStatus.IN_PROGRESS;
+        }
+    }
+
+    /**
+     * 返回绑定的任务；未绑定时为 {@code null}。
+     *
+     * @return 任务，可能为 {@code null}
+     */
+    public Mission mission() {
+        return mission;
+    }
+
+    /**
+     * 返回当前胜负状态。
+     *
+     * @return 状态，永不为 {@code null}
+     */
+    public MissionStatus missionStatus() {
+        return missionStatus;
+    }
+
+    /**
+     * 把任务状态复制为一份不可变快照。
+     *
+     * @return 快照，永不为 {@code null}
+     */
+    public PublishedMissionView captureMission() {
+        if (mission == null) {
+            return PublishedMissionView.absent();
+        }
+        PublishedObjectiveView[] objectives = new PublishedObjectiveView[mission.objectiveCount()];
+        for (int i = 0; i < objectives.length; i++) {
+            MissionObjective objective = mission.objective(i);
+            objectives[i] =
+                    new PublishedObjectiveView(
+                            objective.id(),
+                            objective.title(),
+                            objectiveSatisfied[i],
+                            objectiveFailed[i]);
+        }
+        return new PublishedMissionView(
+                true, mission.id(), mission.title(), missionStatus, objectives);
+    }
+
+    /**
+     * 对当前可变状态做一次确定性校验和。
+     *
+     * @return 校验和
+     */
     public long computeChecksum() {
         Checksum checksum = new Checksum();
         checksum.updateLong(clock.tick());
@@ -754,6 +859,14 @@ public final class WorldState implements SimulationContext {
         checksum.updateInt(nextProjectileId);
         checksum.updateLong(rng.state0());
         checksum.updateLong(rng.state1());
+        if (mission != null) {
+            checksum.updateInt(missionStatus.code());
+            checksum.updateInt(mission.objectiveCount());
+            for (int i = 0; i < mission.objectiveCount(); i++) {
+                checksum.updateByte(objectiveSatisfied[i] ? 1 : 0);
+                checksum.updateByte(objectiveFailed[i] ? 1 : 0);
+            }
+        }
         return checksum.value();
     }
 

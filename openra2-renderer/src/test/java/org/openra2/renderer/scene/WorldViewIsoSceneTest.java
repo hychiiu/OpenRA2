@@ -6,6 +6,9 @@ import org.junit.jupiter.api.Test;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.FogView;
 import org.openra2.core.api.MapView;
+import org.openra2.core.api.MissionStatus;
+import org.openra2.core.api.MissionView;
+import org.openra2.core.api.ObjectiveView;
 import org.openra2.core.api.PlayerEconomyView;
 import org.openra2.core.api.ProductionJobView;
 import org.openra2.core.api.ProductionQueueView;
@@ -98,6 +101,41 @@ final class WorldViewIsoSceneTest {
         @Override
         public ProjectileView projectile(int projectileId) {
             throw new IllegalArgumentException("未知弹道: " + projectileId);
+        }
+
+        @Override
+        public MissionView mission() {
+            return new MissionView() {
+                @Override
+                public boolean present() {
+                    return false;
+                }
+
+                @Override
+                public String id() {
+                    return "";
+                }
+
+                @Override
+                public String title() {
+                    return "";
+                }
+
+                @Override
+                public MissionStatus status() {
+                    return MissionStatus.NONE;
+                }
+
+                @Override
+                public int objectiveCount() {
+                    return 0;
+                }
+
+                @Override
+                public ObjectiveView objective(int index) {
+                    throw new IllegalArgumentException("目标下标越界: " + index);
+                }
+            };
         }
 
         @Override

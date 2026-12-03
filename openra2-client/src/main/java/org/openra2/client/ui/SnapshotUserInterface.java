@@ -2,6 +2,7 @@ package org.openra2.client.ui;
 
 import java.util.Objects;
 import org.openra2.core.api.EntityView;
+import org.openra2.core.api.MissionView;
 import org.openra2.core.api.PlayerEconomyView;
 import org.openra2.core.api.ProductionJobView;
 import org.openra2.core.api.ProductionQueueView;
@@ -134,6 +135,18 @@ public final class SnapshotUserInterface implements UserInterface {
             }
         }
         y += 8;
+        MissionView mission = view.mission();
+        if (mission.present()) {
+            drawIcon(builder, textX, y, SyntheticUiAssets.ICON_QUEUE);
+            drawText(builder, textX + 14, y + 2, "MISSION");
+            y += 14;
+            drawText(builder, textX, y, mission.status().name().replace('_', ' '));
+            y += 12;
+            if (mission.objectiveCount() > 0) {
+                drawText(builder, textX, y, mission.objective(0).satisfied() ? "DONE" : "OPEN");
+                y += 12;
+            }
+        }
         EntityView selected = findSelected(view);
         if (selected != null) {
             drawIcon(builder, textX, y, SyntheticUiAssets.ICON_HEALTH);

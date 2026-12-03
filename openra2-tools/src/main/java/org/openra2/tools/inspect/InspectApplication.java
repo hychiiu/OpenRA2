@@ -47,6 +47,8 @@ import org.openra2.renderer.api.RenderException;
  *   inspect sidebar-png &lt;输出png&gt; [与 sim-png 相同的可选参数]
  *   inspect save-roundtrip &lt;输出文件&gt; [--scenario move|path|attack|produce] [--ticks 帧数] [--continue-ticks 续步帧数]
  *   inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]
+ *   inspect mission-png &lt;输出png&gt; [--mission first-strike|recon] [--ticks 帧数] [--width 宽] [--height 高]
+ *   inspect lockstep-png &lt;输出png&gt; [--ticks 帧数] [--width 宽] [--height 高]
  *
  * 示例:
  *   ./gradlew :openra2-tools:run --args="list fixtures/demo.mix --names fixtures/names.txt"
@@ -125,6 +127,8 @@ public final class InspectApplication {
                 case "sidebar-png" -> new SimPngCommand().run(withSidebarFlag(args), out);
                 case "save-roundtrip" -> new SaveRoundtripCommand().run(args, out);
                 case "audio-cues" -> new AudioCuesCommand().run(args, out);
+                case "mission-png" -> new MissionPngCommand().run(args, out);
+                case "lockstep-png" -> new LockstepPngCommand().run(args, out);
                 case "help", "-h", "--help" -> {
                     printUsage(out);
                     yield EXIT_SUCCESS;
@@ -632,11 +636,15 @@ public final class InspectApplication {
         writer.println(
                 "  inspect save-roundtrip <输出文件> [--scenario move|path|attack|produce] [--ticks 帧数] [--continue-ticks 续步帧数]");
         writer.println("  inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]");
+        writer.println(
+                "  inspect mission-png <输出png> [--mission first-strike|recon] [--ticks 帧数] [--width 宽] [--height 高]");
+        writer.println("  inspect lockstep-png <输出png> [--ticks 帧数] [--width 宽] [--height 高]");
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
         writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
         writer.println(
                 "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。");
         writer.println("save-roundtrip 写出再读回二进制存档并校验校验和；audio-cues 用记录式引擎列出声音提示，不打开声卡。");
+        writer.println("mission-png 跑完一条合成任务并报告胜负；lockstep-png 用两个独立模拟做进程内锁步对账后导出画面。");
     }
 
     /**

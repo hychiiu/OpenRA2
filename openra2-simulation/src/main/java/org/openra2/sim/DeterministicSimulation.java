@@ -8,6 +8,7 @@ import org.openra2.core.api.WorldSpec;
 import org.openra2.core.api.WorldView;
 import org.openra2.core.save.GameSave;
 import org.openra2.core.snapshot.SnapshotBuffer;
+import org.openra2.sim.campaign.Mission;
 import org.openra2.sim.save.BinaryGameSave;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 import org.openra2.sim.state.PublishedWorldView;
@@ -15,7 +16,6 @@ import org.openra2.sim.state.SnapshotSlot;
 import org.openra2.sim.state.WorldState;
 import org.openra2.sim.systems.ApplyCommandsSystem;
 import org.openra2.sim.systems.AttackSystem;
-import org.openra2.sim.systems.IdleSystem;
 import org.openra2.sim.systems.MovementSystem;
 import org.openra2.sim.systems.ProductionSystem;
 import org.openra2.sim.systems.ProjectileSystem;
@@ -23,6 +23,7 @@ import org.openra2.sim.systems.SettlementSystem;
 import org.openra2.sim.systems.SimulationSystem;
 import org.openra2.sim.systems.SystemOrder;
 import org.openra2.sim.systems.SystemPhase;
+import org.openra2.sim.systems.TriggerSystem;
 
 /**
  * 本节点的确定性模拟实现。
@@ -58,6 +59,20 @@ public final class DeterministicSimulation implements Simulation {
         this.systems = createSystems(world);
         this.snapshots =
                 new SnapshotBuffer<>(new SnapshotSlot(), new SnapshotSlot(), new SnapshotSlot());
+        publishLatest();
+    }
+
+    /**
+     * 加载一条合成任务，绑定目标并立即发布包含任务状态的第 0 帧快照。
+     *
+     * @param mission 任务，不得为 {@code null}
+     * @throws NullPointerException 若 {@code mission} 为 {@code null}
+     * @throws IllegalArgumentException 若任务的世界规格无法被本实现加载
+     */
+    public void loadMission(Mission mission) {
+        Objects.requireNonNull(mission, "mission");
+        load(mission.worldSpec(), mission.rules());
+        this.world.attachMission(mission);
         publishLatest();
     }
 
@@ -114,7 +129,7 @@ public final class DeterministicSimulation implements Simulation {
                         case ATTACK -> new AttackSystem(world);
                         case PROJECTILES -> new ProjectileSystem(world);
                         case PRODUCTION -> new ProductionSystem(world);
-                        case TRIGGERS -> new IdleSystem(phase);
+                        case TRIGGERS -> new TriggerSystem(world);
                         case SETTLEMENT -> new SettlementSystem(world);
                     };
         }

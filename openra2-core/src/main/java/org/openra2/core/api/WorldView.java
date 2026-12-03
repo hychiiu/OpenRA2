@@ -91,4 +91,13 @@ public interface WorldView {
      * @throws IllegalArgumentException 若玩家标识越界
      */
     ProductionQueueView production(int playerId);
+
+    /**
+     * 返回本局任务的只读视图。
+     *
+     * <p>没有绑定任务时，返回的视图 {@link MissionView#present()} 为 {@code false}。
+     *
+     * @return 任务视图，永不为 {@code null}
+     */
+    MissionView mission();
 }

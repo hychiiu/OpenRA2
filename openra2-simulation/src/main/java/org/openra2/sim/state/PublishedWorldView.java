@@ -5,6 +5,7 @@ import java.util.Objects;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.FogView;
 import org.openra2.core.api.MapView;
+import org.openra2.core.api.MissionView;
 import org.openra2.core.api.PlayerEconomyView;
 import org.openra2.core.api.ProductionQueueView;
 import org.openra2.core.api.ProjectileView;
@@ -30,6 +31,7 @@ public final class PublishedWorldView implements WorldView {
     private final PublishedProjectileView[] projectiles;
     private final PublishedEconomyView[] economies;
     private final PublishedProductionQueueView[] productions;
+    private final PublishedMissionView mission;
 
     /**
      * 从当前世界状态捕获一份快照。
@@ -76,7 +78,8 @@ public final class PublishedWorldView implements WorldView {
                 projectileIds,
                 projectiles,
                 economies,
-                productions);
+                productions,
+                state.captureMission());
     }
 
     /**
@@ -93,6 +96,7 @@ public final class PublishedWorldView implements WorldView {
      * @param projectiles 与标识对应的弹道快照
      * @param economies 各玩家经济快照
      * @param productions 各玩家生产队列快照
+     * @param mission 任务快照
      */
     private PublishedWorldView(
             long tick,
@@ -105,7 +109,8 @@ public final class PublishedWorldView implements WorldView {
             int[] projectileIds,
             PublishedProjectileView[] projectiles,
             PublishedEconomyView[] economies,
-            PublishedProductionQueueView[] productions) {
+            PublishedProductionQueueView[] productions,
+            PublishedMissionView mission) {
         this.tick = tick;
         this.playerCount = playerCount;
         this.checksum = checksum;
@@ -117,6 +122,7 @@ public final class PublishedWorldView implements WorldView {
         this.projectiles = projectiles;
         this.economies = economies;
         this.productions = productions;
+        this.mission = mission;
     }
 
     @Override
@@ -186,5 +192,10 @@ public final class PublishedWorldView implements WorldView {
             throw new IllegalArgumentException("玩家标识越界: " + playerId);
         }
         return productions[playerId];
+    }
+
+    @Override
+    public MissionView mission() {
+        return mission;
     }
 }

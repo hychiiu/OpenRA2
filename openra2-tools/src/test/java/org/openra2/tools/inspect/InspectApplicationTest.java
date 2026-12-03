@@ -486,6 +486,54 @@ final class InspectApplicationTest {
         assertTrue(text.contains("DEATH"));
     }
 
+    @Test
+    void runsMissionPngAndReportsVictory() throws IOException {
+        Path output = tempDirectory.resolve("mission.png");
+        InspectApplication app = new InspectApplication();
+        StringWriter out = new StringWriter();
+        int code =
+                app.run(
+                        new String[] {
+                            "mission-png",
+                            output.toString(),
+                            "--mission",
+                            "first-strike",
+                            "--width",
+                            "320",
+                            "--height",
+                            "240"
+                        },
+                        new PrintWriter(out, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        assertTrue(out.toString().contains("status=VICTORY"));
+        assertTrue(Files.size(output) > 0);
+    }
+
+    @Test
+    void runsLockstepPngAndReportsAgreement() throws IOException {
+        Path output = tempDirectory.resolve("lockstep.png");
+        InspectApplication app = new InspectApplication();
+        StringWriter out = new StringWriter();
+        int code =
+                app.run(
+                        new String[] {
+                            "lockstep-png",
+                            output.toString(),
+                            "--ticks",
+                            "30",
+                            "--width",
+                            "320",
+                            "--height",
+                            "240"
+                        },
+                        new PrintWriter(out, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        assertTrue(out.toString().contains("lockstep=ok"));
+        assertTrue(Files.size(output) > 0);
+    }
+
     private static PalFile solidPalette(int red, int green, int blue) {
         int[] reds = new int[256];
         int[] greens = new int[256];
