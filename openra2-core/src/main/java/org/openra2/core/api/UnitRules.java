@@ -59,6 +59,13 @@ public interface UnitRules {
     int weaponTypeId();
 
     /**
+     * 返回生产完成所需的逻辑帧数。
+     *
+     * @return 逻辑帧数，必须为正
+     */
+    int productionTicks();
+
+    /**
      * 返回占地宽度（单元格数）。
      *
      * @return 占地宽度，必须为正

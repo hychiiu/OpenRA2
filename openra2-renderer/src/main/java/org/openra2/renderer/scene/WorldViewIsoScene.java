@@ -4,6 +4,7 @@ import java.util.Objects;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.MapView;
+import org.openra2.core.api.ProjectileView;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.FixedConversions;
 
@@ -11,7 +12,7 @@ import org.openra2.renderer.api.FixedConversions;
  * 把只读 {@link WorldView} 转成等距场景描述。
  *
  * <p>本类型只依赖核心快照契约与渲染资源标识，不引用 {@code openra2-simulation} 的实现。地形使用单元格上的 {@link MapView#terrainId(int,
- * int)} 作为模板列下标；存活实体被放到其定点世界坐标对应的浮点位置上。
+ * int)} 作为模板列下标；存活实体与尚未命中的弹道被放到其定点世界坐标对应的浮点位置上。
  */
 public final class WorldViewIsoScene {
 
@@ -54,6 +55,18 @@ public final class WorldViewIsoScene {
                     new SpritePlacement(
                             FixedConversions.toFloat(entity.x()),
                             FixedConversions.toFloat(entity.y()),
+                            unitSprite,
+                            0,
+                            1,
+                            palette));
+        }
+        int[] projectileIds = world.projectileIds();
+        for (int i = 0; i < projectileIds.length; i++) {
+            ProjectileView projectile = world.projectile(projectileIds[i]);
+            builder.addSprite(
+                    new SpritePlacement(
+                            FixedConversions.toFloat(projectile.x()),
+                            FixedConversions.toFloat(projectile.y()),
                             unitSprite,
                             0,
                             1,

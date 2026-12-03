@@ -43,7 +43,7 @@ import org.openra2.renderer.api.RenderException;
  *   inspect aud-info &lt;aud文件&gt;
  *   inspect scene-png &lt;输出png&gt; [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]
  *   inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]
- *   inspect sim-png &lt;输出png&gt; [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]
+ *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]
  *
  * 示例:
  *   ./gradlew :openra2-tools:run --args="list fixtures/demo.mix --names fixtures/names.txt"
@@ -603,10 +603,11 @@ public final class InspectApplication {
                 "  inspect scene-png <输出png> [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println("  inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println(
-                "  inspect sim-png <输出png> [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]");
+                "  inspect sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
         writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
-        writer.println("sim-png 在合成地图上跑最小模拟（默认把单位从 (1,1) 移到 (3,3)）并把快照渲成 PNG。");
+        writer.println(
+                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce）并把快照渲成 PNG。");
     }
 
     /**

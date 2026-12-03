@@ -6,7 +6,9 @@ import org.openra2.core.api.Rules;
 /**
  * 基于地形边界、规则表和当前占用的通过性查询。
  *
- * <p>本节点所有界内地形都可走。若单元格已被其他实体占用，则不可进入；自己已经占用的格子视为可停留。未知单位类型会失败，而不是被当成不可通过。
+ * <p>地形标识为 {@link GridGameMap#BLOCKED_TERRAIN_ID} 的格子不可通行。其他界内地形可走。若单元格已被其他实体占用，则 {@link
+ * #isPassable(int, int, int)} 返回不可进入；自己已经占用的格子在 {@link #canEnter(int, int, int, int)}
+ * 中视为可停留。未知单位类型会失败，而不是被当成不可通过。
  */
 public final class GridPassability implements Passability {
 
@@ -36,6 +38,9 @@ public final class GridPassability implements Passability {
         if (!rules.hasUnit(unitTypeId)) {
             throw new IllegalArgumentException("未知单位类型: " + unitTypeId);
         }
+        if (!GridGameMap.isWalkableTerrain(map.terrainId(cellX, cellY))) {
+            return false;
+        }
         int occupant = occupancy.occupantId(cellX, cellY);
         return occupant == Occupancy.NO_ENTITY;
     }
@@ -61,6 +66,9 @@ public final class GridPassability implements Passability {
         }
         if (!rules.hasUnit(unitTypeId)) {
             throw new IllegalArgumentException("未知单位类型: " + unitTypeId);
+        }
+        if (!GridGameMap.isWalkableTerrain(map.terrainId(cellX, cellY))) {
+            return false;
         }
         int occupant = occupancy.occupantId(cellX, cellY);
         return occupant == Occupancy.NO_ENTITY || occupant == entityId;

@@ -12,8 +12,11 @@ import org.openra2.sim.state.PublishedWorldView;
 import org.openra2.sim.state.SnapshotSlot;
 import org.openra2.sim.state.WorldState;
 import org.openra2.sim.systems.ApplyCommandsSystem;
+import org.openra2.sim.systems.AttackSystem;
 import org.openra2.sim.systems.IdleSystem;
 import org.openra2.sim.systems.MovementSystem;
+import org.openra2.sim.systems.ProductionSystem;
+import org.openra2.sim.systems.ProjectileSystem;
 import org.openra2.sim.systems.SettlementSystem;
 import org.openra2.sim.systems.SimulationSystem;
 import org.openra2.sim.systems.SystemOrder;
@@ -26,8 +29,8 @@ import org.openra2.sim.systems.SystemPhase;
  * SystemOrder} 跑完所有阶段，把时钟推进恰好一帧并发布新的只读 {@link WorldView}。超时不会跳帧，因为本实现没有追帧逻辑。
  *
  * <p>快照通过 {@link SnapshotBuffer} 的三缓冲协议发布。{@link #view()}
- * 返回的是每次捕获的不可变副本，因此在后续步进之后，先前拿到的快照仍然稳定。本节点支持 {@code MOVE} 与 {@code
- * STOP}，使用相邻格步进；攻击、弹道、生产与触发器是明确的空阶段。
+ * 返回的是每次捕获的不可变副本，因此在后续步进之后，先前拿到的快照仍然稳定。本节点支持沿路径的 {@code MOVE}、{@code STOP}、{@code ATTACK}、{@code
+ * ATTACK_MOVE}、预扣费用的 {@code PRODUCE} 与 {@code CANCEL_PRODUCTION}。触发器仍是明确的空阶段；{@code PLACE} 只保留契约。
  *
  * <p>本节点只加载 {@link SyntheticWorldSpec} 描述的合成地图，不解析原版地图文件。
  */
@@ -106,7 +109,10 @@ public final class DeterministicSimulation implements Simulation {
                     switch (phase) {
                         case APPLY_COMMANDS -> new ApplyCommandsSystem(world);
                         case MOVEMENT -> new MovementSystem(world);
-                        case ATTACK, PROJECTILES, PRODUCTION, TRIGGERS -> new IdleSystem(phase);
+                        case ATTACK -> new AttackSystem(world);
+                        case PROJECTILES -> new ProjectileSystem(world);
+                        case PRODUCTION -> new ProductionSystem(world);
+                        case TRIGGERS -> new IdleSystem(phase);
                         case SETTLEMENT -> new SettlementSystem(world);
                     };
         }

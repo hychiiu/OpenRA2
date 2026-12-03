@@ -27,6 +27,9 @@ public final class MobileUnit {
     private int reservedY;
     private int destX;
     private int destY;
+    private int attackTargetId;
+    private boolean attackMove;
+    private int weaponCooldown;
 
     /**
      * 在指定单元格生成一个满血存活的单位。
@@ -64,6 +67,9 @@ public final class MobileUnit {
         this.reservedY = Command.NO_CELL;
         this.destX = Command.NO_CELL;
         this.destY = Command.NO_CELL;
+        this.attackTargetId = Command.NO_TARGET;
+        this.attackMove = false;
+        this.weaponCooldown = 0;
     }
 
     /**
@@ -230,7 +236,11 @@ public final class MobileUnit {
         this.destY = cellY;
     }
 
-    /** 清除移动目标。 */
+    /**
+     * 清除移动目标。
+     *
+     * <p>只结束移动订单，不改变攻击目标、攻击移动标记或武器冷却。射程内停火前的移动取消必须保留攻击状态，供随后的攻击阶段使用。
+     */
     public void clearDestination() {
         this.destX = Command.NO_CELL;
         this.destY = Command.NO_CELL;
@@ -280,5 +290,113 @@ public final class MobileUnit {
      */
     public void setHeading(Angle heading) {
         this.heading = Objects.requireNonNull(heading, "heading");
+    }
+
+    /**
+     * 判断是否有指定攻击目标。
+     *
+     * @return 若已指定目标返回 {@code true}
+     */
+    public boolean hasAttackTarget() {
+        return attackTargetId != Command.NO_TARGET;
+    }
+
+    /**
+     * 返回当前攻击目标标识。
+     *
+     * @return 目标标识，无目标时为 {@link Command#NO_TARGET}
+     */
+    public int attackTargetId() {
+        return attackTargetId;
+    }
+
+    /**
+     * 设置攻击目标。
+     *
+     * @param targetId 目标标识
+     */
+    public void setAttackTarget(int targetId) {
+        this.attackTargetId = targetId;
+    }
+
+    /** 清除攻击目标。 */
+    public void clearAttackTarget() {
+        this.attackTargetId = Command.NO_TARGET;
+    }
+
+    /**
+     * 判断是否正在执行攻击移动。
+     *
+     * @return 若正在攻击移动返回 {@code true}
+     */
+    public boolean isAttackMove() {
+        return attackMove;
+    }
+
+    /**
+     * 设置或清除攻击移动标记。
+     *
+     * @param attackMove 是否为攻击移动
+     */
+    public void setAttackMove(boolean attackMove) {
+        this.attackMove = attackMove;
+    }
+
+    /**
+     * 返回武器冷却剩余逻辑帧。
+     *
+     * @return 冷却帧数，恒为非负
+     */
+    public int weaponCooldown() {
+        return weaponCooldown;
+    }
+
+    /**
+     * 设置武器冷却。
+     *
+     * @param weaponCooldown 冷却帧数，必须非负
+     * @throws IllegalArgumentException 若冷却为负
+     */
+    public void setWeaponCooldown(int weaponCooldown) {
+        if (weaponCooldown < 0) {
+            throw new IllegalArgumentException("冷却必须非负: " + weaponCooldown);
+        }
+        this.weaponCooldown = weaponCooldown;
+    }
+
+    /** 若冷却大于 0，则减少一帧。 */
+    public void decrementWeaponCooldown() {
+        if (weaponCooldown > 0) {
+            weaponCooldown--;
+        }
+    }
+
+    /** 清除攻击目标与攻击移动标记，冷却保持不变。 */
+    public void clearAttack() {
+        this.attackTargetId = Command.NO_TARGET;
+        this.attackMove = false;
+    }
+
+    /**
+     * 扣除伤害。生命值不会降到 0 以下，死亡判定留给结算阶段。
+     *
+     * @param amount 伤害，必须非负
+     * @throws IllegalArgumentException 若伤害为负
+     */
+    public void applyDamage(int amount) {
+        if (amount < 0) {
+            throw new IllegalArgumentException("伤害必须非负: " + amount);
+        }
+        if (!alive) {
+            return;
+        }
+        int next = health - amount;
+        this.health = next < 0 ? 0 : next;
+    }
+
+    /** 标记单位死亡并把生命值清零。占格释放由世界状态负责。 */
+    public void markDead() {
+        this.alive = false;
+        this.health = 0;
     }
 }

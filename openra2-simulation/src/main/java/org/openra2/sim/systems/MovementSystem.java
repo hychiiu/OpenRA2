@@ -7,7 +7,7 @@ import org.openra2.sim.state.WorldState;
 /**
  * 在 {@link SystemPhase#MOVEMENT} 阶段推进单位移动。
  *
- * <p>本节点使用相邻格步进与切比雪夫定点位移，不调用 {@link org.openra2.sim.pathfinding.Pathfinder}。
+ * <p>单位沿 {@link org.openra2.sim.pathfinding.Pathfinder} 给出的路径做切比雪夫定点跟随，并在越过单元格时更新占格。
  */
 public final class MovementSystem implements SimulationSystem {
 

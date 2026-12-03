@@ -8,63 +8,117 @@ import org.openra2.core.api.WeaponRules;
 import org.openra2.core.math.Fixed16;
 
 /**
- * 本节点使用的最小规则表。
+ * 本节点使用的合成规则表。
  *
- * <p>表中只有一种侦察单位和一种占位护甲，没有武器。{@link UnitRules#maxSpeed()}
- * 以「每秒单元格」解释，再按逻辑帧率换算成每帧位移。本节点不实现攻击或生产，因此武器表为空，护甲只是为了满足单位规则对护甲标识的要求。
+ * <p>{@link #standard()} 仍只包含一种无武器的侦察单位，以保持最小模拟测试不变。{@link #combat()}
+ * 增加步兵、步枪和可选的减伤护甲，供攻击与生产使用。{@link UnitRules#maxSpeed()} 以「每秒单元格」解释；{@link
+ * UnitRules#productionTicks()} 是预扣资源后的建造时间。
  */
 public final class SyntheticRules implements Rules {
 
-    /** 默认侦察单位类型标识。 */
+    /** 默认侦察 / 步兵单位类型标识。 */
     public static final int UNIT_TYPE_ID = 1;
 
     /** 占位护甲类型标识。 */
     public static final int ARMOR_TYPE_ID = 0;
 
+    /** 战斗规则中的减伤护甲类型标识。 */
+    public static final int LIGHT_ARMOR_TYPE_ID = 1;
+
+    /** 步枪武器类型标识。 */
+    public static final int RIFLE_WEAPON_TYPE_ID = 1;
+
     /** 侦察单位的逻辑名称。 */
     public static final String UNIT_LOGICAL_ID = "scout";
+
+    /** 步兵单位的逻辑名称。 */
+    public static final String SOLDIER_LOGICAL_ID = "soldier";
 
     /** 占位护甲的逻辑名称。 */
     public static final String ARMOR_LOGICAL_ID = "none";
 
+    /** 减伤护甲的逻辑名称。 */
+    public static final String LIGHT_ARMOR_LOGICAL_ID = "light";
+
+    /** 步枪的逻辑名称。 */
+    public static final String RIFLE_LOGICAL_ID = "rifle";
+
     /** 默认生命值上限。 */
     public static final int DEFAULT_MAX_HEALTH = 100;
 
-    private static final int[] UNIT_TYPE_IDS = {UNIT_TYPE_ID};
-    private static final int[] ARMOR_TYPE_IDS = {ARMOR_TYPE_ID};
-    private static final int[] WEAPON_TYPE_IDS = new int[0];
+    /** 步兵生命值上限。 */
+    public static final int SOLDIER_MAX_HEALTH = 40;
 
-    private final SyntheticUnitRules unit;
-    private final SyntheticArmorRules armor;
+    /** 步兵花费。 */
+    public static final int SOLDIER_COST = 100;
+
+    /** 步兵生产所需逻辑帧。 */
+    public static final int SOLDIER_PRODUCTION_TICKS = 15;
+
+    /** 步枪基础伤害。 */
+    public static final int RIFLE_DAMAGE = 20;
+
+    /** 步枪冷却逻辑帧。 */
+    public static final int RIFLE_COOLDOWN_TICKS = 10;
+
+    /** 减伤护甲的伤害万分比，表示 50%。 */
+    public static final int LIGHT_ARMOR_FACTOR = 5_000;
+
+    private final int[] unitTypeIds;
+    private final SyntheticUnitRules[] units;
+    private final int[] weaponTypeIds;
+    private final SyntheticWeaponRules[] weapons;
+    private final int[] armorTypeIds;
+    private final SyntheticArmorRules[] armors;
 
     /**
-     * 用指定移动速度构造规则表。
+     * 用给定的单位、武器和护甲构造规则表。
+     *
+     * @param units 单位规则，不得为 {@code null} 或空
+     * @param weapons 武器规则，不得为 {@code null}，可以为空
+     * @param armors 护甲规则，不得为 {@code null} 或空
+     * @throws NullPointerException 若任一数组或其元素为 {@code null}
+     * @throws IllegalArgumentException 若单位或护甲为空
+     */
+    public SyntheticRules(
+            SyntheticUnitRules[] units,
+            SyntheticWeaponRules[] weapons,
+            SyntheticArmorRules[] armors) {
+        Objects.requireNonNull(units, "units");
+        Objects.requireNonNull(weapons, "weapons");
+        Objects.requireNonNull(armors, "armors");
+        if (units.length == 0) {
+            throw new IllegalArgumentException("规则表至少需要一种单位类型");
+        }
+        if (armors.length == 0) {
+            throw new IllegalArgumentException("规则表至少需要一种护甲类型");
+        }
+        this.units = copyUnits(units);
+        this.weapons = copyWeapons(weapons);
+        this.armors = copyArmors(armors);
+        this.unitTypeIds = idsOfUnits(this.units);
+        this.weaponTypeIds = idsOfWeapons(this.weapons);
+        this.armorTypeIds = idsOfArmors(this.armors);
+    }
+
+    /**
+     * 用指定移动速度构造仅含侦察单位的规则表。
      *
      * @param maxSpeed 每秒可移动的单元格数，不得为 {@code null}，且必须非负
      * @throws NullPointerException 若 {@code maxSpeed} 为 {@code null}
      * @throws IllegalArgumentException 若速度为负
      */
     public SyntheticRules(Fixed16 maxSpeed) {
-        Objects.requireNonNull(maxSpeed, "maxSpeed");
-        if (maxSpeed.isNegative()) {
-            throw new IllegalArgumentException("最大速度必须非负: " + maxSpeed);
-        }
-        this.unit =
-                new SyntheticUnitRules(
-                        UNIT_TYPE_ID,
-                        UNIT_LOGICAL_ID,
-                        DEFAULT_MAX_HEALTH,
-                        ARMOR_TYPE_ID,
-                        0,
-                        maxSpeed,
-                        UnitRules.NO_WEAPON,
-                        1,
-                        1);
-        this.armor = new SyntheticArmorRules(ARMOR_TYPE_ID, ARMOR_LOGICAL_ID);
+        this(
+                new SyntheticUnitRules[] {scout(maxSpeed)},
+                new SyntheticWeaponRules[0],
+                new SyntheticArmorRules[] {
+                    SyntheticArmorRules.full(ARMOR_TYPE_ID, ARMOR_LOGICAL_ID)
+                });
     }
 
     /**
-     * 返回默认规则：侦察单位每秒移动 1 个单元格。
+     * 返回默认规则：侦察单位每秒移动 1 个单元格，没有武器。
      *
      * @return 规则表，永不为 {@code null}
      */
@@ -73,7 +127,7 @@ public final class SyntheticRules implements Rules {
     }
 
     /**
-     * 返回指定速度的规则表。
+     * 返回指定速度的侦察规则表。
      *
      * @param maxSpeed 每秒可移动的单元格数，不得为 {@code null}，且必须非负
      * @return 规则表，永不为 {@code null}
@@ -84,14 +138,74 @@ public final class SyntheticRules implements Rules {
         return new SyntheticRules(maxSpeed);
     }
 
+    /**
+     * 返回用于攻击与生产的规则：步兵携带步枪，默认原值护甲，另有一种 50% 减伤护甲。
+     *
+     * <p>步枪射程为 3 个单元格，弹道速度为每秒 2 个单元格，便于在测试中观察飞行与命中。即时命中可用 {@link #instantCombat()}。
+     *
+     * @return 规则表，永不为 {@code null}
+     */
+    public static SyntheticRules combat() {
+        return combat(Fixed16.fromInt(2));
+    }
+
+    /**
+     * 返回指定弹道速度的战斗规则。
+     *
+     * @param projectileSpeed 弹道速度，不得为 {@code null}
+     * @return 规则表，永不为 {@code null}
+     * @throws NullPointerException 若 {@code projectileSpeed} 为 {@code null}
+     */
+    public static SyntheticRules combat(Fixed16 projectileSpeed) {
+        Objects.requireNonNull(projectileSpeed, "projectileSpeed");
+        SyntheticUnitRules soldier =
+                new SyntheticUnitRules(
+                        UNIT_TYPE_ID,
+                        SOLDIER_LOGICAL_ID,
+                        SOLDIER_MAX_HEALTH,
+                        ARMOR_TYPE_ID,
+                        SOLDIER_COST,
+                        Fixed16.ONE,
+                        RIFLE_WEAPON_TYPE_ID,
+                        1,
+                        1,
+                        SOLDIER_PRODUCTION_TICKS);
+        SyntheticWeaponRules rifle =
+                new SyntheticWeaponRules(
+                        RIFLE_WEAPON_TYPE_ID,
+                        RIFLE_LOGICAL_ID,
+                        RIFLE_DAMAGE,
+                        Fixed16.fromInt(3),
+                        RIFLE_COOLDOWN_TICKS,
+                        projectileSpeed);
+        return new SyntheticRules(
+                new SyntheticUnitRules[] {soldier},
+                new SyntheticWeaponRules[] {rifle},
+                new SyntheticArmorRules[] {
+                    SyntheticArmorRules.full(ARMOR_TYPE_ID, ARMOR_LOGICAL_ID),
+                    new SyntheticArmorRules(
+                            LIGHT_ARMOR_TYPE_ID, LIGHT_ARMOR_LOGICAL_ID, LIGHT_ARMOR_FACTOR)
+                });
+    }
+
+    /**
+     * 返回即时命中的战斗规则，弹道在发射当帧的弹道阶段就会命中。
+     *
+     * @return 规则表，永不为 {@code null}
+     */
+    public static SyntheticRules instantCombat() {
+        return combat(Fixed16.ZERO);
+    }
+
     @Override
     public boolean hasUnit(int typeId) {
-        return typeId == UNIT_TYPE_ID;
+        return findUnit(typeId) != null;
     }
 
     @Override
     public UnitRules unit(int typeId) {
-        if (!hasUnit(typeId)) {
+        SyntheticUnitRules unit = findUnit(typeId);
+        if (unit == null) {
             throw new IllegalArgumentException("未知单位类型: " + typeId);
         }
         return unit;
@@ -99,32 +213,37 @@ public final class SyntheticRules implements Rules {
 
     @Override
     public int[] unitTypeIds() {
-        return UNIT_TYPE_IDS.clone();
+        return unitTypeIds.clone();
     }
 
     @Override
     public boolean hasWeapon(int typeId) {
-        return false;
+        return findWeapon(typeId) != null;
     }
 
     @Override
     public WeaponRules weapon(int typeId) {
-        throw new IllegalArgumentException("本规则表没有武器类型: " + typeId);
+        SyntheticWeaponRules weapon = findWeapon(typeId);
+        if (weapon == null) {
+            throw new IllegalArgumentException("未知武器类型: " + typeId);
+        }
+        return weapon;
     }
 
     @Override
     public int[] weaponTypeIds() {
-        return WEAPON_TYPE_IDS.clone();
+        return weaponTypeIds.clone();
     }
 
     @Override
     public boolean hasArmor(int typeId) {
-        return typeId == ARMOR_TYPE_ID;
+        return findArmor(typeId) != null;
     }
 
     @Override
     public ArmorRules armor(int typeId) {
-        if (!hasArmor(typeId)) {
+        SyntheticArmorRules armor = findArmor(typeId);
+        if (armor == null) {
             throw new IllegalArgumentException("未知护甲类型: " + typeId);
         }
         return armor;
@@ -132,6 +251,159 @@ public final class SyntheticRules implements Rules {
 
     @Override
     public int[] armorTypeIds() {
-        return ARMOR_TYPE_IDS.clone();
+        return armorTypeIds.clone();
+    }
+
+    /**
+     * 构造默认侦察单位。
+     *
+     * @param maxSpeed 速度
+     * @return 单位规则
+     */
+    private static SyntheticUnitRules scout(Fixed16 maxSpeed) {
+        Objects.requireNonNull(maxSpeed, "maxSpeed");
+        if (maxSpeed.isNegative()) {
+            throw new IllegalArgumentException("最大速度必须非负: " + maxSpeed);
+        }
+        return new SyntheticUnitRules(
+                UNIT_TYPE_ID,
+                UNIT_LOGICAL_ID,
+                DEFAULT_MAX_HEALTH,
+                ARMOR_TYPE_ID,
+                0,
+                maxSpeed,
+                UnitRules.NO_WEAPON,
+                1,
+                1,
+                1);
+    }
+
+    /**
+     * 按类型标识查找单位。
+     *
+     * @param typeId 类型标识
+     * @return 单位规则；找不到时为 {@code null}
+     */
+    private SyntheticUnitRules findUnit(int typeId) {
+        for (int i = 0; i < units.length; i++) {
+            if (units[i].typeId() == typeId) {
+                return units[i];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 按类型标识查找武器。
+     *
+     * @param typeId 类型标识
+     * @return 武器规则；找不到时为 {@code null}
+     */
+    private SyntheticWeaponRules findWeapon(int typeId) {
+        for (int i = 0; i < weapons.length; i++) {
+            if (weapons[i].typeId() == typeId) {
+                return weapons[i];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 按类型标识查找护甲。
+     *
+     * @param typeId 类型标识
+     * @return 护甲规则；找不到时为 {@code null}
+     */
+    private SyntheticArmorRules findArmor(int typeId) {
+        for (int i = 0; i < armors.length; i++) {
+            if (armors[i].typeId() == typeId) {
+                return armors[i];
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 复制单位数组。
+     *
+     * @param source 源数组
+     * @return 副本
+     */
+    private static SyntheticUnitRules[] copyUnits(SyntheticUnitRules[] source) {
+        SyntheticUnitRules[] copy = new SyntheticUnitRules[source.length];
+        for (int i = 0; i < source.length; i++) {
+            copy[i] = Objects.requireNonNull(source[i], "unit");
+        }
+        return copy;
+    }
+
+    /**
+     * 复制武器数组。
+     *
+     * @param source 源数组
+     * @return 副本
+     */
+    private static SyntheticWeaponRules[] copyWeapons(SyntheticWeaponRules[] source) {
+        SyntheticWeaponRules[] copy = new SyntheticWeaponRules[source.length];
+        for (int i = 0; i < source.length; i++) {
+            copy[i] = Objects.requireNonNull(source[i], "weapon");
+        }
+        return copy;
+    }
+
+    /**
+     * 复制护甲数组。
+     *
+     * @param source 源数组
+     * @return 副本
+     */
+    private static SyntheticArmorRules[] copyArmors(SyntheticArmorRules[] source) {
+        SyntheticArmorRules[] copy = new SyntheticArmorRules[source.length];
+        for (int i = 0; i < source.length; i++) {
+            copy[i] = Objects.requireNonNull(source[i], "armor");
+        }
+        return copy;
+    }
+
+    /**
+     * 提取单位标识。
+     *
+     * @param source 单位
+     * @return 标识数组
+     */
+    private static int[] idsOfUnits(SyntheticUnitRules[] source) {
+        int[] ids = new int[source.length];
+        for (int i = 0; i < source.length; i++) {
+            ids[i] = source[i].typeId();
+        }
+        return ids;
+    }
+
+    /**
+     * 提取武器标识。
+     *
+     * @param source 武器
+     * @return 标识数组
+     */
+    private static int[] idsOfWeapons(SyntheticWeaponRules[] source) {
+        int[] ids = new int[source.length];
+        for (int i = 0; i < source.length; i++) {
+            ids[i] = source[i].typeId();
+        }
+        return ids;
+    }
+
+    /**
+     * 提取护甲标识。
+     *
+     * @param source 护甲
+     * @return 标识数组
+     */
+    private static int[] idsOfArmors(SyntheticArmorRules[] source) {
+        int[] ids = new int[source.length];
+        for (int i = 0; i < source.length; i++) {
+            ids[i] = source[i].typeId();
+        }
+        return ids;
     }
 }

@@ -49,11 +49,11 @@ graph TD
 |------|------|------|
 | `openra2-core` | 定点数学、RNG、逻辑时钟（默认 30 tick/s）、`Command` / `WorldView` / `Simulation` / `Rules` / `AssetIndex`、快照缓冲、校验和。不含具体玩法 | 无原生库 |
 | `openra2-assets` | MIX、SHP、PAL、TMP、CSF、VXL、HVA、AUD 的解析与写出，统一 `AssetIndex` | core |
-| `openra2-simulation` | 地图、占格、最小模拟、战斗、经济、寻路、固定逻辑帧调度、指令队列、系统更新、存档、锁步接口 | core, assets |
+| `openra2-simulation` | 地图、占格、确定性寻路、攻击与弹道、生产队列、固定逻辑帧调度、指令队列、系统更新、存档契约、锁步接口 | core, assets |
 | `openra2-renderer` | 渲染接口、绘制计划、调色盘精灵批与软件离屏渲染；Vulkan 实现（唯一允许出现 `vk*` 的地方） | core, assets |
 | `openra2-client` | 桌面入口、GLFW 窗口、输入到 Command、UI、音频 | core, mod, simulation, renderer |
 | `openra2-mod` | 内容包契约、发现与加载 | core |
-| `openra2-tools` | 资源查看、回放、黄金帧、最小模拟演示 | assets, renderer, simulation |
+| `openra2-tools` | 资源查看、回放、黄金帧、合成模拟演示 | assets, renderer, simulation |
 | `mods/yr` | 默认内容包；原版 INI 在这里转成引擎 `Rules` | 只依赖 `openra2-mod` |
 
 ## 依赖规则
@@ -94,7 +94,7 @@ graph TD
 - `ModDescriptor`、`ReplayRecord`
 - `MixFile` / `ShpFile` / `PalFile` / `TmpFile` / `CsfFile` / `VxlFile` / `HvaFile` / `AudFile`（自有或合成夹具上的解析与写出）
 - `InspectApplication`（列出与提取 MIX 条目，把 SHP/TMP/PAL/VXL 写成 PNG，把 AUD 写成 WAV，把合成等距场景或最小模拟快照写成 PNG，或打开窗口预览）
-- `DeterministicSimulation`（合成地图占格、MOVE/STOP、三缓冲只读快照；攻击/弹道/生产/触发器为本节点的空阶段）
+- `DeterministicSimulation`（合成地图占格、沿路径的 MOVE/STOP、ATTACK/ATTACK_MOVE、预扣费用的 PRODUCE/CANCEL_PRODUCTION、弹道与死亡结算、三缓冲只读快照；触发器仍为空阶段，PLACE 只保留契约）
 - 软件等距渲染可以根据 `WorldView` 把实体画到对应单元格上
 
 其余能力以完整契约（接口与不可变数据类型）落下。凡是还不能正确写完的部分，都不会提供会返回空值或抛出“未实现”的假实现。
@@ -104,6 +104,6 @@ graph TD
 1. 资源解析与查看器，使用自有或合成夹具。
 2. 调色盘精灵批和地形块，画出一小块等距场景。
 3. 最小模拟：占格、一个单位按命令移动，快照能被画出来。
-4. 寻路、攻击、生产。
+4. 寻路、攻击、生产。（本步已实现确定性 A*、沿路径占格、武器射程开火、弹道命中、结算死亡，以及预扣费用的生产队列。PLACE、触发器、侧边栏、音频、存档与锁步仍属于后续步骤。）
 5. 侧边栏、音频和存档。
 6. 锁步联机与战役。

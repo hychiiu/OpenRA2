@@ -13,12 +13,10 @@ import org.openra2.sim.world.ExploredFogOfWar;
 /**
  * 某一逻辑帧结束时发布的不可变世界快照。
  *
- * <p>所有集合都在构造时复制。之后对模拟状态的写入不会改变本对象；调用方即使修改 {@link #entityIds()} 的返回数组，也不会影响快照内部数据。本节点没有弹道，{@link
- * #projectileIds()} 恒为空数组。迷雾与经济是当时的真实默认状态：全图可见，资源与电力为 0。
+ * <p>所有集合都在构造时复制。之后对模拟状态的写入不会改变本对象；调用方即使修改 {@link #entityIds()}
+ * 的返回数组，也不会影响快照内部数据。弹道、生命值、存活状态与资源余额都来自当时的真实世界状态。电力供应与消耗在本节点仍为 0。
  */
 public final class PublishedWorldView implements WorldView {
-
-    private static final int[] NO_PROJECTILES = new int[0];
 
     private final long tick;
     private final int playerCount;
@@ -27,6 +25,8 @@ public final class PublishedWorldView implements WorldView {
     private final ExploredFogOfWar fog;
     private final int[] entityIds;
     private final PublishedEntityView[] entities;
+    private final int[] projectileIds;
+    private final PublishedProjectileView[] projectiles;
     private final PublishedEconomyView[] economies;
 
     /**
@@ -51,6 +51,14 @@ public final class PublishedWorldView implements WorldView {
             economies[playerId] =
                     new PublishedEconomyView(playerId, state.economy().resources(playerId));
         }
+        int projectileCount = state.projectiles().size();
+        int[] projectileIds = new int[projectileCount];
+        PublishedProjectileView[] projectiles = new PublishedProjectileView[projectileCount];
+        for (int i = 0; i < projectileCount; i++) {
+            FlightProjectile projectile = state.projectiles().get(i);
+            projectileIds[i] = projectile.id();
+            projectiles[i] = new PublishedProjectileView(projectile);
+        }
         return new PublishedWorldView(
                 state.clock().tick(),
                 state.playerCount(),
@@ -59,6 +67,8 @@ public final class PublishedWorldView implements WorldView {
                 state.fog().snapshot(),
                 entityIds,
                 entities,
+                projectileIds,
+                projectiles,
                 economies);
     }
 
@@ -72,6 +82,8 @@ public final class PublishedWorldView implements WorldView {
      * @param fog 迷雾快照
      * @param entityIds 升序实体标识
      * @param entities 与标识对应的实体快照
+     * @param projectileIds 升序弹道标识
+     * @param projectiles 与标识对应的弹道快照
      * @param economies 各玩家经济快照
      */
     private PublishedWorldView(
@@ -82,6 +94,8 @@ public final class PublishedWorldView implements WorldView {
             ExploredFogOfWar fog,
             int[] entityIds,
             PublishedEntityView[] entities,
+            int[] projectileIds,
+            PublishedProjectileView[] projectiles,
             PublishedEconomyView[] economies) {
         this.tick = tick;
         this.playerCount = playerCount;
@@ -90,6 +104,8 @@ public final class PublishedWorldView implements WorldView {
         this.fog = fog;
         this.entityIds = entityIds;
         this.entities = entities;
+        this.projectileIds = projectileIds;
+        this.projectiles = projectiles;
         this.economies = economies;
     }
 
@@ -134,12 +150,16 @@ public final class PublishedWorldView implements WorldView {
 
     @Override
     public int[] projectileIds() {
-        return NO_PROJECTILES.clone();
+        return projectileIds.clone();
     }
 
     @Override
     public ProjectileView projectile(int projectileId) {
-        throw new IllegalArgumentException("未知弹道标识: " + projectileId);
+        int index = Arrays.binarySearch(projectileIds, projectileId);
+        if (index < 0) {
+            throw new IllegalArgumentException("未知弹道标识: " + projectileId);
+        }
+        return projectiles[index];
     }
 
     @Override

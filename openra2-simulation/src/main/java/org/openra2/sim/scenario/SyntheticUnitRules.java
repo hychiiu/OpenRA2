@@ -16,6 +16,7 @@ import org.openra2.core.math.Fixed16;
  * @param weaponTypeId 主武器标识，或 {@link UnitRules#NO_WEAPON}
  * @param footprintWidth 占地宽度，必须为正
  * @param footprintHeight 占地高度，必须为正
+ * @param productionTicks 生产所需逻辑帧，必须为正
  */
 public record SyntheticUnitRules(
         int typeId,
@@ -26,7 +27,8 @@ public record SyntheticUnitRules(
         Fixed16 maxSpeed,
         int weaponTypeId,
         int footprintWidth,
-        int footprintHeight)
+        int footprintHeight,
+        int productionTicks)
         implements UnitRules {
 
     /**
@@ -52,6 +54,9 @@ public record SyntheticUnitRules(
         }
         if (footprintWidth <= 0 || footprintHeight <= 0) {
             throw new IllegalArgumentException("占地必须为正: " + footprintWidth + "x" + footprintHeight);
+        }
+        if (productionTicks <= 0) {
+            throw new IllegalArgumentException("生产帧数必须为正: " + productionTicks);
         }
     }
 
@@ -98,5 +103,10 @@ public record SyntheticUnitRules(
     @Override
     public int footprintHeight() {
         return footprintHeight;
+    }
+
+    @Override
+    public int productionTicks() {
+        return productionTicks;
     }
 }

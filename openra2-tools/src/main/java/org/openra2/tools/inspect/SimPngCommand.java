@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.EntityView;
+import org.openra2.core.api.Rules;
 import org.openra2.core.api.Simulation;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.Camera;
@@ -27,14 +28,18 @@ import org.openra2.sim.scenario.SyntheticRules;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 
 /**
- * 把最小模拟跑过若干逻辑帧后，用软件等距渲染把快照写成 PNG。
+ * 把合成模拟跑过若干逻辑帧后，用软件等距渲染把快照写成 PNG。
  *
- * <p>默认在 5×5 合成地图上把玩家 0 的单位从 (1, 1) 移动到 (3, 3)，再渲染当前 {@link WorldView}。渲染只读取快照，不依赖模拟模块的可变状态。
+ * <p>默认场景 {@code move} 在 5×5 合成地图上把玩家 0 的单位从 (1, 1) 移动到 (3, 3)。{@code path} 展示绕开墙壁的寻路，{@code
+ * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成。渲染只读取 {@link WorldView}，不依赖模拟模块的可变状态。
  */
 public final class SimPngCommand {
 
-    /** 默认推进的逻辑帧数。 */
+    /** 默认推进的逻辑帧数（move 场景）。 */
     public static final int DEFAULT_TICKS = 60;
+
+    /** 绕障场景默认帧数，需要覆盖更长的迂回路径。 */
+    public static final int DEFAULT_PATH_TICKS = 400;
 
     /** 默认缩放。 */
     public static final float DEFAULT_ZOOM = 1.0f;
@@ -45,13 +50,20 @@ public final class SimPngCommand {
     /** 默认移动目标单元格 Y。 */
     public static final int DEFAULT_DEST_Y = 3;
 
+    /** 绕障场景的目标单元格 X。 */
+    public static final int PATH_DEST_X = 5;
+
+    /** 绕障场景的目标单元格 Y。 */
+    public static final int PATH_DEST_Y = 3;
+
     /** 构造命令处理器。 */
     public SimPngCommand() {}
 
     /**
-     * 运行最小模拟并写出 PNG。
+     * 运行合成模拟并写出 PNG。
      *
-     * <p>用法：{@code sim-png <输出png> [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]}
+     * <p>用法：{@code sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽]
+     * [--height 高] [--zoom 缩放]}
      *
      * @param args 完整命令行，第一项为 {@code sim-png}
      * @param out 标准输出，不得为 {@code null}
@@ -67,19 +79,12 @@ public final class SimPngCommand {
         Objects.requireNonNull(out, "out");
         Options options = parse(args);
         Simulation simulation = new DeterministicSimulation();
-        simulation.load(SyntheticWorldSpec.standard(), SyntheticRules.standard());
+        simulation.load(options.spec, options.rules);
         WorldView initial = simulation.view();
         if (initial.entityIds().length == 0) {
             throw new IllegalStateException("合成对局没有可绘制的单位");
         }
-        int entityId = initial.entityIds()[0];
-        int ownerId = initial.entity(entityId).ownerId();
-        simulation.step(
-                CommandBatch.of(
-                        0,
-                        List.of(
-                                ScenarioCommands.move(
-                                        0, ownerId, entityId, DEFAULT_DEST_X, DEFAULT_DEST_Y))));
+        simulation.step(options.openingBatch(initial));
         for (int frame = 1; frame < options.ticks; frame++) {
             simulation.step(CommandBatch.empty(frame));
         }
@@ -106,12 +111,21 @@ public final class SimPngCommand {
             image = renderer.render(request);
         }
         ArgbPng.write(image, options.output);
+        int entityId = world.entityIds()[0];
         EntityView entity = world.entity(entityId);
         out.println(
-                "tick="
+                "scenario="
+                        + options.scenario
+                        + " tick="
                         + world.tick()
                         + " checksum="
                         + Long.toUnsignedString(world.checksum(), 16)
+                        + " entities="
+                        + world.entityIds().length
+                        + " projectiles="
+                        + world.projectileIds().length
+                        + " resources="
+                        + world.economy(0).resources()
                         + " entity="
                         + entityId
                         + " pos="
@@ -160,10 +174,11 @@ public final class SimPngCommand {
     private static Options parse(String[] args) {
         if (args.length < 2 || args[1].startsWith("--")) {
             throw new IllegalArgumentException(
-                    "用法: sim-png <输出png> [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]");
+                    "用法: sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]");
         }
         Path output = Path.of(args[1]);
-        int ticks = DEFAULT_TICKS;
+        String scenario = "move";
+        Integer ticksOverride = null;
         int width = SyntheticIsoScenes.DEFAULT_WIDTH;
         int height = SyntheticIsoScenes.DEFAULT_HEIGHT;
         float zoom = DEFAULT_ZOOM;
@@ -171,7 +186,10 @@ public final class SimPngCommand {
         while (index < args.length) {
             String option = args[index];
             if ("--ticks".equals(option) && index + 1 < args.length) {
-                ticks = parsePositiveInt(args[index + 1], "ticks");
+                ticksOverride = parsePositiveInt(args[index + 1], "ticks");
+                index += 2;
+            } else if ("--scenario".equals(option) && index + 1 < args.length) {
+                scenario = args[index + 1];
                 index += 2;
             } else if ("--width".equals(option) && index + 1 < args.length) {
                 width = parsePositiveInt(args[index + 1], "width");
@@ -186,7 +204,7 @@ public final class SimPngCommand {
                 throw new IllegalArgumentException("无法识别的参数: " + option);
             }
         }
-        return new Options(output, ticks, width, height, zoom);
+        return Options.create(output, scenario, ticksOverride, width, height, zoom);
     }
 
     /**
@@ -231,10 +249,104 @@ public final class SimPngCommand {
      * sim-png 的解析结果。
      *
      * @param output 输出路径
+     * @param scenario 场景名称
      * @param ticks 要推进的逻辑帧数
      * @param width 视口宽
      * @param height 视口高
      * @param zoom 缩放
+     * @param spec 世界规格
+     * @param rules 规则表
      */
-    private record Options(Path output, int ticks, int width, int height, float zoom) {}
+    private record Options(
+            Path output,
+            String scenario,
+            int ticks,
+            int width,
+            int height,
+            float zoom,
+            SyntheticWorldSpec spec,
+            Rules rules) {
+
+        /**
+         * 按场景名称构造选项。
+         *
+         * @param output 输出路径
+         * @param scenario 场景
+         * @param ticksOverride 用户指定的帧数；未指定时为 {@code null}
+         * @param width 视口宽
+         * @param height 视口高
+         * @param zoom 缩放
+         * @return 选项
+         */
+        private static Options create(
+                Path output,
+                String scenario,
+                Integer ticksOverride,
+                int width,
+                int height,
+                float zoom) {
+            SyntheticWorldSpec spec;
+            Rules rules;
+            int defaultTicks;
+            if ("move".equals(scenario)) {
+                spec = SyntheticWorldSpec.standard();
+                rules = SyntheticRules.standard();
+                defaultTicks = DEFAULT_TICKS;
+            } else if ("path".equals(scenario)) {
+                spec = SyntheticWorldSpec.walled();
+                rules = SyntheticRules.standard();
+                defaultTicks = DEFAULT_PATH_TICKS;
+            } else if ("attack".equals(scenario)) {
+                spec = SyntheticWorldSpec.twoPlayers();
+                rules = SyntheticRules.combat();
+                defaultTicks = DEFAULT_TICKS;
+            } else if ("produce".equals(scenario)) {
+                spec = SyntheticWorldSpec.withResources(SyntheticRules.SOLDIER_COST);
+                rules = SyntheticRules.combat();
+                defaultTicks = SyntheticRules.SOLDIER_PRODUCTION_TICKS + 5;
+            } else {
+                throw new IllegalArgumentException("未知场景: " + scenario);
+            }
+            int ticks = ticksOverride == null ? defaultTicks : ticksOverride;
+            return new Options(output, scenario, ticks, width, height, zoom, spec, rules);
+        }
+
+        /**
+         * 构造第 0 帧的开场指令批次。
+         *
+         * @param initial 加载后的快照
+         * @return 批次
+         */
+        private CommandBatch openingBatch(WorldView initial) {
+            int firstId = initial.entityIds()[0];
+            int ownerId = initial.entity(firstId).ownerId();
+            if ("move".equals(scenario)) {
+                return CommandBatch.of(
+                        0,
+                        List.of(
+                                ScenarioCommands.move(
+                                        0, ownerId, firstId, DEFAULT_DEST_X, DEFAULT_DEST_Y)));
+            }
+            if ("path".equals(scenario)) {
+                return CommandBatch.of(
+                        0,
+                        List.of(
+                                ScenarioCommands.move(
+                                        0, ownerId, firstId, PATH_DEST_X, PATH_DEST_Y)));
+            }
+            if ("attack".equals(scenario)) {
+                int targetId = initial.entityIds()[1];
+                return CommandBatch.of(
+                        0, List.of(ScenarioCommands.attack(0, ownerId, firstId, targetId)));
+            }
+            if ("produce".equals(scenario)) {
+                return CommandBatch.of(
+                        0,
+                        List.of(
+                                ScenarioCommands.produce(
+                                        0, ownerId, SyntheticRules.UNIT_TYPE_ID, 1)));
+            }
+            throw new IllegalArgumentException("未知场景: " + scenario);
+        }
+    }
 }

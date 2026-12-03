@@ -5,9 +5,9 @@ import org.openra2.core.api.CommandBatch;
 import org.openra2.sim.state.WorldState;
 
 /**
- * 在 {@link SystemPhase#SETTLEMENT} 阶段计算本帧确定性校验和。
+ * 在 {@link SystemPhase#SETTLEMENT} 阶段处理死亡并计算本帧确定性校验和。
  *
- * <p>本节点没有死亡或清理，因此结算只冻结校验和，供随后发布的快照使用。
+ * <p>生命值已经降到 0 的单位在这里被标记死亡并释放占格，随后冻结校验和供快照发布。
  */
 public final class SettlementSystem implements SimulationSystem {
 
@@ -32,6 +32,7 @@ public final class SettlementSystem implements SimulationSystem {
     public void step(SimulationContext context, CommandBatch commands) {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(commands, "commands");
+        world.settleDeaths();
         world.settleChecksum();
     }
 }

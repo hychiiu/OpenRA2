@@ -3,17 +3,29 @@ package org.openra2.sim.state;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.openra2.core.api.Command;
 import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.CommandType;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.UnitRules;
+import org.openra2.core.api.WeaponRules;
 import org.openra2.core.clock.GameClock;
-import org.openra2.core.math.Angle;
 import org.openra2.core.math.Checksum;
 import org.openra2.core.math.DeterministicRng;
 import org.openra2.core.math.Fixed16;
+import org.openra2.sim.combat.DamageCalculator;
+import org.openra2.sim.combat.RulesDamageCalculator;
 import org.openra2.sim.economy.PlayerLedger;
+import org.openra2.sim.economy.ProductionJob;
+import org.openra2.sim.economy.ProductionQueue;
+import org.openra2.sim.pathfinding.CellRef;
+import org.openra2.sim.pathfinding.GridMovementStrategy;
+import org.openra2.sim.pathfinding.GridPathfinder;
+import org.openra2.sim.pathfinding.MovementMath;
+import org.openra2.sim.pathfinding.MovementStrategy;
+import org.openra2.sim.pathfinding.Path;
+import org.openra2.sim.pathfinding.PathQuery;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 import org.openra2.sim.systems.SimulationContext;
 import org.openra2.sim.world.CellOccupancy;
@@ -24,7 +36,7 @@ import org.openra2.sim.world.GridPassability;
 /**
  * 一局对战在模拟线程上的完整可变状态。
  *
- * <p>指令应用与相邻格移动都在这里完成。本类不是线程安全的，只能由模拟线程访问。
+ * <p>指令应用、沿路径移动、攻击开火、弹道推进、生产队列和死亡结算都在这里完成。本类不是线程安全的，只能由模拟线程访问。
  */
 public final class WorldState implements SimulationContext {
 
@@ -35,9 +47,17 @@ public final class WorldState implements SimulationContext {
     private final GridGameMap map;
     private final CellOccupancy occupancy;
     private final GridPassability passability;
+    private final GridPathfinder pathfinder;
+    private final DamageCalculator damageCalculator;
     private final ExploredFogOfWar fog;
     private final PlayerLedger economy;
+    private final ProductionQueue[] productionQueues;
+    private final int[] startingCellXs;
+    private final int[] startingCellYs;
     private final List<MobileUnit> units;
+    private final List<FlightProjectile> projectiles;
+    private int nextUnitId;
+    private int nextProjectileId;
     private long publishedChecksum;
 
     /**
@@ -67,29 +87,53 @@ public final class WorldState implements SimulationContext {
         this.clock = new GameClock();
         this.rng = new DeterministicRng(spec.randomSeed());
         this.playerCount = spec.playerCount();
-        this.map = GridGameMap.checkerboard(spec.mapId(), spec.width(), spec.height());
+        this.map =
+                GridGameMap.checkerboardWithBlocked(
+                        spec.mapId(),
+                        spec.width(),
+                        spec.height(),
+                        spec.blockedXs(),
+                        spec.blockedYs());
         this.occupancy = new CellOccupancy(spec.width(), spec.height());
         this.passability = new GridPassability(map, occupancy, rules);
+        this.pathfinder = new GridPathfinder(map, passability);
+        this.damageCalculator = new RulesDamageCalculator(rules);
         this.fog = new ExploredFogOfWar(playerCount, spec.width(), spec.height());
         this.economy = new PlayerLedger(playerCount);
-        this.units = new ArrayList<>();
-        int nextId = 1;
+        this.productionQueues = new ProductionQueue[playerCount];
+        this.startingCellXs = new int[playerCount];
+        this.startingCellYs = new int[playerCount];
         for (int playerId = 0; playerId < playerCount; playerId++) {
-            int cellX = spec.startingCellX(playerId);
-            int cellY = spec.startingCellY(playerId);
+            this.productionQueues[playerId] = new ProductionQueue();
+            this.startingCellXs[playerId] = spec.startingCellX(playerId);
+            this.startingCellYs[playerId] = spec.startingCellY(playerId);
+            if (spec.startingResources() > 0) {
+                this.economy.credit(playerId, spec.startingResources());
+            }
+        }
+        this.units = new ArrayList<>();
+        this.projectiles = new ArrayList<>();
+        this.nextUnitId = 1;
+        this.nextProjectileId = 1;
+        for (int playerId = 0; playerId < playerCount; playerId++) {
+            int cellX = startingCellXs[playerId];
+            int cellY = startingCellYs[playerId];
             if (!map.inBounds(cellX, cellY)) {
                 throw new IllegalArgumentException(
                         "玩家 " + playerId + " 的起始格越界: " + cellX + "," + cellY);
+            }
+            if (!GridGameMap.isWalkableTerrain(map.terrainId(cellX, cellY))) {
+                throw new IllegalArgumentException("起始格 " + cellX + "," + cellY + " 是障碍地形");
             }
             if (occupancy.isOccupied(cellX, cellY)) {
                 throw new IllegalArgumentException("起始格 " + cellX + "," + cellY + " 已被其他单位占用");
             }
             MobileUnit unit =
                     new MobileUnit(
-                            nextId, playerId, spawnTypeId, unitRules.maxHealth(), cellX, cellY);
+                            nextUnitId, playerId, spawnTypeId, unitRules.maxHealth(), cellX, cellY);
             occupancy.occupy(cellX, cellY, unit.id());
             units.add(unit);
-            nextId++;
+            nextUnitId++;
         }
         this.publishedChecksum = computeChecksum();
     }
@@ -155,12 +199,35 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
+     * 返回指定玩家的生产队列。
+     *
+     * @param playerId 玩家标识
+     * @return 队列，永不为 {@code null}
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    public ProductionQueue productionQueue(int playerId) {
+        if (playerId < 0 || playerId >= playerCount) {
+            throw new IllegalArgumentException("玩家标识越界: " + playerId);
+        }
+        return productionQueues[playerId];
+    }
+
+    /**
      * 返回单位列表，按标识升序（生成顺序即升序）。
      *
      * @return 可变列表，仅供模拟线程使用，永不为 {@code null}
      */
     public List<MobileUnit> units() {
         return units;
+    }
+
+    /**
+     * 返回尚未命中或过期的弹道列表，按标识升序。
+     *
+     * @return 可变列表，仅供模拟线程使用，永不为 {@code null}
+     */
+    public List<FlightProjectile> projectiles() {
+        return projectiles;
     }
 
     /**
@@ -173,7 +240,7 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
-     * 按确定性顺序应用本帧指令。非法或不属于本节点的指令会被忽略，以免一次错误输入中断整局。
+     * 按确定性顺序应用本帧指令。非法指令、{@code PLACE} 以及未知种类会被忽略，以免一次错误输入中断整局。
      *
      * @param commands 指令批次，不得为 {@code null}
      * @throws NullPointerException 若 {@code commands} 为 {@code null}
@@ -185,20 +252,33 @@ public final class WorldState implements SimulationContext {
                 applyMove(command);
             } else if (command.type() == CommandType.STOP) {
                 applyStop(command);
+            } else if (command.type() == CommandType.ATTACK) {
+                applyAttack(command);
+            } else if (command.type() == CommandType.ATTACK_MOVE) {
+                applyAttackMove(command);
+            } else if (command.type() == CommandType.PRODUCE) {
+                applyProduce(command);
+            } else if (command.type() == CommandType.CANCEL_PRODUCTION) {
+                applyCancelProduction(command);
             }
         }
     }
 
     /**
-     * 按相邻格步进推进所有持有移动目标的单位。
+     * 按已规划路径推进所有需要移动的单位。
      *
-     * <p>每帧每个单位最多预定并走近一格，到达后本帧不再连锁走下一格，以便速度以「每秒单元格」换算时，整格位移不会在同一帧被加倍。
+     * <p>每帧每个单位最多预定并走近一格。攻击命令在目标超出射程时会把目的地设为目标当前格；攻击移动在射程内发现敌对单位时会暂停移动以便开火。路径由确定性 A*
+     * 计算，从而绕开障碍与被占用格。
      */
     public void moveUnits() {
-        Fixed16 ticksPerSecond = Fixed16.fromInt(clock.ticksPerSecond());
+        int ticksPerSecond = clock.ticksPerSecond();
         for (int i = 0; i < units.size(); i++) {
             MobileUnit unit = units.get(i);
-            if (!unit.isAlive() || !unit.hasDestination()) {
+            if (!unit.isAlive()) {
+                continue;
+            }
+            prepareMovement(unit);
+            if (shouldHoldForAttackMove(unit) || !unit.hasDestination()) {
                 continue;
             }
             if (hasArrived(unit)) {
@@ -207,21 +287,37 @@ public final class WorldState implements SimulationContext {
                 continue;
             }
             if (!unit.hasReservedCell()) {
-                int nextX = unit.occupiedX() + Integer.signum(unit.destX() - unit.occupiedX());
-                int nextY = unit.occupiedY() + Integer.signum(unit.destY() - unit.occupiedY());
-                if (!map.inBounds(nextX, nextY)
-                        || !passability.canEnter(nextX, nextY, unit.typeId(), unit.id())) {
+                Optional<Path> found = findPathToDestination(unit);
+                if (found.isEmpty()) {
                     continue;
                 }
-                if (occupancy.occupantId(nextX, nextY) != unit.id()) {
-                    occupancy.occupy(nextX, nextY, unit.id());
+                Path path = found.get();
+                if (path.isEmpty()) {
+                    unit.clearDestination();
+                    continue;
                 }
-                unit.setReserved(nextX, nextY);
+                CellRef next = path.cells().get(0);
+                if (!passability.canEnter(next.x(), next.y(), unit.typeId(), unit.id())) {
+                    continue;
+                }
+                if (occupancy.occupantId(next.x(), next.y()) != unit.id()) {
+                    occupancy.occupy(next.x(), next.y(), unit.id());
+                }
+                unit.setReserved(next.x(), next.y());
             }
-            Fixed16 speedPerTick = rules.unit(unit.typeId()).maxSpeed().divide(ticksPerSecond);
-            stepToward(unit, unit.reservedX(), unit.reservedY(), speedPerTick);
-            if (unit.x().equals(Fixed16.fromInt(unit.reservedX()))
-                    && unit.y().equals(Fixed16.fromInt(unit.reservedY()))) {
+            Fixed16 speedPerTick =
+                    MovementMath.speedPerTick(rules.unit(unit.typeId()).maxSpeed(), ticksPerSecond);
+            MovementStrategy strategy = new GridMovementStrategy(speedPerTick);
+            Path stepPath = new Path(List.of(new CellRef(unit.reservedX(), unit.reservedY())));
+            MovementStrategy.MovementStep step =
+                    strategy.step(new PublishedEntityView(unit), stepPath);
+            int signX = step.x().subtract(unit.x()).signum();
+            int signY = step.y().subtract(unit.y()).signum();
+            unit.setPosition(step.x(), step.y());
+            if (signX != 0 || signY != 0) {
+                unit.setHeading(MovementMath.headingFor(signX, signY));
+            }
+            if (step.remaining().isEmpty()) {
                 if (unit.occupiedX() != unit.reservedX() || unit.occupiedY() != unit.reservedY()) {
                     occupancy.release(unit.occupiedX(), unit.occupiedY(), unit.id());
                 }
@@ -230,6 +326,128 @@ public final class WorldState implements SimulationContext {
                     unit.clearDestination();
                 }
             }
+        }
+    }
+
+    /**
+     * 在攻击阶段递减冷却，并对射程内的目标开火。
+     *
+     * <p>冷却在开火当帧被设为武器规则中的值，同一帧不再递减。即时武器同样会生成弹道，由随后的弹道阶段在本帧命中。
+     */
+    public void resolveAttacks() {
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit unit = units.get(i);
+            if (!unit.isAlive()) {
+                continue;
+            }
+            unit.decrementWeaponCooldown();
+            UnitRules unitRules = rules.unit(unit.typeId());
+            if (unitRules.weaponTypeId() == UnitRules.NO_WEAPON) {
+                continue;
+            }
+            MobileUnit target = attackTargetFor(unit);
+            if (target == null) {
+                continue;
+            }
+            WeaponRules weapon = rules.weapon(unitRules.weaponTypeId());
+            if (!MovementMath.inRange(unit.x(), unit.y(), target.x(), target.y(), weapon.range())) {
+                continue;
+            }
+            if (unit.weaponCooldown() != 0) {
+                continue;
+            }
+            faceToward(unit, target.x(), target.y());
+            projectiles.add(
+                    new FlightProjectile(
+                            nextProjectileId,
+                            unit.ownerId(),
+                            weapon.typeId(),
+                            target.id(),
+                            unit.x(),
+                            unit.y()));
+            nextProjectileId++;
+            unit.setWeaponCooldown(weapon.cooldownTicks());
+        }
+    }
+
+    /**
+     * 推进全部弹道；到达目标位置或即时武器在本阶段命中后扣除伤害。
+     *
+     * <p>目标已经死亡或生命值已经降到 0 的弹道会直接消失，不再叠伤。命中后的死亡要等到结算阶段才会释放占格。
+     */
+    public void advanceProjectiles() {
+        int ticksPerSecond = clock.ticksPerSecond();
+        int write = 0;
+        for (int i = 0; i < projectiles.size(); i++) {
+            FlightProjectile projectile = projectiles.get(i);
+            if (advanceProjectile(projectile, ticksPerSecond)) {
+                if (write != i) {
+                    projectiles.set(write, projectile);
+                }
+                write++;
+            }
+        }
+        while (projectiles.size() > write) {
+            projectiles.remove(projectiles.size() - 1);
+        }
+    }
+
+    /**
+     * 推进每名玩家队首的生产任务，完成后在合法空格生成单位并占格。
+     *
+     * <p>采用经典预扣规则：入队时已经扣费。若完成时没有可进入的空格，任务停留在剩余 0 帧并等到有空位再生成。
+     */
+    public void advanceProduction() {
+        for (int playerId = 0; playerId < playerCount; playerId++) {
+            ProductionQueue queue = productionQueues[playerId];
+            if (queue.isEmpty()) {
+                continue;
+            }
+            ProductionJob job = queue.front();
+            if (job.remainingTicks() > 0) {
+                job.decrement();
+            }
+            if (job.remainingTicks() != 0) {
+                continue;
+            }
+            int[] cell = findSpawnCell(playerId, job.typeId());
+            if (cell == null) {
+                continue;
+            }
+            UnitRules unitRules = rules.unit(job.typeId());
+            MobileUnit spawned =
+                    new MobileUnit(
+                            nextUnitId,
+                            playerId,
+                            job.typeId(),
+                            unitRules.maxHealth(),
+                            cell[0],
+                            cell[1]);
+            occupancy.occupy(cell[0], cell[1], spawned.id());
+            units.add(spawned);
+            nextUnitId++;
+            queue.removeFront();
+        }
+    }
+
+    /**
+     * 把生命值已经降到 0 的单位标记为死亡，并释放它们占用或预定的格子。
+     *
+     * <p>死亡单位仍留在实体列表中，快照可以读到 {@code health == 0} 与 {@code isAlive == false}，但它们不再移动、攻击或阻挡。
+     */
+    public void settleDeaths() {
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit unit = units.get(i);
+            if (!unit.isAlive() || unit.health() > 0) {
+                continue;
+            }
+            cancelReservation(unit);
+            if (occupancy.occupantId(unit.occupiedX(), unit.occupiedY()) == unit.id()) {
+                occupancy.release(unit.occupiedX(), unit.occupiedY(), unit.id());
+            }
+            unit.clearDestination();
+            unit.clearAttack();
+            unit.markDead();
         }
     }
 
@@ -259,6 +477,14 @@ public final class WorldState implements SimulationContext {
         }
         for (int playerId = 0; playerId < playerCount; playerId++) {
             checksum.updateInt(economy.resources(playerId));
+            ProductionQueue queue = productionQueues[playerId];
+            checksum.updateInt(queue.size());
+            for (int jobIndex = 0; jobIndex < queue.size(); jobIndex++) {
+                ProductionJob job = queue.job(jobIndex);
+                checksum.updateInt(job.typeId());
+                checksum.updateInt(job.remainingTicks());
+                checksum.updateInt(job.cost());
+            }
             for (int cellY = 0; cellY < map.height(); cellY++) {
                 for (int cellX = 0; cellX < map.width(); cellX++) {
                     checksum.updateByte(fog.isExplored(playerId, cellX, cellY) ? 1 : 0);
@@ -283,7 +509,22 @@ public final class WorldState implements SimulationContext {
             checksum.updateInt(unit.reservedY());
             checksum.updateInt(unit.destX());
             checksum.updateInt(unit.destY());
+            checksum.updateInt(unit.attackTargetId());
+            checksum.updateByte(unit.isAttackMove() ? 1 : 0);
+            checksum.updateInt(unit.weaponCooldown());
         }
+        checksum.updateInt(projectiles.size());
+        for (int i = 0; i < projectiles.size(); i++) {
+            FlightProjectile projectile = projectiles.get(i);
+            checksum.updateInt(projectile.id());
+            checksum.updateInt(projectile.ownerId());
+            checksum.updateInt(projectile.weaponTypeId());
+            checksum.updateFixed16(projectile.x());
+            checksum.updateFixed16(projectile.y());
+            checksum.updateInt(projectile.targetId());
+        }
+        checksum.updateInt(nextUnitId);
+        checksum.updateInt(nextProjectileId);
         checksum.updateLong(rng.state0());
         checksum.updateLong(rng.state1());
         return checksum.value();
@@ -304,6 +545,7 @@ public final class WorldState implements SimulationContext {
         if (!map.inBounds(command.cellX(), command.cellY())) {
             return;
         }
+        unit.clearAttack();
         if (unit.hasDestination()
                 && unit.destX() == command.cellX()
                 && unit.destY() == command.cellY()) {
@@ -321,7 +563,7 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
-     * 应用一条 STOP 指令：取消移动目标并释放尚未到达的预定格。
+     * 应用一条 STOP 指令：取消移动、攻击与尚未到达的预定格。
      *
      * @param command 指令
      */
@@ -332,6 +574,154 @@ public final class WorldState implements SimulationContext {
         }
         cancelReservation(unit);
         unit.clearDestination();
+        unit.clearAttack();
+    }
+
+    /**
+     * 应用一条 ATTACK 指令：指定攻击目标并取消普通移动。目标必须存活且属于其他玩家。
+     *
+     * @param command 指令
+     */
+    private void applyAttack(Command command) {
+        MobileUnit unit = findOwnedUnit(command);
+        if (unit == null || command.secondaryTargetId() == Command.NO_TARGET) {
+            return;
+        }
+        MobileUnit target = findUnit(command.secondaryTargetId());
+        if (target == null || !target.isAlive() || target.ownerId() == unit.ownerId()) {
+            return;
+        }
+        cancelReservation(unit);
+        unit.clearDestination();
+        unit.setAttackMove(false);
+        unit.setAttackTarget(target.id());
+    }
+
+    /**
+     * 应用一条 ATTACK_MOVE 指令：前往指定格，并在途中对射程内的敌对单位开火。
+     *
+     * @param command 指令
+     */
+    private void applyAttackMove(Command command) {
+        MobileUnit unit = findOwnedUnit(command);
+        if (unit == null
+                || command.cellX() == Command.NO_CELL
+                || command.cellY() == Command.NO_CELL) {
+            return;
+        }
+        if (!map.inBounds(command.cellX(), command.cellY())) {
+            return;
+        }
+        cancelReservation(unit);
+        unit.clearAttackTarget();
+        unit.setAttackMove(true);
+        if (unit.occupiedX() == command.cellX()
+                && unit.occupiedY() == command.cellY()
+                && unit.x().equals(Fixed16.fromInt(command.cellX()))
+                && unit.y().equals(Fixed16.fromInt(command.cellY()))) {
+            unit.clearDestination();
+            return;
+        }
+        unit.setDestination(command.cellX(), command.cellY());
+    }
+
+    /**
+     * 应用一条 PRODUCE 指令：资源足够时按经典预扣规则一次性扣费并入队。数量不大于 0 时按 1 处理。整条指令要么全部入队，要么全部忽略。
+     *
+     * @param command 指令
+     */
+    private void applyProduce(Command command) {
+        if (command.playerId() >= playerCount || !rules.hasUnit(command.typeId())) {
+            return;
+        }
+        int quantity = command.quantity() <= 0 ? 1 : command.quantity();
+        UnitRules unitRules = rules.unit(command.typeId());
+        long total = (long) unitRules.cost() * (long) quantity;
+        if (total > Integer.MAX_VALUE) {
+            return;
+        }
+        if (!economy.trySpend(command.playerId(), (int) total)) {
+            return;
+        }
+        for (int i = 0; i < quantity; i++) {
+            productionQueues[command.playerId()].enqueue(
+                    new ProductionJob(
+                            command.typeId(), unitRules.productionTicks(), unitRules.cost()));
+        }
+    }
+
+    /**
+     * 应用一条 CANCEL_PRODUCTION 指令：取消最后一项（或指定类型最近一项）并退还预扣费用。
+     *
+     * @param command 指令
+     */
+    private void applyCancelProduction(Command command) {
+        if (command.playerId() >= playerCount) {
+            return;
+        }
+        ProductionQueue queue = productionQueues[command.playerId()];
+        ProductionJob cancelled;
+        if (command.typeId() == Command.NO_TYPE) {
+            cancelled = queue.cancelLast();
+        } else {
+            cancelled = queue.cancelLastOfType(command.typeId());
+        }
+        if (cancelled != null) {
+            economy.credit(command.playerId(), cancelled.cost());
+        }
+    }
+
+    /**
+     * 在移动前根据攻击或攻击移动更新目的地；若应停下来开火，则取消预定并清掉本帧的移动。
+     *
+     * @param unit 单位
+     */
+    private void prepareMovement(MobileUnit unit) {
+        if (unit.isAttackMove()) {
+            if (nearestHostileInRange(unit) != null) {
+                // 保留目的地，只取消尚未走完的预定格，以便打完或目标离开后再继续前进。
+                cancelReservation(unit);
+            }
+            return;
+        }
+        if (!unit.hasAttackTarget()) {
+            return;
+        }
+        UnitRules unitRules = rules.unit(unit.typeId());
+        if (unitRules.weaponTypeId() == UnitRules.NO_WEAPON) {
+            unit.clearAttackTarget();
+            return;
+        }
+        MobileUnit target = findUnit(unit.attackTargetId());
+        if (target == null || !target.isAlive()) {
+            unit.clearAttackTarget();
+            cancelReservation(unit);
+            unit.clearDestination();
+            return;
+        }
+        WeaponRules weapon = rules.weapon(unitRules.weaponTypeId());
+        if (MovementMath.inRange(unit.x(), unit.y(), target.x(), target.y(), weapon.range())) {
+            cancelReservation(unit);
+            unit.clearDestination();
+            return;
+        }
+        int targetX = target.occupiedX();
+        int targetY = target.occupiedY();
+        if (unit.hasDestination() && unit.destX() == targetX && unit.destY() == targetY) {
+            return;
+        }
+        cancelReservation(unit);
+        unit.setDestination(targetX, targetY);
+    }
+
+    /**
+     * 判断攻击移动单位本帧是否应该停下来开火。
+     *
+     * @param unit 单位
+     * @return 若应暂停移动返回 {@code true}
+     */
+    private boolean shouldHoldForAttackMove(MobileUnit unit) {
+        return unit.isAttackMove() && nearestHostileInRange(unit) != null;
     }
 
     /**
@@ -368,18 +758,37 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
-     * 若单位已经站在目标格的精确坐标上，则视为到达。
+     * 为单位规划到当前目的地的路径。
+     *
+     * @param unit 单位
+     * @return 路径；不可达时为空
+     */
+    private Optional<Path> findPathToDestination(MobileUnit unit) {
+        return pathfinder.findPath(
+                new PathQuery(
+                        new CellRef(unit.occupiedX(), unit.occupiedY()),
+                        new CellRef(unit.destX(), unit.destY()),
+                        unit.typeId()));
+    }
+
+    /**
+     * 若单位已经站在可接受的目标位置上，则视为到达。
+     *
+     * <p>目的地可进入时必须踏上目的地本身；目的地被占用或为障碍时，站在其可达邻格即为到达。该约定与 {@link GridPathfinder} 一致。
      *
      * @param unit 单位
      * @return 若已到达返回 {@code true}
      */
-    private static boolean hasArrived(MobileUnit unit) {
-        return unit.hasDestination()
-                && unit.occupiedX() == unit.destX()
-                && unit.occupiedY() == unit.destY()
-                && unit.x().equals(Fixed16.fromInt(unit.destX()))
-                && unit.y().equals(Fixed16.fromInt(unit.destY()))
-                && !unit.hasReservedCell();
+    private boolean hasArrived(MobileUnit unit) {
+        if (!unit.hasDestination() || unit.hasReservedCell()) {
+            return false;
+        }
+        if (!unit.x().equals(Fixed16.fromInt(unit.occupiedX()))
+                || !unit.y().equals(Fixed16.fromInt(unit.occupiedY()))) {
+            return false;
+        }
+        Optional<Path> found = findPathToDestination(unit);
+        return found.isPresent() && found.get().isEmpty();
     }
 
     /**
@@ -398,77 +807,177 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
-     * 以每帧速度上限沿两个轴同时向目标格靠近，并在本帧位移非零时更新朝向。
+     * 决定本帧应当射击的目标。
      *
-     * <p>这是切比雪夫步进：对角移动与轴向移动花费相同时间，从而避免在没有平方根的情况下对位移做欧氏归一化。剩余距离不超过本帧速度时直接贴合目标格，以免舍入误差阻止到达。
-     *
-     * @param unit 单位
-     * @param targetX 目标单元格 X
-     * @param targetY 目标单元格 Y
-     * @param speedPerTick 本帧可移动的最大单元格距离
+     * @param unit 攻击者
+     * @return 目标；没有合法目标时为 {@code null}
      */
-    private static void stepToward(
-            MobileUnit unit, int targetX, int targetY, Fixed16 speedPerTick) {
-        Fixed16 destX = Fixed16.fromInt(targetX);
-        Fixed16 destY = Fixed16.fromInt(targetY);
-        Fixed16 nextX = approach(unit.x(), destX, speedPerTick);
-        Fixed16 nextY = approach(unit.y(), destY, speedPerTick);
-        int signX = nextX.subtract(unit.x()).signum();
-        int signY = nextY.subtract(unit.y()).signum();
-        unit.setPosition(nextX, nextY);
-        if (signX != 0 || signY != 0) {
-            unit.setHeading(headingFor(signX, signY));
-        }
-    }
-
-    /**
-     * 把一个坐标向目标靠近，最多移动 {@code limit}。
-     *
-     * @param current 当前值
-     * @param target 目标值
-     * @param limit 最大步长，必须非负
-     * @return 新的坐标
-     */
-    private static Fixed16 approach(Fixed16 current, Fixed16 target, Fixed16 limit) {
-        Fixed16 remaining = target.subtract(current);
-        if (remaining.abs().compareTo(limit) <= 0) {
+    private MobileUnit attackTargetFor(MobileUnit unit) {
+        if (unit.hasAttackTarget()) {
+            MobileUnit target = findUnit(unit.attackTargetId());
+            if (target == null || !target.isAlive()) {
+                unit.clearAttackTarget();
+                return null;
+            }
             return target;
         }
-        if (remaining.isNegative()) {
-            return current.subtract(limit);
+        if (unit.isAttackMove()) {
+            return nearestHostileInRange(unit);
         }
-        return current.add(limit);
+        return null;
     }
 
     /**
-     * 把本帧位移的符号映射为八方向朝向：0 度指向 +X，90 度指向 +Y。
+     * 在武器射程内选择切比雪夫距离最近、标识最小的敌对单位。
      *
-     * @param signX X 方向符号
-     * @param signY Y 方向符号
-     * @return 朝向
+     * @param unit 攻击者
+     * @return 目标；没有时为 {@code null}
      */
-    private static Angle headingFor(int signX, int signY) {
-        if (signX > 0 && signY == 0) {
-            return Angle.ZERO;
+    private MobileUnit nearestHostileInRange(MobileUnit unit) {
+        UnitRules unitRules = rules.unit(unit.typeId());
+        if (unitRules.weaponTypeId() == UnitRules.NO_WEAPON) {
+            return null;
         }
-        if (signX > 0 && signY > 0) {
-            return Angle.fromDegrees(45);
+        WeaponRules weapon = rules.weapon(unitRules.weaponTypeId());
+        MobileUnit best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit other = units.get(i);
+            if (!other.isAlive() || other.ownerId() == unit.ownerId()) {
+                continue;
+            }
+            if (!MovementMath.inRange(unit.x(), unit.y(), other.x(), other.y(), weapon.range())) {
+                continue;
+            }
+            int distance =
+                    chebyshev(
+                            unit.occupiedX(),
+                            unit.occupiedY(),
+                            other.occupiedX(),
+                            other.occupiedY());
+            if (best == null
+                    || distance < bestDistance
+                    || (distance == bestDistance && other.id() < best.id())) {
+                best = other;
+                bestDistance = distance;
+            }
         }
-        if (signX == 0 && signY > 0) {
-            return Angle.QUARTER;
+        return best;
+    }
+
+    /**
+     * 推进一枚弹道。返回 {@code true} 表示它仍然存在。
+     *
+     * @param projectile 弹道
+     * @param ticksPerSecond 逻辑帧率
+     * @return 若弹道尚未命中或过期返回 {@code true}
+     */
+    private boolean advanceProjectile(FlightProjectile projectile, int ticksPerSecond) {
+        MobileUnit target = findUnit(projectile.targetId());
+        if (target == null || !target.isAlive() || target.health() <= 0) {
+            return false;
         }
-        if (signX < 0 && signY > 0) {
-            return Angle.fromDegrees(135);
+        WeaponRules weapon = rules.weapon(projectile.weaponTypeId());
+        boolean instant = weapon.projectileSpeed().equals(Fixed16.ZERO);
+        if (!instant) {
+            Fixed16 speed = MovementMath.speedPerTick(weapon.projectileSpeed(), ticksPerSecond);
+            Fixed16 nextX = MovementMath.approach(projectile.x(), target.x(), speed);
+            Fixed16 nextY = MovementMath.approach(projectile.y(), target.y(), speed);
+            projectile.setPosition(nextX, nextY);
         }
-        if (signX < 0 && signY == 0) {
-            return Angle.HALF;
+        if (instant || (projectile.x().equals(target.x()) && projectile.y().equals(target.y()))) {
+            int armorTypeId = rules.unit(target.typeId()).armorTypeId();
+            int damage = damageCalculator.calculate(projectile.weaponTypeId(), armorTypeId);
+            target.applyDamage(damage);
+            return false;
         }
-        if (signX < 0 && signY < 0) {
-            return Angle.fromDegrees(225);
+        return true;
+    }
+
+    /**
+     * 为指定玩家寻找可以生成单位的单元格：先试起始格，再按行主序扫描。
+     *
+     * @param playerId 玩家标识
+     * @param unitTypeId 单位类型
+     * @return {@code {x, y}}；没有空位时为 {@code null}
+     */
+    private int[] findSpawnCell(int playerId, int unitTypeId) {
+        int startX = startingCellXs[playerId];
+        int startY = startingCellYs[playerId];
+        if (canSpawn(startX, startY, unitTypeId)) {
+            return new int[] {startX, startY};
         }
-        if (signX == 0 && signY < 0) {
-            return Angle.THREE_QUARTERS;
+        for (int cellY = 0; cellY < map.height(); cellY++) {
+            for (int cellX = 0; cellX < map.width(); cellX++) {
+                if (canSpawn(cellX, cellY, unitTypeId)) {
+                    return new int[] {cellX, cellY};
+                }
+            }
         }
-        return Angle.fromDegrees(315);
+        return null;
+    }
+
+    /**
+     * 判断该格是否可被指定类型占用。
+     *
+     * @param cellX 单元格 X
+     * @param cellY 单元格 Y
+     * @param unitTypeId 单位类型
+     * @return 若可生成返回 {@code true}
+     */
+    private boolean canSpawn(int cellX, int cellY, int unitTypeId) {
+        return map.inBounds(cellX, cellY) && passability.isPassable(cellX, cellY, unitTypeId);
+    }
+
+    /**
+     * 若位移非零，则把单位朝向转向目标。
+     *
+     * @param unit 单位
+     * @param targetX 目标 X
+     * @param targetY 目标 Y
+     */
+    private static void faceToward(MobileUnit unit, Fixed16 targetX, Fixed16 targetY) {
+        int signX = targetX.subtract(unit.x()).signum();
+        int signY = targetY.subtract(unit.y()).signum();
+        if (signX != 0 || signY != 0) {
+            unit.setHeading(MovementMath.headingFor(signX, signY));
+        }
+    }
+
+    /**
+     * 计算两个单元格的切比雪夫距离。
+     *
+     * @param x0 起点 X
+     * @param y0 起点 Y
+     * @param x1 终点 X
+     * @param y1 终点 Y
+     * @return 距离，恒为非负
+     */
+    private static int chebyshev(int x0, int y0, int x1, int y1) {
+        return max(abs(x0 - x1), abs(y0 - y1));
+    }
+
+    /**
+     * 返回整数绝对值，并拒绝 {@link Integer#MIN_VALUE}。
+     *
+     * @param value 值
+     * @return 绝对值
+     */
+    private static int abs(int value) {
+        if (value == Integer.MIN_VALUE) {
+            throw new ArithmeticException("无法取 Integer.MIN_VALUE 的绝对值");
+        }
+        return value < 0 ? -value : value;
+    }
+
+    /**
+     * 返回两个整数中的较大值。
+     *
+     * @param left 左值
+     * @param right 右值
+     * @return 较大值
+     */
+    private static int max(int left, int right) {
+        return left >= right ? left : right;
     }
 }

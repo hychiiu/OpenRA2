@@ -11,7 +11,7 @@ public final class PlayerLedger implements Economy {
     private final int[] resources;
 
     /**
-     * 为指定数量的玩家构造余额为 0 的账本。
+     * 为指定数量的玩家构造初始余额为 0 的账本。
      *
      * @param playerCount 玩家数量，必须为正
      * @throws IllegalArgumentException 若玩家数量不是正数

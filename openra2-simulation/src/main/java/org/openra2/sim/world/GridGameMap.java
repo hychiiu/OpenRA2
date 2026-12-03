@@ -11,6 +11,9 @@ import org.openra2.core.api.AssetId;
  */
 public final class GridGameMap implements GameMap {
 
+    /** 不可通行的障碍地形标识。棋盘上的 0 与 1 仍是可走的地表。 */
+    public static final int BLOCKED_TERRAIN_ID = 2;
+
     private final AssetId id;
     private final int width;
     private final int height;
@@ -61,6 +64,48 @@ public final class GridGameMap implements GameMap {
             for (int cellX = 0; cellX < width; cellX++) {
                 terrainIds[cellY * width + cellX] = (cellX + cellY) & 1;
             }
+        }
+        return new GridGameMap(id, width, height, terrainIds);
+    }
+
+    /**
+     * 判断该地形是否允许地面单位进入。
+     *
+     * @param terrainId 地形标识
+     * @return 若不是障碍地形返回 {@code true}
+     */
+    public static boolean isWalkableTerrain(int terrainId) {
+        return terrainId != BLOCKED_TERRAIN_ID;
+    }
+
+    /**
+     * 构造带有障碍格的棋盘地图。
+     *
+     * @param id 地图逻辑标识，不得为 {@code null}
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @param blockedXs 障碍格 X 坐标，不得为 {@code null}
+     * @param blockedYs 障碍格 Y 坐标，不得为 {@code null}，长度必须与 {@code blockedXs} 一致
+     * @return 地图，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若尺寸、数组长度或障碍坐标不合法
+     */
+    public static GridGameMap checkerboardWithBlocked(
+            AssetId id, int width, int height, int[] blockedXs, int[] blockedYs) {
+        Objects.requireNonNull(blockedXs, "blockedXs");
+        Objects.requireNonNull(blockedYs, "blockedYs");
+        if (blockedXs.length != blockedYs.length) {
+            throw new IllegalArgumentException("障碍坐标数组长度必须一致");
+        }
+        GridGameMap base = checkerboard(id, width, height);
+        int[] terrainIds = base.copyTerrainIds();
+        for (int i = 0; i < blockedXs.length; i++) {
+            int cellX = blockedXs[i];
+            int cellY = blockedYs[i];
+            if (cellX < 0 || cellX >= width || cellY < 0 || cellY >= height) {
+                throw new IllegalArgumentException("障碍格越界: " + cellX + "," + cellY);
+            }
+            terrainIds[cellY * width + cellX] = BLOCKED_TERRAIN_ID;
         }
         return new GridGameMap(id, width, height, terrainIds);
     }
