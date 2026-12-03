@@ -43,9 +43,10 @@ import org.openra2.renderer.api.RenderException;
  *   inspect aud-info &lt;aud文件&gt;
  *   inspect scene-png &lt;输出png&gt; [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]
  *   inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]
- *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]
+ *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]
  *   inspect sidebar-png &lt;输出png&gt; [与 sim-png 相同的可选参数]
- *   inspect save-roundtrip &lt;输出文件&gt; [--scenario move|path|attack|produce] [--ticks 帧数] [--continue-ticks 续步帧数]
+ *   inspect place-png &lt;输出png&gt; [与 sim-png 相同的可选参数，默认场景 place 并叠画侧边栏]
+ *   inspect save-roundtrip &lt;输出文件&gt; [--scenario move|path|attack|produce|place] [--ticks 帧数] [--continue-ticks 续步帧数]
  *   inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]
  *   inspect mission-png &lt;输出png&gt; [--mission first-strike|recon] [--ticks 帧数] [--width 宽] [--height 高]
  *   inspect lockstep-png &lt;输出png&gt; [--ticks 帧数] [--width 宽] [--height 高]
@@ -125,6 +126,7 @@ public final class InspectApplication {
                 case "scene-window" -> new IsoSceneCommand().runWindow(args, out);
                 case "sim-png" -> new SimPngCommand().run(args, out);
                 case "sidebar-png" -> new SimPngCommand().run(withSidebarFlag(args), out);
+                case "place-png" -> new SimPngCommand().run(withPlaceFlags(args), out);
                 case "save-roundtrip" -> new SaveRoundtripCommand().run(args, out);
                 case "audio-cues" -> new AudioCuesCommand().run(args, out);
                 case "mission-png" -> new MissionPngCommand().run(args, out);
@@ -614,6 +616,39 @@ public final class InspectApplication {
         return rewritten;
     }
 
+    /**
+     * 把 place-png 改写为带 {@code --scenario place} 与 {@code --sidebar} 的 sim-png 参数。
+     *
+     * <p>若调用方已经指定了场景或侧边栏，则保留已有参数，不再重复追加。
+     *
+     * @param args 原始参数
+     * @return 改写后的参数
+     */
+    private static String[] withPlaceFlags(String[] args) {
+        boolean hasScenario = false;
+        boolean hasSidebar = false;
+        for (int i = 1; i < args.length; i++) {
+            if ("--scenario".equals(args[i])) {
+                hasScenario = true;
+            } else if ("--sidebar".equals(args[i])) {
+                hasSidebar = true;
+            }
+        }
+        int extra = (hasScenario ? 0 : 2) + (hasSidebar ? 0 : 1);
+        String[] rewritten = new String[args.length + extra];
+        rewritten[0] = "sim-png";
+        System.arraycopy(args, 1, rewritten, 1, args.length - 1);
+        int index = args.length;
+        if (!hasScenario) {
+            rewritten[index++] = "--scenario";
+            rewritten[index++] = "place";
+        }
+        if (!hasSidebar) {
+            rewritten[index] = "--sidebar";
+        }
+        return rewritten;
+    }
+
     private static void printUsage(PrintWriter writer) {
         writer.println("OpenRA2 资源查看器");
         writer.println("用法:");
@@ -631,10 +666,11 @@ public final class InspectApplication {
                 "  inspect scene-png <输出png> [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println("  inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println(
-                "  inspect sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
+                "  inspect sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
         writer.println("  inspect sidebar-png <输出png> [与 sim-png 相同的可选参数]");
+        writer.println("  inspect place-png <输出png> [与 sim-png 相同的可选参数，默认场景 place 并叠画侧边栏]");
         writer.println(
-                "  inspect save-roundtrip <输出文件> [--scenario move|path|attack|produce] [--ticks 帧数] [--continue-ticks 续步帧数]");
+                "  inspect save-roundtrip <输出文件> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--continue-ticks 续步帧数]");
         writer.println("  inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]");
         writer.println(
                 "  inspect mission-png <输出png> [--mission first-strike|recon] [--ticks 帧数] [--width 宽] [--height 高]");
@@ -642,7 +678,7 @@ public final class InspectApplication {
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
         writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
         writer.println(
-                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。");
+                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce/place）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。place-png 默认跑放置场景并叠画侧边栏。");
         writer.println("save-roundtrip 写出再读回二进制存档并校验校验和；audio-cues 用记录式引擎列出声音提示，不打开声卡。");
         writer.println("mission-png 跑完一条合成任务并报告胜负；lockstep-png 用两个独立模拟做进程内锁步对账后导出画面。");
     }

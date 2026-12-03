@@ -41,9 +41,45 @@ final class SnapshotUserInterfaceTest {
         assertTrue(text.contains("POWER"));
         assertTrue(text.contains("0/0"));
         assertTrue(text.contains("QUEUE"));
+        assertTrue(text.contains("READY"));
         assertTrue(text.contains("UNIT"));
         assertTrue(text.contains("HP"));
         assertTrue(plan.sprites().get(0).screenX() >= ui.sidebarLeft() - 0.01f);
+    }
+
+    @Test
+    void contributeShowsRealPowerAfterPlacement() {
+        Simulation simulation = new DeterministicSimulation();
+        simulation.load(SyntheticWorldSpec.placement(), SyntheticRules.placement());
+        simulation.step(
+                CommandBatch.of(
+                        0,
+                        List.of(
+                                ScenarioCommands.produce(
+                                        0, 0, SyntheticRules.POWER_PLANT_TYPE_ID, 1))));
+        while (simulation.view().tick() < SyntheticRules.POWER_PLANT_PLACE_TICK) {
+            int tick = (int) simulation.view().tick();
+            simulation.step(CommandBatch.empty(tick));
+        }
+        int tick = (int) simulation.view().tick();
+        simulation.step(
+                CommandBatch.of(
+                        tick,
+                        List.of(
+                                ScenarioCommands.place(
+                                        tick,
+                                        0,
+                                        SyntheticRules.POWER_PLANT_TYPE_ID,
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_X,
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_Y))));
+        WorldView view = simulation.view();
+        SnapshotUserInterface ui = new SnapshotUserInterface(320, 240, 0, view.entityIds()[0]);
+        DrawPlan.Builder builder = new DrawPlan.Builder();
+        ui.contribute(view, builder);
+        String text = readText(builder.build());
+        assertTrue(text.contains("100/0"));
+        assertTrue(text.contains("READY"));
+        assertTrue(text.contains("2X2") || text.contains("1X1"));
     }
 
     @Test

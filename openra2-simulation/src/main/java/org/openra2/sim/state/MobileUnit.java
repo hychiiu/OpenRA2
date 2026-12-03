@@ -16,6 +16,8 @@ public final class MobileUnit {
     private final int ownerId;
     private final int typeId;
     private final int maxHealth;
+    private final int footprintWidth;
+    private final int footprintHeight;
     private Fixed16 x;
     private Fixed16 y;
     private Angle heading;
@@ -43,6 +45,31 @@ public final class MobileUnit {
      * @throws IllegalArgumentException 若标识为负或生命值上限不是正数
      */
     public MobileUnit(int id, int ownerId, int typeId, int maxHealth, int cellX, int cellY) {
+        this(id, ownerId, typeId, maxHealth, cellX, cellY, 1, 1);
+    }
+
+    /**
+     * 在指定单元格生成一个满血存活的单位，并记录占地。
+     *
+     * @param id 实体标识，必须非负
+     * @param ownerId 所属玩家，必须非负
+     * @param typeId 单位类型标识
+     * @param maxHealth 生命值上限，必须为正
+     * @param cellX 起始单元格 X，亦即占地西北角 X
+     * @param cellY 起始单元格 Y，亦即占地西北角 Y
+     * @param footprintWidth 占地宽度，必须为正
+     * @param footprintHeight 占地高度，必须为正
+     * @throws IllegalArgumentException 若标识为负、生命值上限或占地不是正数
+     */
+    public MobileUnit(
+            int id,
+            int ownerId,
+            int typeId,
+            int maxHealth,
+            int cellX,
+            int cellY,
+            int footprintWidth,
+            int footprintHeight) {
         if (id < 0) {
             throw new IllegalArgumentException("实体标识必须非负: " + id);
         }
@@ -52,10 +79,15 @@ public final class MobileUnit {
         if (maxHealth <= 0) {
             throw new IllegalArgumentException("生命值上限必须为正: " + maxHealth);
         }
+        if (footprintWidth <= 0 || footprintHeight <= 0) {
+            throw new IllegalArgumentException("占地必须为正: " + footprintWidth + "x" + footprintHeight);
+        }
         this.id = id;
         this.ownerId = ownerId;
         this.typeId = typeId;
         this.maxHealth = maxHealth;
+        this.footprintWidth = footprintWidth;
+        this.footprintHeight = footprintHeight;
         this.x = Fixed16.fromInt(cellX);
         this.y = Fixed16.fromInt(cellY);
         this.heading = Angle.ZERO;
@@ -106,6 +138,24 @@ public final class MobileUnit {
      */
     public int maxHealth() {
         return maxHealth;
+    }
+
+    /**
+     * 返回占地宽度。
+     *
+     * @return 占地宽度，恒为正
+     */
+    public int footprintWidth() {
+        return footprintWidth;
+    }
+
+    /**
+     * 返回占地高度。
+     *
+     * @return 占地高度，恒为正
+     */
+    public int footprintHeight() {
+        return footprintHeight;
     }
 
     /**

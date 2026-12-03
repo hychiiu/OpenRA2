@@ -3,6 +3,7 @@ package org.openra2.client.ui;
 import java.util.Objects;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.MissionView;
+import org.openra2.core.api.PlacementQueueView;
 import org.openra2.core.api.PlayerEconomyView;
 import org.openra2.core.api.ProductionJobView;
 import org.openra2.core.api.ProductionQueueView;
@@ -133,6 +134,21 @@ public final class SnapshotUserInterface implements UserInterface {
                     y += 10;
                 }
             }
+            y += 8;
+            drawIcon(builder, textX, y, SyntheticUiAssets.ICON_QUEUE);
+            drawText(builder, textX + 14, y + 2, "READY");
+            y += 14;
+            PlacementQueueView ready = view.placement(localPlayerId);
+            if (ready.size() == 0) {
+                drawText(builder, textX, y, "NONE");
+                y += 12;
+            } else {
+                int shown = Math.min(ready.size(), 6);
+                for (int i = 0; i < shown; i++) {
+                    drawText(builder, textX, y, "T" + ready.typeId(i));
+                    y += 10;
+                }
+            }
         }
         y += 8;
         MissionView mission = view.mission();
@@ -153,6 +169,12 @@ public final class SnapshotUserInterface implements UserInterface {
             drawText(builder, textX + 14, y + 2, "UNIT " + selected.id());
             y += 14;
             drawText(builder, textX, y, "HP " + selected.health() + "/" + selected.maxHealth());
+            y += 12;
+            drawText(
+                    builder,
+                    textX,
+                    y,
+                    selected.footprintWidth() + "X" + selected.footprintHeight());
             y += 12;
             drawHealthBar(builder, textX, y, selected.health(), selected.maxHealth());
         }

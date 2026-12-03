@@ -170,4 +170,30 @@ public final class ScenarioCommands {
                 unitTypeId,
                 0);
     }
+
+    /**
+     * 构造一条建筑放置指令。
+     *
+     * <p>单元格是占地矩形的西北角（最小 X、最小 Y）。类型必须是已完成并进入待放置队列的建筑。
+     *
+     * @param tick 目标逻辑帧号，必须非负
+     * @param playerId 玩家标识，必须非负
+     * @param unitTypeId 要放置的建筑类型
+     * @param cellX 占地西北角 X
+     * @param cellY 占地西北角 Y
+     * @return 指令，永不为 {@code null}
+     * @throws IllegalArgumentException 若帧号或玩家为负
+     */
+    public static Command place(int tick, int playerId, int unitTypeId, int cellX, int cellY) {
+        return new Command(
+                tick,
+                playerId,
+                CommandType.PLACE,
+                Command.NO_TARGET,
+                Command.NO_TARGET,
+                cellX,
+                cellY,
+                unitTypeId,
+                0);
+    }
 }

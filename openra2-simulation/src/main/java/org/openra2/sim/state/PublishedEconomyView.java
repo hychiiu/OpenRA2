@@ -5,17 +5,21 @@ import org.openra2.core.api.PlayerEconomyView;
 /**
  * 一份发布后不再改变的玩家经济快照。
  *
- * <p>本节点不模拟电力，因此 {@link #powerSupplied()} 与 {@link #powerConsumed()} 恒为 0。资源余额来自账本在发布瞬间的真实值。
+ * <p>资源余额来自账本在发布瞬间的真实值。电力供应与消耗来自当时存活单位规则的合计，不会在界面层编造。
  *
  * @param playerId 玩家标识，必须非负
  * @param resources 资源数量，必须非负
+ * @param powerSupplied 电力供应，必须非负
+ * @param powerConsumed 电力消耗，必须非负
  */
-public record PublishedEconomyView(int playerId, int resources) implements PlayerEconomyView {
+public record PublishedEconomyView(
+        int playerId, int resources, int powerSupplied, int powerConsumed)
+        implements PlayerEconomyView {
 
     /**
      * 校验字段。
      *
-     * @throws IllegalArgumentException 若玩家标识或资源为负
+     * @throws IllegalArgumentException 若玩家标识、资源或电力为负
      */
     public PublishedEconomyView {
         if (playerId < 0) {
@@ -23,6 +27,12 @@ public record PublishedEconomyView(int playerId, int resources) implements Playe
         }
         if (resources < 0) {
             throw new IllegalArgumentException("资源数量必须非负: " + resources);
+        }
+        if (powerSupplied < 0) {
+            throw new IllegalArgumentException("电力供应必须非负: " + powerSupplied);
+        }
+        if (powerConsumed < 0) {
+            throw new IllegalArgumentException("电力消耗必须非负: " + powerConsumed);
         }
     }
 
@@ -38,11 +48,11 @@ public record PublishedEconomyView(int playerId, int resources) implements Playe
 
     @Override
     public int powerSupplied() {
-        return 0;
+        return powerSupplied;
     }
 
     @Override
     public int powerConsumed() {
-        return 0;
+        return powerConsumed;
     }
 }

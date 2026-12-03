@@ -19,6 +19,7 @@ import org.openra2.sim.campaign.Mission;
 import org.openra2.sim.campaign.MissionObjective;
 import org.openra2.sim.combat.DamageCalculator;
 import org.openra2.sim.combat.RulesDamageCalculator;
+import org.openra2.sim.economy.PlacementQueue;
 import org.openra2.sim.economy.PlayerLedger;
 import org.openra2.sim.economy.ProductionJob;
 import org.openra2.sim.economy.ProductionQueue;
@@ -31,11 +32,13 @@ import org.openra2.sim.pathfinding.Path;
 import org.openra2.sim.pathfinding.PathQuery;
 import org.openra2.sim.save.BinaryGameSave;
 import org.openra2.sim.save.BinaryGameSave.SavedJob;
+import org.openra2.sim.save.BinaryGameSave.SavedPlacement;
 import org.openra2.sim.save.BinaryGameSave.SavedProjectile;
 import org.openra2.sim.save.BinaryGameSave.SavedUnit;
 import org.openra2.sim.save.RulesFingerprint;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 import org.openra2.sim.systems.SimulationContext;
+import org.openra2.sim.world.BuildingPlacement;
 import org.openra2.sim.world.CellOccupancy;
 import org.openra2.sim.world.ExploredFogOfWar;
 import org.openra2.sim.world.GridGameMap;
@@ -44,7 +47,7 @@ import org.openra2.sim.world.GridPassability;
 /**
  * 一局对战在模拟线程上的完整可变状态。
  *
- * <p>指令应用、沿路径移动、攻击开火、弹道推进、生产队列和死亡结算都在这里完成。本类不是线程安全的，只能由模拟线程访问。
+ * <p>指令应用、沿路径移动、攻击开火、弹道推进、生产队列、建筑放置和死亡结算都在这里完成。本类不是线程安全的，只能由模拟线程访问。
  */
 public final class WorldState implements SimulationContext {
 
@@ -61,6 +64,7 @@ public final class WorldState implements SimulationContext {
     private final ExploredFogOfWar fog;
     private final PlayerLedger economy;
     private final ProductionQueue[] productionQueues;
+    private final PlacementQueue[] placementQueues;
     private final int[] startingCellXs;
     private final int[] startingCellYs;
     private final List<MobileUnit> units;
@@ -90,9 +94,13 @@ public final class WorldState implements SimulationContext {
         }
         int spawnTypeId = unitTypes[0];
         UnitRules unitRules = rules.unit(spawnTypeId);
-        if (unitRules.footprintWidth() != 1 || unitRules.footprintHeight() != 1) {
+        if (unitRules.isStructure()
+                || unitRules.footprintWidth() != 1
+                || unitRules.footprintHeight() != 1) {
             throw new IllegalArgumentException(
-                    "本节点只支持 1×1 占地的单位，实际为 "
+                    "开局单位必须是 1×1 的非建筑，实际为 "
+                            + unitRules.logicalId()
+                            + " "
                             + unitRules.footprintWidth()
                             + "x"
                             + unitRules.footprintHeight());
@@ -114,10 +122,12 @@ public final class WorldState implements SimulationContext {
         this.fog = new ExploredFogOfWar(playerCount, spec.width(), spec.height());
         this.economy = new PlayerLedger(playerCount);
         this.productionQueues = new ProductionQueue[playerCount];
+        this.placementQueues = new PlacementQueue[playerCount];
         this.startingCellXs = new int[playerCount];
         this.startingCellYs = new int[playerCount];
         for (int playerId = 0; playerId < playerCount; playerId++) {
             this.productionQueues[playerId] = new ProductionQueue();
+            this.placementQueues[playerId] = new PlacementQueue();
             this.startingCellXs[playerId] = spec.startingCellX(playerId);
             this.startingCellYs[playerId] = spec.startingCellY(playerId);
             if (spec.startingResources() > 0) {
@@ -143,8 +153,15 @@ public final class WorldState implements SimulationContext {
             }
             MobileUnit unit =
                     new MobileUnit(
-                            nextUnitId, playerId, spawnTypeId, unitRules.maxHealth(), cellX, cellY);
-            occupancy.occupy(cellX, cellY, unit.id());
+                            nextUnitId,
+                            playerId,
+                            spawnTypeId,
+                            unitRules.maxHealth(),
+                            cellX,
+                            cellY,
+                            unitRules.footprintWidth(),
+                            unitRules.footprintHeight());
+            BuildingPlacement.occupyFootprint(occupancy, cellX, cellY, unitRules, unit.id());
             units.add(unit);
             nextUnitId++;
         }
@@ -199,11 +216,13 @@ public final class WorldState implements SimulationContext {
                         save.fogVisible());
         this.economy = new PlayerLedger(playerCount);
         this.productionQueues = new ProductionQueue[playerCount];
+        this.placementQueues = new PlacementQueue[playerCount];
         this.startingCellXs = save.startingCellXs();
         this.startingCellYs = save.startingCellYs();
         int[] balances = save.resources();
         for (int playerId = 0; playerId < playerCount; playerId++) {
             this.productionQueues[playerId] = new ProductionQueue();
+            this.placementQueues[playerId] = new PlacementQueue();
             if (balances[playerId] > 0) {
                 this.economy.credit(playerId, balances[playerId]);
             }
@@ -213,11 +232,16 @@ public final class WorldState implements SimulationContext {
                         new ProductionJob(
                                 jobs[i].typeId(), jobs[i].remainingTicks(), jobs[i].cost()));
             }
+            SavedPlacement[] ready = save.placements(playerId);
+            for (int i = 0; i < ready.length; i++) {
+                this.placementQueues[playerId].enqueue(ready[i].typeId());
+            }
         }
         this.units = new ArrayList<>();
         SavedUnit[] savedUnits = save.units();
         for (int i = 0; i < savedUnits.length; i++) {
             SavedUnit saved = savedUnits[i];
+            UnitRules savedRules = rules.unit(saved.typeId());
             MobileUnit unit =
                     new MobileUnit(
                             saved.id(),
@@ -225,7 +249,9 @@ public final class WorldState implements SimulationContext {
                             saved.typeId(),
                             saved.maxHealth(),
                             saved.occupiedX(),
-                            saved.occupiedY());
+                            saved.occupiedY(),
+                            savedRules.footprintWidth(),
+                            savedRules.footprintHeight());
             unit.restoreState(
                     saved.x(),
                     saved.y(),
@@ -243,10 +269,12 @@ public final class WorldState implements SimulationContext {
                     saved.weaponCooldown());
             this.units.add(unit);
             if (unit.isAlive()) {
-                if (!occupancy.isOccupied(unit.occupiedX(), unit.occupiedY())
-                        || occupancy.occupantId(unit.occupiedX(), unit.occupiedY()) != unit.id()) {
-                    occupancy.occupy(unit.occupiedX(), unit.occupiedY(), unit.id());
-                }
+                BuildingPlacement.occupyFootprint(
+                        occupancy,
+                        unit.occupiedX(),
+                        unit.occupiedY(),
+                        rules.unit(unit.typeId()),
+                        unit.id());
                 if (unit.hasReservedCell()
                         && (unit.reservedX() != unit.occupiedX()
                                 || unit.reservedY() != unit.occupiedY())) {
@@ -354,6 +382,42 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
+     * 返回指定玩家的待放置建筑队列。
+     *
+     * @param playerId 玩家标识
+     * @return 队列，永不为 {@code null}
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    public PlacementQueue placementQueue(int playerId) {
+        if (playerId < 0 || playerId >= playerCount) {
+            throw new IllegalArgumentException("玩家标识越界: " + playerId);
+        }
+        return placementQueues[playerId];
+    }
+
+    /**
+     * 返回指定玩家当前存活单位提供的电力合计。
+     *
+     * @param playerId 玩家标识
+     * @return 供电量，恒为非负
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    public int powerSupplied(int playerId) {
+        return sumPower(playerId, true);
+    }
+
+    /**
+     * 返回指定玩家当前存活单位消耗的电力合计。
+     *
+     * @param playerId 玩家标识
+     * @return 耗电量，恒为非负
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    public int powerConsumed(int playerId) {
+        return sumPower(playerId, false);
+    }
+
+    /**
      * 返回单位列表，按标识升序（生成顺序即升序）。
      *
      * @return 可变列表，仅供模拟线程使用，永不为 {@code null}
@@ -387,12 +451,18 @@ public final class WorldState implements SimulationContext {
      */
     public BinaryGameSave toSave() {
         SavedJob[][] jobs = new SavedJob[playerCount][];
+        SavedPlacement[][] placements = new SavedPlacement[playerCount][];
         for (int playerId = 0; playerId < playerCount; playerId++) {
             ProductionQueue queue = productionQueues[playerId];
             jobs[playerId] = new SavedJob[queue.size()];
             for (int i = 0; i < queue.size(); i++) {
                 ProductionJob job = queue.job(i);
                 jobs[playerId][i] = new SavedJob(job.typeId(), job.remainingTicks(), job.cost());
+            }
+            PlacementQueue ready = placementQueues[playerId];
+            placements[playerId] = new SavedPlacement[ready.size()];
+            for (int i = 0; i < ready.size(); i++) {
+                placements[playerId][i] = new SavedPlacement(ready.typeId(i));
             }
         }
         SavedUnit[] savedUnits = new SavedUnit[units.size()];
@@ -452,6 +522,7 @@ public final class WorldState implements SimulationContext {
                 startingCellYs.clone(),
                 economy.copyResources(),
                 jobs,
+                placements,
                 savedUnits,
                 savedProjectiles,
                 nextUnitId,
@@ -474,7 +545,7 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
-     * 按确定性顺序应用本帧指令。非法指令、{@code PLACE} 以及未知种类会被忽略，以免一次错误输入中断整局。
+     * 按确定性顺序应用本帧指令。非法指令以及尚未实现的种类会被忽略，以免一次错误输入中断整局。非法 {@code PLACE} 不会改变世界。
      *
      * @param commands 指令批次，不得为 {@code null}
      * @throws NullPointerException 若 {@code commands} 为 {@code null}
@@ -494,6 +565,8 @@ public final class WorldState implements SimulationContext {
                 applyProduce(command);
             } else if (command.type() == CommandType.CANCEL_PRODUCTION) {
                 applyCancelProduction(command);
+            } else if (command.type() == CommandType.PLACE) {
+                applyPlace(command);
             }
         }
     }
@@ -508,7 +581,7 @@ public final class WorldState implements SimulationContext {
         int ticksPerSecond = clock.ticksPerSecond();
         for (int i = 0; i < units.size(); i++) {
             MobileUnit unit = units.get(i);
-            if (!unit.isAlive()) {
+            if (!unit.isAlive() || rules.unit(unit.typeId()).isStructure()) {
                 continue;
             }
             prepareMovement(unit);
@@ -627,9 +700,9 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
-     * 推进每名玩家队首的生产任务，完成后在合法空格生成单位并占格。
+     * 推进每名玩家队首的生产任务。
      *
-     * <p>采用经典预扣规则：入队时已经扣费。若完成时没有可进入的空格，任务停留在剩余 0 帧并等到有空位再生成。
+     * <p>采用经典预扣规则：入队时已经扣费。建筑完成后进入待放置队列，不在地图上生成实体。步兵和载具完成后在合法空格生成并占格；若没有可进入的空格，任务停留在剩余 0 帧并等到有空位再生成。
      */
     public void advanceProduction() {
         for (int playerId = 0; playerId < playerCount; playerId++) {
@@ -644,11 +717,16 @@ public final class WorldState implements SimulationContext {
             if (job.remainingTicks() != 0) {
                 continue;
             }
+            UnitRules unitRules = rules.unit(job.typeId());
+            if (unitRules.isStructure()) {
+                placementQueues[playerId].enqueue(job.typeId());
+                queue.removeFront();
+                continue;
+            }
             int[] cell = findSpawnCell(playerId, job.typeId());
             if (cell == null) {
                 continue;
             }
-            UnitRules unitRules = rules.unit(job.typeId());
             MobileUnit spawned =
                     new MobileUnit(
                             nextUnitId,
@@ -656,8 +734,10 @@ public final class WorldState implements SimulationContext {
                             job.typeId(),
                             unitRules.maxHealth(),
                             cell[0],
-                            cell[1]);
-            occupancy.occupy(cell[0], cell[1], spawned.id());
+                            cell[1],
+                            unitRules.footprintWidth(),
+                            unitRules.footprintHeight());
+            BuildingPlacement.occupyFootprint(occupancy, cell[0], cell[1], unitRules, spawned.id());
             units.add(spawned);
             nextUnitId++;
             queue.removeFront();
@@ -676,9 +756,12 @@ public final class WorldState implements SimulationContext {
                 continue;
             }
             cancelReservation(unit);
-            if (occupancy.occupantId(unit.occupiedX(), unit.occupiedY()) == unit.id()) {
-                occupancy.release(unit.occupiedX(), unit.occupiedY(), unit.id());
-            }
+            BuildingPlacement.releaseFootprint(
+                    occupancy,
+                    unit.occupiedX(),
+                    unit.occupiedY(),
+                    rules.unit(unit.typeId()),
+                    unit.id());
             unit.clearDestination();
             unit.clearAttack();
             unit.markDead();
@@ -817,6 +900,11 @@ public final class WorldState implements SimulationContext {
                 checksum.updateInt(job.remainingTicks());
                 checksum.updateInt(job.cost());
             }
+            PlacementQueue ready = placementQueues[playerId];
+            checksum.updateInt(ready.size());
+            for (int readyIndex = 0; readyIndex < ready.size(); readyIndex++) {
+                checksum.updateInt(ready.typeId(readyIndex));
+            }
             for (int cellY = 0; cellY < map.height(); cellY++) {
                 for (int cellX = 0; cellX < map.width(); cellX++) {
                     checksum.updateByte(fog.isExplored(playerId, cellX, cellY) ? 1 : 0);
@@ -879,7 +967,8 @@ public final class WorldState implements SimulationContext {
         MobileUnit unit = findOwnedUnit(command);
         if (unit == null
                 || command.cellX() == Command.NO_CELL
-                || command.cellY() == Command.NO_CELL) {
+                || command.cellY() == Command.NO_CELL
+                || rules.unit(unit.typeId()).isStructure()) {
             return;
         }
         if (!map.inBounds(command.cellX(), command.cellY())) {
@@ -1009,6 +1098,114 @@ public final class WorldState implements SimulationContext {
         if (cancelled != null) {
             economy.credit(command.playerId(), cancelled.cost());
         }
+    }
+
+    /**
+     * 应用一条 PLACE 指令：在合法单元格放置一份已完成的待放置建筑。
+     *
+     * <p>必须同时满足：类型是建筑、待放置队列中有该类型、占地完全在界内、地形可放置、全部单元格空闲，并且符合 {@link BuildingPlacement}
+     * 记载的邻接规则。任一条件失败时忽略本指令，世界状态保持不变。
+     *
+     * @param command 指令
+     */
+    private void applyPlace(Command command) {
+        if (command.playerId() >= playerCount || !rules.hasUnit(command.typeId())) {
+            return;
+        }
+        if (command.cellX() == Command.NO_CELL || command.cellY() == Command.NO_CELL) {
+            return;
+        }
+        UnitRules unitRules = rules.unit(command.typeId());
+        if (!unitRules.isStructure()) {
+            return;
+        }
+        PlacementQueue ready = placementQueues[command.playerId()];
+        if (!ready.containsType(command.typeId())) {
+            return;
+        }
+        int originX = command.cellX();
+        int originY = command.cellY();
+        int width = unitRules.footprintWidth();
+        int height = unitRules.footprintHeight();
+        if (!BuildingPlacement.footprintClearAndBuildable(
+                map, occupancy, originX, originY, width, height)) {
+            return;
+        }
+        if (!hasPlacementAdjacency(command.playerId(), originX, originY, width, height)) {
+            return;
+        }
+        if (ready.consumeFirstOfType(command.typeId()) == Command.NO_TYPE) {
+            return;
+        }
+        MobileUnit building =
+                new MobileUnit(
+                        nextUnitId,
+                        command.playerId(),
+                        command.typeId(),
+                        unitRules.maxHealth(),
+                        originX,
+                        originY,
+                        width,
+                        height);
+        BuildingPlacement.occupyFootprint(occupancy, originX, originY, unitRules, building.id());
+        units.add(building);
+        nextUnitId++;
+    }
+
+    /**
+     * 判断占地是否满足邻接规则：若该玩家已有存活建筑，则必须与其中一座正交相邻；否则必须与己方一座存活单位正交相邻。
+     *
+     * @param playerId 玩家标识
+     * @param originX 西北角 X
+     * @param originY 西北角 Y
+     * @param width 宽度
+     * @param height 高度
+     * @return 若满足邻接规则返回 {@code true}
+     */
+    private boolean hasPlacementAdjacency(
+            int playerId, int originX, int originY, int width, int height) {
+        boolean hasStructure = false;
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit unit = units.get(i);
+            if (!unit.isAlive() || unit.ownerId() != playerId) {
+                continue;
+            }
+            if (rules.unit(unit.typeId()).isStructure()) {
+                hasStructure = true;
+                if (BuildingPlacement.orthogonallyAdjacent(
+                        originX,
+                        originY,
+                        width,
+                        height,
+                        unit.occupiedX(),
+                        unit.occupiedY(),
+                        unit.footprintWidth(),
+                        unit.footprintHeight())) {
+                    return true;
+                }
+            }
+        }
+        if (hasStructure) {
+            return false;
+        }
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit unit = units.get(i);
+            if (!unit.isAlive() || unit.ownerId() != playerId) {
+                continue;
+            }
+            if (BuildingPlacement.orthogonallyAdjacent(
+                    originX,
+                    originY,
+                    width,
+                    height,
+                    unit.occupiedX(),
+                    unit.occupiedY(),
+                    unit.footprintWidth(),
+                    unit.footprintHeight())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1308,6 +1505,31 @@ public final class WorldState implements SimulationContext {
             throw new ArithmeticException("无法取 Integer.MIN_VALUE 的绝对值");
         }
         return value < 0 ? -value : value;
+    }
+
+    /**
+     * 合计指定玩家存活单位的供电或耗电。
+     *
+     * @param playerId 玩家标识
+     * @param supplied 为 {@code true} 时合计供电，否则合计耗电
+     * @return 合计值，恒为非负
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    private int sumPower(int playerId, boolean supplied) {
+        if (playerId < 0 || playerId >= playerCount) {
+            throw new IllegalArgumentException("玩家标识越界: " + playerId);
+        }
+        int total = 0;
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit unit = units.get(i);
+            if (!unit.isAlive() || unit.ownerId() != playerId) {
+                continue;
+            }
+            UnitRules unitRules = rules.unit(unit.typeId());
+            int value = supplied ? unitRules.powerSupplied() : unitRules.powerConsumed();
+            total += value;
+        }
+        return total;
     }
 
     /**

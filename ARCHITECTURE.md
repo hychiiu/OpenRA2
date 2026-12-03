@@ -94,9 +94,10 @@ graph TD
 - `ModDescriptor`、`ReplayRecord`
 - `MixFile` / `ShpFile` / `PalFile` / `TmpFile` / `CsfFile` / `VxlFile` / `HvaFile` / `AudFile`（自有或合成夹具上的解析与写出）
 - `InspectApplication`（列出与提取 MIX 条目，把 SHP/TMP/PAL/VXL 写成 PNG，把 AUD 写成 WAV，把合成等距场景或模拟快照写成 PNG，叠画侧边栏，做存档往返，或列出声音提示）
-- `DeterministicSimulation`（合成地图占格、沿路径的 MOVE/STOP、ATTACK/ATTACK_MOVE、预扣费用的 PRODUCE/CANCEL_PRODUCTION、弹道与死亡结算、完整二进制存档恢复、三缓冲只读快照；TRIGGERS 阶段会为绑定的合成任务判定胜负，PLACE 只保留契约）
+- `DeterministicSimulation`（合成地图占格、沿路径的 MOVE/STOP、ATTACK/ATTACK_MOVE、预扣费用的 PRODUCE/CANCEL_PRODUCTION、建筑 PLACE 与多格占地、弹道与死亡结算、完整二进制存档恢复、三缓冲只读快照；TRIGGERS 阶段会为绑定的合成任务判定胜负）
 - `SnapshotUserInterface`、`RecordingAudioEngine`、`SoftwareGameApplication`（只读快照上的侧边栏、由快照差决定的声音提示、无窗口软件入口）
-- `BinarySaveFormat`（显式小端 `OR2S`/`OR2E` 布局，见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)）
+- `BinarySaveFormat`（显式小端 `OR2S`/`OR2E` 第 2 版布局，见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)）
+- 合成建筑放置规则（见 [docs/PLACEMENT.md](docs/PLACEMENT.md)）
 - `InProcessLockstepSession` 与 `LockstepMatch`（进程内锁步：同一帧交换指令并以校验和对账，不回滚、不跳帧；帧布局见 [docs/LOCKSTEP_FORMAT.md](docs/LOCKSTEP_FORMAT.md)）
 - 合成训练战役（歼灭敌军、到达单元格），目标在触发器阶段求值并发布到 `WorldView.mission()`
 - 软件等距渲染可以根据 `WorldView` 把实体画到对应单元格上
@@ -108,6 +109,7 @@ graph TD
 1. 资源解析与查看器，使用自有或合成夹具。
 2. 调色盘精灵批和地形块，画出一小块等距场景。
 3. 最小模拟：占格、一个单位按命令移动，快照能被画出来。
-4. 寻路、攻击、生产。（本步已实现确定性 A*、沿路径占格、武器射程开火、弹道命中、结算死亡，以及预扣费用的生产队列。PLACE 与触发器仍保持契约/空阶段。）
+4. 寻路、攻击、生产。（本步已实现确定性 A*、沿路径占格、武器射程开火、弹道命中、结算死亡，以及预扣费用的生产队列。）
 5. 侧边栏、音频和存档。（本步已实现：只读快照上的合成侧边栏、由连续两份 WorldView 之差决定的声音提示、无窗口 SoftwareGameApplication，以及可完整恢复时钟、RNG、世界状态与校验和的显式二进制存档。）
-6. 锁步联机与战役。（本步已实现进程内锁步对账与一条可运行的合成训练战役。PLACE 仍保持契约；原版 INI 与互联网传输栈仍属于后续工作。）
+6. 锁步联机与战役。（本步已实现进程内锁步对账与一条可运行的合成训练战役。原版 INI 与互联网传输栈仍属于后续工作。）
+7. 建筑放置。（本步已实现 `CommandType.PLACE`：建筑生产完成后进入待放置队列，按多格占地检查边界、地形、空闲与邻接后落成；电力由存活单位规则合计。互联网锁步传输与原版 INI 仍不属于本步。）

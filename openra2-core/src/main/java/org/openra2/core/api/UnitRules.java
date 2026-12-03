@@ -79,6 +79,29 @@ public interface UnitRules {
      */
     int footprintHeight();
 
+    /**
+     * 判断该类型是否为建筑。
+     *
+     * <p>建筑在生产完成后进入待放置队列，必须通过 {@code PLACE} 落成，不会在生产者附近自动出现。建筑不能移动。
+     *
+     * @return 若为建筑返回 {@code true}
+     */
+    boolean isStructure();
+
+    /**
+     * 返回该类型在存活时向所属玩家提供的电力。
+     *
+     * @return 供电量，必须为非负
+     */
+    int powerSupplied();
+
+    /**
+     * 返回该类型在存活时消耗的电力。
+     *
+     * @return 耗电量，必须为非负
+     */
+    int powerConsumed();
+
     /** 表示该单位没有主武器。 */
     int NO_WEAPON = -1;
 }

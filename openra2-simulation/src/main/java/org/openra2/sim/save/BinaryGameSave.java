@@ -7,14 +7,17 @@ import org.openra2.core.math.Fixed16;
 import org.openra2.core.save.GameSave;
 
 /**
- * 本引擎第 1 版存档的内存映像。
+ * 本引擎第 2 版存档的内存映像。
  *
  * <p>它保存恢复一局合成对战所需的全部字段。字节布局由 {@link BinarySaveFormat} 定义。
  */
 public final class BinaryGameSave implements GameSave {
 
+    /** 仍可读取、但不写出的上一格式版本。 */
+    public static final int LEGACY_VERSION = 1;
+
     /** 本实现写出的格式版本。 */
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
 
     private final int formatVersion;
     private final long tick;
@@ -36,6 +39,7 @@ public final class BinaryGameSave implements GameSave {
     private final int[] startingCellYs;
     private final int[] resources;
     private final SavedJob[][] jobs;
+    private final SavedPlacement[][] placements;
     private final SavedUnit[] units;
     private final SavedProjectile[] projectiles;
     private final int nextUnitId;
@@ -66,6 +70,7 @@ public final class BinaryGameSave implements GameSave {
      * @param startingCellYs 起始格 Y，不得为 {@code null}
      * @param resources 各玩家余额，不得为 {@code null}
      * @param jobs 各玩家生产队列，不得为 {@code null}
+     * @param placements 各玩家待放置队列，不得为 {@code null}
      * @param units 单位，不得为 {@code null}
      * @param projectiles 弹道，不得为 {@code null}
      * @param nextUnitId 下一个单位标识，必须为正
@@ -96,6 +101,7 @@ public final class BinaryGameSave implements GameSave {
             int[] startingCellYs,
             int[] resources,
             SavedJob[][] jobs,
+            SavedPlacement[][] placements,
             SavedUnit[] units,
             SavedProjectile[] projectiles,
             int nextUnitId,
@@ -156,6 +162,14 @@ public final class BinaryGameSave implements GameSave {
         this.jobs = new SavedJob[players][];
         for (int i = 0; i < players; i++) {
             this.jobs[i] = copyJobs(jobs[i]);
+        }
+        Objects.requireNonNull(placements, "placements");
+        if (placements.length != players) {
+            throw new IllegalArgumentException("待放置队列数组长度必须等于玩家数量");
+        }
+        this.placements = new SavedPlacement[players][];
+        for (int i = 0; i < players; i++) {
+            this.placements[i] = copyPlacements(placements[i]);
         }
         this.units = copyUnits(units);
         this.projectiles = copyProjectiles(projectiles);
@@ -338,6 +352,20 @@ public final class BinaryGameSave implements GameSave {
     }
 
     /**
+     * 返回指定玩家的待放置建筑副本。
+     *
+     * @param playerId 玩家标识
+     * @return 待放置数组，永不为 {@code null}
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    public SavedPlacement[] placements(int playerId) {
+        if (playerId < 0 || playerId >= placements.length) {
+            throw new IllegalArgumentException("玩家标识越界: " + playerId);
+        }
+        return placements[playerId].clone();
+    }
+
+    /**
      * 返回玩家数量。
      *
      * @return 玩家数量
@@ -401,11 +429,18 @@ public final class BinaryGameSave implements GameSave {
     }
 
     /**
+     * 一份已完成、等待放置的建筑。
+     *
+     * @param typeId 建筑类型标识
+     */
+    public record SavedPlacement(int typeId) {}
+
+    /**
      * 一份已保存的生产任务。
      *
-     * @param typeId 单位类型
-     * @param remainingTicks 剩余帧数，必须非负
-     * @param cost 预扣费用，必须非负
+     * @param typeId 单位类型标识
+     * @param remainingTicks 剩余逻辑帧，必须非负
+     * @param cost 已预扣费用，必须非负
      */
     public record SavedJob(int typeId, int remainingTicks, int cost) {
 
@@ -558,6 +593,21 @@ public final class BinaryGameSave implements GameSave {
         SavedJob[] copy = new SavedJob[source.length];
         for (int i = 0; i < source.length; i++) {
             copy[i] = Objects.requireNonNull(source[i], "job");
+        }
+        return copy;
+    }
+
+    /**
+     * 复制待放置数组。
+     *
+     * @param source 源数组
+     * @return 副本
+     */
+    private static SavedPlacement[] copyPlacements(SavedPlacement[] source) {
+        Objects.requireNonNull(source, "placements");
+        SavedPlacement[] copy = new SavedPlacement[source.length];
+        for (int i = 0; i < source.length; i++) {
+            copy[i] = Objects.requireNonNull(source[i], "placement");
         }
         return copy;
     }

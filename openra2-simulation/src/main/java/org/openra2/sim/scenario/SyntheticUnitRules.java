@@ -17,6 +17,9 @@ import org.openra2.core.math.Fixed16;
  * @param footprintWidth 占地宽度，必须为正
  * @param footprintHeight 占地高度，必须为正
  * @param productionTicks 生产所需逻辑帧，必须为正
+ * @param structure 是否为建筑；建筑必须速度为零，生产完成后进入待放置队列
+ * @param powerSupplied 供电量，必须为非负
+ * @param powerConsumed 耗电量，必须为非负
  */
 public record SyntheticUnitRules(
         int typeId,
@@ -28,7 +31,10 @@ public record SyntheticUnitRules(
         int weaponTypeId,
         int footprintWidth,
         int footprintHeight,
-        int productionTicks)
+        int productionTicks,
+        boolean structure,
+        int powerSupplied,
+        int powerConsumed)
         implements UnitRules {
 
     /**
@@ -57,6 +63,15 @@ public record SyntheticUnitRules(
         }
         if (productionTicks <= 0) {
             throw new IllegalArgumentException("生产帧数必须为正: " + productionTicks);
+        }
+        if (structure && !maxSpeed.isZero()) {
+            throw new IllegalArgumentException("建筑的最大速度必须为零: " + maxSpeed);
+        }
+        if (powerSupplied < 0) {
+            throw new IllegalArgumentException("供电量必须非负: " + powerSupplied);
+        }
+        if (powerConsumed < 0) {
+            throw new IllegalArgumentException("耗电量必须非负: " + powerConsumed);
         }
     }
 
@@ -108,5 +123,20 @@ public record SyntheticUnitRules(
     @Override
     public int productionTicks() {
         return productionTicks;
+    }
+
+    @Override
+    public boolean isStructure() {
+        return structure;
+    }
+
+    @Override
+    public int powerSupplied() {
+        return powerSupplied;
+    }
+
+    @Override
+    public int powerConsumed() {
+        return powerConsumed;
     }
 }

@@ -7,8 +7,8 @@ import org.openra2.sim.state.WorldState;
 /**
  * 在 {@link SystemPhase#APPLY_COMMANDS} 阶段按批次顺序应用指令。
  *
- * <p>本节点处理 {@code MOVE}、{@code STOP}、{@code ATTACK}、{@code ATTACK_MOVE}、{@code PRODUCE} 与 {@code
- * CANCEL_PRODUCTION}。{@code PLACE} 等尚未完整实现的种类会被忽略，而不是抛出未实现异常。
+ * <p>本节点处理 {@code MOVE}、{@code STOP}、{@code ATTACK}、{@code ATTACK_MOVE}、{@code PRODUCE}、{@code
+ * CANCEL_PRODUCTION} 与 {@code PLACE}。尚未实现的种类会被忽略，而不是抛出未实现异常。非法 {@code PLACE} 不会改变世界。
  */
 public final class ApplyCommandsSystem implements SimulationSystem {
 

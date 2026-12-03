@@ -33,8 +33,8 @@ import org.openra2.sim.scenario.SyntheticWorldSpec;
  * 把合成模拟跑过若干逻辑帧后，用软件等距渲染把快照写成 PNG。
  *
  * <p>默认场景 {@code move} 在 5×5 合成地图上把玩家 0 的单位从 (1, 1) 移动到 (3, 3)。{@code path} 展示绕开墙壁的寻路，{@code
- * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成。渲染只读取 {@link WorldView}，不依赖模拟模块的可变状态。加上 {@code
- * --sidebar} 后，会把由快照生成的侧边栏按缩放 1 叠画到画面右侧。
+ * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成，{@code place} 展示建筑生产完成后的放置。渲染只读取 {@link
+ * WorldView}，不依赖模拟模块的可变状态。加上 {@code --sidebar} 后，会把由快照生成的侧边栏按缩放 1 叠画到画面右侧。
  */
 public final class SimPngCommand {
 
@@ -65,8 +65,8 @@ public final class SimPngCommand {
     /**
      * 运行合成模拟并写出 PNG。
      *
-     * <p>用法：{@code sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽]
-     * [--height 高] [--zoom 缩放] [--sidebar]}
+     * <p>用法：{@code sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数]
+     * [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]}
      *
      * @param args 完整命令行，第一项为 {@code sim-png}
      * @param out 标准输出，不得为 {@code null}
@@ -87,9 +87,8 @@ public final class SimPngCommand {
         if (initial.entityIds().length == 0) {
             throw new IllegalStateException("合成对局没有可绘制的单位");
         }
-        simulation.step(options.openingBatch(initial));
-        for (int frame = 1; frame < options.ticks; frame++) {
-            simulation.step(CommandBatch.empty(frame));
+        for (int frame = 0; frame < options.ticks; frame++) {
+            simulation.step(options.batchForTick(frame, initial));
         }
         WorldView world = simulation.view();
         SceneAssets assets =
@@ -140,6 +139,12 @@ public final class SimPngCommand {
                         + world.projectileIds().length
                         + " resources="
                         + world.economy(0).resources()
+                        + " power="
+                        + world.economy(0).powerSupplied()
+                        + "/"
+                        + world.economy(0).powerConsumed()
+                        + " ready="
+                        + world.placement(0).size()
                         + " entity="
                         + entityId
                         + " pos="
@@ -207,7 +212,7 @@ public final class SimPngCommand {
     private static Options parse(String[] args) {
         if (args.length < 2 || args[1].startsWith("--")) {
             throw new IllegalArgumentException(
-                    "用法: sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
+                    "用法: sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
         }
         Path output = Path.of(args[1]);
         String scenario = "move";
@@ -343,6 +348,10 @@ public final class SimPngCommand {
                 spec = SyntheticWorldSpec.withResources(SyntheticRules.SOLDIER_COST);
                 rules = SyntheticRules.combat();
                 defaultTicks = SyntheticRules.SOLDIER_PRODUCTION_TICKS + 5;
+            } else if ("place".equals(scenario)) {
+                spec = SyntheticWorldSpec.placement();
+                rules = SyntheticRules.placement();
+                defaultTicks = SyntheticRules.BARRACKS_PLACE_TICK + 5;
             } else {
                 throw new IllegalArgumentException("未知场景: " + scenario);
             }
@@ -356,9 +365,15 @@ public final class SimPngCommand {
          * @param initial 加载后的快照
          * @return 批次
          */
-        private CommandBatch openingBatch(WorldView initial) {
+        private CommandBatch batchForTick(int tick, WorldView initial) {
             int firstId = initial.entityIds()[0];
             int ownerId = initial.entity(firstId).ownerId();
+            if ("place".equals(scenario)) {
+                return placeBatch(tick, ownerId);
+            }
+            if (tick != 0) {
+                return CommandBatch.empty(tick);
+            }
             if ("move".equals(scenario)) {
                 return CommandBatch.of(
                         0,
@@ -386,6 +401,48 @@ public final class SimPngCommand {
                                         0, ownerId, SyntheticRules.UNIT_TYPE_ID, 1)));
             }
             throw new IllegalArgumentException("未知场景: " + scenario);
+        }
+
+        /**
+         * 构造放置场景在指定帧的指令：第 0 帧排队发电厂与兵营，随后在可放置帧落下它们。
+         *
+         * @param tick 逻辑帧
+         * @param ownerId 玩家标识
+         * @return 批次
+         */
+        private static CommandBatch placeBatch(int tick, int ownerId) {
+            if (tick == 0) {
+                return CommandBatch.of(
+                        0,
+                        List.of(
+                                ScenarioCommands.produce(
+                                        0, ownerId, SyntheticRules.POWER_PLANT_TYPE_ID, 1),
+                                ScenarioCommands.produce(
+                                        0, ownerId, SyntheticRules.BARRACKS_TYPE_ID, 1)));
+            }
+            if (tick == SyntheticRules.POWER_PLANT_PLACE_TICK) {
+                return CommandBatch.of(
+                        tick,
+                        List.of(
+                                ScenarioCommands.place(
+                                        tick,
+                                        ownerId,
+                                        SyntheticRules.POWER_PLANT_TYPE_ID,
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_X,
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_Y)));
+            }
+            if (tick == SyntheticRules.BARRACKS_PLACE_TICK) {
+                return CommandBatch.of(
+                        tick,
+                        List.of(
+                                ScenarioCommands.place(
+                                        tick,
+                                        ownerId,
+                                        SyntheticRules.BARRACKS_TYPE_ID,
+                                        SyntheticWorldSpec.BARRACKS_ORIGIN_X,
+                                        SyntheticWorldSpec.BARRACKS_ORIGIN_Y)));
+            }
+            return CommandBatch.empty(tick);
         }
     }
 }

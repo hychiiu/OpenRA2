@@ -9,6 +9,7 @@ import org.openra2.core.api.MapView;
 import org.openra2.core.api.MissionStatus;
 import org.openra2.core.api.MissionView;
 import org.openra2.core.api.ObjectiveView;
+import org.openra2.core.api.PlacementQueueView;
 import org.openra2.core.api.PlayerEconomyView;
 import org.openra2.core.api.ProductionJobView;
 import org.openra2.core.api.ProductionQueueView;
@@ -40,7 +41,36 @@ final class WorldViewIsoSceneTest {
         assertEquals(SyntheticIsoScenes.SPRITE_ID, unit.sprite());
     }
 
+    @Test
+    void placesASpriteOnEveryCellOfAMultiCellFootprint() {
+        IsoScene scene =
+                WorldViewIsoScene.from(
+                        new StubWorld(true),
+                        SyntheticIsoScenes.TILESET_ID,
+                        SyntheticIsoScenes.PALETTE_ID,
+                        SyntheticIsoScenes.SPRITE_ID);
+        assertEquals(4, scene.sprites().size());
+        assertEquals(0.0f, scene.sprites().get(0).worldX());
+        assertEquals(0.0f, scene.sprites().get(0).worldY());
+        assertEquals(1.0f, scene.sprites().get(1).worldX());
+        assertEquals(0.0f, scene.sprites().get(1).worldY());
+        assertEquals(0.0f, scene.sprites().get(2).worldX());
+        assertEquals(1.0f, scene.sprites().get(2).worldY());
+        assertEquals(1.0f, scene.sprites().get(3).worldX());
+        assertEquals(1.0f, scene.sprites().get(3).worldY());
+    }
+
     private static final class StubWorld implements WorldView {
+
+        private final boolean multiCellBuilding;
+
+        private StubWorld() {
+            this(false);
+        }
+
+        private StubWorld(boolean multiCellBuilding) {
+            this.multiCellBuilding = multiCellBuilding;
+        }
 
         @Override
         public long tick() {
@@ -79,11 +109,17 @@ final class WorldViewIsoSceneTest {
 
         @Override
         public int[] entityIds() {
+            if (multiCellBuilding) {
+                return new int[] {1};
+            }
             return new int[] {1, 2};
         }
 
         @Override
         public EntityView entity(int entityId) {
+            if (multiCellBuilding && entityId == 1) {
+                return new StubEntity(1, Fixed16.ZERO, Fixed16.ZERO, true, 0, 0, 2, 2);
+            }
             if (entityId == 1) {
                 return new StubEntity(1, Fixed16.fromRatio(3, 2), Fixed16.ONE, true);
             }
@@ -134,6 +170,26 @@ final class WorldViewIsoSceneTest {
                 @Override
                 public ObjectiveView objective(int index) {
                     throw new IllegalArgumentException("目标下标越界: " + index);
+                }
+            };
+        }
+
+        @Override
+        public PlacementQueueView placement(int playerId) {
+            return new PlacementQueueView() {
+                @Override
+                public int playerId() {
+                    return 0;
+                }
+
+                @Override
+                public int size() {
+                    return 0;
+                }
+
+                @Override
+                public int typeId(int index) {
+                    throw new IllegalArgumentException("待放置项下标越界: " + index);
                 }
             };
         }
@@ -217,7 +273,20 @@ final class WorldViewIsoSceneTest {
         }
     }
 
-    private record StubEntity(int id, Fixed16 x, Fixed16 y, boolean alive) implements EntityView {
+    private record StubEntity(
+            int id,
+            Fixed16 x,
+            Fixed16 y,
+            boolean alive,
+            int occupiedCellX,
+            int occupiedCellY,
+            int footprintWidth,
+            int footprintHeight)
+            implements EntityView {
+
+        private StubEntity(int id, Fixed16 x, Fixed16 y, boolean alive) {
+            this(id, x, y, alive, 0, 0, 1, 1);
+        }
 
         @Override
         public int ownerId() {
@@ -247,6 +316,26 @@ final class WorldViewIsoSceneTest {
         @Override
         public boolean isAlive() {
             return alive;
+        }
+
+        @Override
+        public int occupiedCellX() {
+            return occupiedCellX;
+        }
+
+        @Override
+        public int occupiedCellY() {
+            return occupiedCellY;
+        }
+
+        @Override
+        public int footprintWidth() {
+            return footprintWidth;
+        }
+
+        @Override
+        public int footprintHeight() {
+            return footprintHeight;
         }
     }
 }

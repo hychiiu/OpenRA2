@@ -72,4 +72,32 @@ public interface EntityView {
      * @return 若存活返回 {@code true}
      */
     boolean isAlive();
+
+    /**
+     * 返回当前占地矩形西北角的单元格 X。
+     *
+     * @return 单元格 X
+     */
+    int occupiedCellX();
+
+    /**
+     * 返回当前占地矩形西北角的单元格 Y。
+     *
+     * @return 单元格 Y
+     */
+    int occupiedCellY();
+
+    /**
+     * 返回占地宽度（单元格数）。
+     *
+     * @return 占地宽度，必须为正
+     */
+    int footprintWidth();
+
+    /**
+     * 返回占地高度（单元格数）。
+     *
+     * @return 占地高度，必须为正
+     */
+    int footprintHeight();
 }

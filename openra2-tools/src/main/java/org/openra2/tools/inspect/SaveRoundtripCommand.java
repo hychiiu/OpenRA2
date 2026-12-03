@@ -22,8 +22,8 @@ import org.openra2.sim.scenario.SyntheticWorldSpec;
 /**
  * 把合成对局写成二进制存档，再读回并校验校验和；还可以让恢复后的对局与对照局继续推进同一段指令。
  *
- * <p>本命令不依赖窗口。用法：{@code save-roundtrip <输出文件> [--scenario move|path|attack|produce] [--ticks 帧数]
- * [--continue-ticks 续步帧数]}
+ * <p>本命令不依赖窗口。用法：{@code save-roundtrip <输出文件> [--scenario move|path|attack|produce|place] [--ticks
+ * 帧数] [--continue-ticks 续步帧数]}
  */
 public final class SaveRoundtripCommand {
 
@@ -116,8 +116,8 @@ public final class SaveRoundtripCommand {
         for (int frame = 0; frame < ticks; frame++) {
             int tick = Math.toIntExact(simulation.view().tick());
             CommandBatch batch;
-            if (opening && frame == 0) {
-                batch = openingBatch(options.scenario, simulation.view(), tick);
+            if (opening) {
+                batch = batchForTick(options.scenario, simulation.view(), tick);
             } else {
                 batch = CommandBatch.empty(tick);
             }
@@ -133,9 +133,46 @@ public final class SaveRoundtripCommand {
      * @param tick 当前帧
      * @return 批次
      */
-    private static CommandBatch openingBatch(String scenario, WorldView initial, int tick) {
+    private static CommandBatch batchForTick(String scenario, WorldView initial, int tick) {
         int firstId = initial.entityIds()[0];
         int ownerId = initial.entity(firstId).ownerId();
+        if ("place".equals(scenario)) {
+            if (tick == 0) {
+                return CommandBatch.of(
+                        0,
+                        List.of(
+                                ScenarioCommands.produce(
+                                        0, ownerId, SyntheticRules.POWER_PLANT_TYPE_ID, 1),
+                                ScenarioCommands.produce(
+                                        0, ownerId, SyntheticRules.BARRACKS_TYPE_ID, 1)));
+            }
+            if (tick == SyntheticRules.POWER_PLANT_PLACE_TICK) {
+                return CommandBatch.of(
+                        tick,
+                        List.of(
+                                ScenarioCommands.place(
+                                        tick,
+                                        ownerId,
+                                        SyntheticRules.POWER_PLANT_TYPE_ID,
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_X,
+                                        SyntheticWorldSpec.POWER_PLANT_ORIGIN_Y)));
+            }
+            if (tick == SyntheticRules.BARRACKS_PLACE_TICK) {
+                return CommandBatch.of(
+                        tick,
+                        List.of(
+                                ScenarioCommands.place(
+                                        tick,
+                                        ownerId,
+                                        SyntheticRules.BARRACKS_TYPE_ID,
+                                        SyntheticWorldSpec.BARRACKS_ORIGIN_X,
+                                        SyntheticWorldSpec.BARRACKS_ORIGIN_Y)));
+            }
+            return CommandBatch.empty(tick);
+        }
+        if (tick != 0) {
+            return CommandBatch.empty(tick);
+        }
         if ("path".equals(scenario)) {
             return CommandBatch.of(
                     tick, List.of(ScenarioCommands.move(tick, ownerId, firstId, 5, 3)));
@@ -164,7 +201,7 @@ public final class SaveRoundtripCommand {
     private static Options parse(String[] args) {
         if (args.length < 2 || args[1].startsWith("--")) {
             throw new IllegalArgumentException(
-                    "用法: save-roundtrip <输出文件> [--scenario move|path|attack|produce] [--ticks 帧数] [--continue-ticks 续步帧数]");
+                    "用法: save-roundtrip <输出文件> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--continue-ticks 续步帧数]");
         }
         Path output = Path.of(args[1]);
         String scenario = "move";
@@ -200,10 +237,15 @@ public final class SaveRoundtripCommand {
         } else if ("produce".equals(scenario)) {
             spec = SyntheticWorldSpec.withResources(SyntheticRules.SOLDIER_COST);
             rules = SyntheticRules.combat();
+        } else if ("place".equals(scenario)) {
+            spec = SyntheticWorldSpec.placement();
+            rules = SyntheticRules.placement();
         } else {
             throw new IllegalArgumentException("未知场景: " + scenario);
         }
-        int ticks = ticksOverride == null ? DEFAULT_TICKS : ticksOverride;
+        int defaultTicks =
+                "place".equals(scenario) ? SyntheticRules.BARRACKS_PLACE_TICK + 5 : DEFAULT_TICKS;
+        int ticks = ticksOverride == null ? defaultTicks : ticksOverride;
         int continueTicks = continueOverride == null ? DEFAULT_CONTINUE_TICKS : continueOverride;
         return new Options(output, scenario, ticks, continueTicks, spec, rules);
     }

@@ -33,7 +33,8 @@ import org.openra2.sim.systems.TriggerSystem;
  *
  * <p>快照通过 {@link SnapshotBuffer} 的三缓冲协议发布。{@link #view()}
  * 返回的是每次捕获的不可变副本，因此在后续步进之后，先前拿到的快照仍然稳定。本节点支持沿路径的 {@code MOVE}、{@code STOP}、{@code ATTACK}、{@code
- * ATTACK_MOVE}、预扣费用的 {@code PRODUCE} 与 {@code CANCEL_PRODUCTION}。触发器仍是明确的空阶段；{@code PLACE} 只保留契约。
+ * ATTACK_MOVE}、预扣费用的 {@code PRODUCE} 与 {@code CANCEL_PRODUCTION}，以及建筑 {@code
+ * PLACE}。绑定任务时，触发器阶段会判定胜负。
  *
  * <p>本节点只加载 {@link SyntheticWorldSpec} 描述的合成地图，不解析原版地图文件。
  */

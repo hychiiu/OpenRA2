@@ -93,6 +93,15 @@ public interface WorldView {
     ProductionQueueView production(int playerId);
 
     /**
+     * 返回指定玩家已完成、等待放置的建筑队列视图。
+     *
+     * @param playerId 玩家标识，必须位于 {@code [0, playerCount())}
+     * @return 待放置队列视图，永不为 {@code null}
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    PlacementQueueView placement(int playerId);
+
+    /**
      * 返回本局任务的只读视图。
      *
      * <p>没有绑定任务时，返回的视图 {@link MissionView#present()} 为 {@code false}。

@@ -6,6 +6,7 @@ import org.openra2.core.api.EntityView;
 import org.openra2.core.api.FogView;
 import org.openra2.core.api.MapView;
 import org.openra2.core.api.MissionView;
+import org.openra2.core.api.PlacementQueueView;
 import org.openra2.core.api.PlayerEconomyView;
 import org.openra2.core.api.ProductionQueueView;
 import org.openra2.core.api.ProjectileView;
@@ -16,7 +17,7 @@ import org.openra2.sim.world.ExploredFogOfWar;
  * 某一逻辑帧结束时发布的不可变世界快照。
  *
  * <p>所有集合都在构造时复制。之后对模拟状态的写入不会改变本对象；调用方即使修改 {@link #entityIds()}
- * 的返回数组，也不会影响快照内部数据。弹道、生命值、存活状态与资源余额都来自当时的真实世界状态。电力供应与消耗在本节点仍为 0。
+ * 的返回数组，也不会影响快照内部数据。弹道、生命值、存活状态、占地、资源余额与电力都来自当时的真实世界状态。
  */
 public final class PublishedWorldView implements WorldView {
 
@@ -31,6 +32,7 @@ public final class PublishedWorldView implements WorldView {
     private final PublishedProjectileView[] projectiles;
     private final PublishedEconomyView[] economies;
     private final PublishedProductionQueueView[] productions;
+    private final PublishedPlacementQueueView[] placements;
     private final PublishedMissionView mission;
 
     /**
@@ -53,11 +55,19 @@ public final class PublishedWorldView implements WorldView {
         PublishedEconomyView[] economies = new PublishedEconomyView[state.playerCount()];
         PublishedProductionQueueView[] productions =
                 new PublishedProductionQueueView[state.playerCount()];
+        PublishedPlacementQueueView[] placements =
+                new PublishedPlacementQueueView[state.playerCount()];
         for (int playerId = 0; playerId < state.playerCount(); playerId++) {
             economies[playerId] =
-                    new PublishedEconomyView(playerId, state.economy().resources(playerId));
+                    new PublishedEconomyView(
+                            playerId,
+                            state.economy().resources(playerId),
+                            state.powerSupplied(playerId),
+                            state.powerConsumed(playerId));
             productions[playerId] =
                     new PublishedProductionQueueView(playerId, state.productionQueue(playerId));
+            placements[playerId] =
+                    new PublishedPlacementQueueView(playerId, state.placementQueue(playerId));
         }
         int projectileCount = state.projectiles().size();
         int[] projectileIds = new int[projectileCount];
@@ -79,6 +89,7 @@ public final class PublishedWorldView implements WorldView {
                 projectiles,
                 economies,
                 productions,
+                placements,
                 state.captureMission());
     }
 
@@ -96,6 +107,7 @@ public final class PublishedWorldView implements WorldView {
      * @param projectiles 与标识对应的弹道快照
      * @param economies 各玩家经济快照
      * @param productions 各玩家生产队列快照
+     * @param placements 各玩家待放置队列快照
      * @param mission 任务快照
      */
     private PublishedWorldView(
@@ -110,6 +122,7 @@ public final class PublishedWorldView implements WorldView {
             PublishedProjectileView[] projectiles,
             PublishedEconomyView[] economies,
             PublishedProductionQueueView[] productions,
+            PublishedPlacementQueueView[] placements,
             PublishedMissionView mission) {
         this.tick = tick;
         this.playerCount = playerCount;
@@ -122,6 +135,7 @@ public final class PublishedWorldView implements WorldView {
         this.projectiles = projectiles;
         this.economies = economies;
         this.productions = productions;
+        this.placements = placements;
         this.mission = mission;
     }
 
@@ -192,6 +206,14 @@ public final class PublishedWorldView implements WorldView {
             throw new IllegalArgumentException("玩家标识越界: " + playerId);
         }
         return productions[playerId];
+    }
+
+    @Override
+    public PlacementQueueView placement(int playerId) {
+        if (playerId < 0 || playerId >= playerCount) {
+            throw new IllegalArgumentException("玩家标识越界: " + playerId);
+        }
+        return placements[playerId];
     }
 
     @Override

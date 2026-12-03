@@ -208,6 +208,39 @@ public final class SyntheticWorldSpec implements WorldSpec {
                 new int[0]);
     }
 
+    /** 默认放置场景中发电厂占地西北角 X。 */
+    public static final int POWER_PLANT_ORIGIN_X = 2;
+
+    /** 默认放置场景中发电厂占地西北角 Y。 */
+    public static final int POWER_PLANT_ORIGIN_Y = 1;
+
+    /** 默认放置场景中兵营占地西北角 X。 */
+    public static final int BARRACKS_ORIGIN_X = 4;
+
+    /** 默认放置场景中兵营占地西北角 Y。 */
+    public static final int BARRACKS_ORIGIN_Y = 1;
+
+    /**
+     * 返回 12×12、起始格 (1, 1)、带有足够资源建造发电厂与兵营的单玩家规格。
+     *
+     * @return 规格，永不为 {@code null}
+     */
+    public static SyntheticWorldSpec placement() {
+        return new SyntheticWorldSpec(
+                MAP_ID,
+                12,
+                12,
+                new int[] {0},
+                new int[] {1},
+                new int[] {1},
+                DEFAULT_SEED,
+                SyntheticRules.POWER_PLANT_COST
+                        + SyntheticRules.BARRACKS_COST
+                        + SyntheticRules.SOLDIER_COST,
+                new int[0],
+                new int[0]);
+    }
+
     /**
      * 返回 8×8、在 x=3 处有一堵不完全封死的墙的规格，用于绕障寻路。
      *

@@ -35,6 +35,9 @@ public final class RulesFingerprint {
             checksum.updateInt(unit.weaponTypeId());
             checksum.updateInt(unit.footprintWidth());
             checksum.updateInt(unit.footprintHeight());
+            checksum.updateByte(unit.isStructure() ? 1 : 0);
+            checksum.updateInt(unit.powerSupplied());
+            checksum.updateInt(unit.powerConsumed());
             checksum.updateInt(unit.productionTicks());
         }
         int[] weaponTypeIds = rules.weaponTypeIds();

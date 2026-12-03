@@ -17,6 +17,10 @@ public final class PublishedEntityView implements EntityView {
     private final int health;
     private final int maxHealth;
     private final boolean alive;
+    private final int occupiedCellX;
+    private final int occupiedCellY;
+    private final int footprintWidth;
+    private final int footprintHeight;
 
     /**
      * 从可变单位复制一份快照。
@@ -35,6 +39,10 @@ public final class PublishedEntityView implements EntityView {
         this.health = unit.health();
         this.maxHealth = unit.maxHealth();
         this.alive = unit.isAlive();
+        this.occupiedCellX = unit.occupiedX();
+        this.occupiedCellY = unit.occupiedY();
+        this.footprintWidth = unit.footprintWidth();
+        this.footprintHeight = unit.footprintHeight();
     }
 
     @Override
@@ -80,5 +88,25 @@ public final class PublishedEntityView implements EntityView {
     @Override
     public boolean isAlive() {
         return alive;
+    }
+
+    @Override
+    public int occupiedCellX() {
+        return occupiedCellX;
+    }
+
+    @Override
+    public int occupiedCellY() {
+        return occupiedCellY;
+    }
+
+    @Override
+    public int footprintWidth() {
+        return footprintWidth;
+    }
+
+    @Override
+    public int footprintHeight() {
+        return footprintHeight;
     }
 }

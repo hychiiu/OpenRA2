@@ -14,17 +14,19 @@ import org.openra2.core.math.Fixed16;
 import org.openra2.core.save.GameSave;
 import org.openra2.core.save.SaveFormat;
 import org.openra2.sim.save.BinaryGameSave.SavedJob;
+import org.openra2.sim.save.BinaryGameSave.SavedPlacement;
 import org.openra2.sim.save.BinaryGameSave.SavedProjectile;
 import org.openra2.sim.save.BinaryGameSave.SavedUnit;
 
 /**
- * OpenRA2 第 1 版显式小端二进制存档格式。
+ * OpenRA2 第 2 版显式小端二进制存档格式。第 1 版存档仍可读取，并视为没有待放置建筑。
  *
  * <p>全部多字节整数均为小端。布局如下（按写出顺序）：
  *
  * <ol>
  *   <li>{@code OR2S}：4 字节 ASCII 文件头。
- *   <li>{@code formatVersion}：int32，当前必须为 {@link BinaryGameSave#VERSION}。
+ *   <li>{@code formatVersion}：int32，写出时为 {@link BinaryGameSave#VERSION}，读取时接受 {@link
+ *       BinaryGameSave#LEGACY_VERSION} 与当前版本。
  *   <li>{@code tick}、{@code checksum}、{@code rngState0}、{@code rngState1}：各 int64。
  *   <li>{@code ticksPerSecond}：int32；{@code rulesFingerprint}、{@code randomSeed}：各 int64。
  *   <li>{@code startingResources}：int32。
@@ -33,6 +35,7 @@ import org.openra2.sim.save.BinaryGameSave.SavedUnit;
  *   <li>地形标识：恰好 {@code width * height} 个 int32，行优先。
  *   <li>玩家数量 int32，随后每名玩家写出阵营、起始格 X/Y 与当前资源（各 int32）。
  *   <li>每名玩家的生产队列：任务数 int32，随后每项 {@code typeId}、{@code remainingTicks}、{@code cost}。
+ *   <li>第 2 版起，每名玩家的待放置队列：项数 int32，随后每项 {@code typeId}。第 1 版没有本段。
  *   <li>单位数量 int32，随后每个单位按 {@link BinaryGameSave.SavedUnit} 字段顺序写出（定点用 raw int32，朝向用 brads
  *       int32，存活与攻击移动为 0/1 的 u8）。
  *   <li>弹道数量 int32，随后每个弹道的标识、玩家、武器、坐标 raw 与目标标识。
@@ -99,6 +102,11 @@ public final class BinarySaveFormat implements SaveFormat {
                 buffer.writeI32(jobs[j].remainingTicks());
                 buffer.writeI32(jobs[j].cost());
             }
+            SavedPlacement[] placements = binary.placements(i);
+            buffer.writeI32(placements.length);
+            for (int j = 0; j < placements.length; j++) {
+                buffer.writeI32(placements[j].typeId());
+            }
         }
         SavedUnit[] units = binary.units();
         buffer.writeI32(units.length);
@@ -154,7 +162,7 @@ public final class BinarySaveFormat implements SaveFormat {
                 throw new IOException("无法识别的存档文件头: " + header);
             }
             int version = input.readI32();
-            if (version != BinaryGameSave.VERSION) {
+            if (version != BinaryGameSave.VERSION && version != BinaryGameSave.LEGACY_VERSION) {
                 throw new IOException("不支持的存档版本: " + version);
             }
             long tick = input.readI64();
@@ -195,6 +203,23 @@ public final class BinarySaveFormat implements SaveFormat {
                 jobs[i] = new SavedJob[jobCount];
                 for (int j = 0; j < jobCount; j++) {
                     jobs[i][j] = new SavedJob(input.readI32(), input.readI32(), input.readI32());
+                }
+            }
+            SavedPlacement[][] placements = new SavedPlacement[playerCount][];
+            if (version == BinaryGameSave.VERSION) {
+                for (int i = 0; i < playerCount; i++) {
+                    int readyCount = input.readI32();
+                    if (readyCount < 0) {
+                        throw new IOException("待放置数量为负: " + readyCount);
+                    }
+                    placements[i] = new SavedPlacement[readyCount];
+                    for (int j = 0; j < readyCount; j++) {
+                        placements[i][j] = new SavedPlacement(input.readI32());
+                    }
+                }
+            } else {
+                for (int i = 0; i < playerCount; i++) {
+                    placements[i] = new SavedPlacement[0];
                 }
             }
             int unitCount = input.readI32();
@@ -275,6 +300,7 @@ public final class BinarySaveFormat implements SaveFormat {
                     startYs,
                     resources,
                     jobs,
+                    placements,
                     units,
                     projectiles,
                     nextUnitId,

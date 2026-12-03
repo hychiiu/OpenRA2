@@ -73,5 +73,25 @@ final class GridMovementStrategyTest {
         public boolean isAlive() {
             return true;
         }
+
+        @Override
+        public int occupiedCellX() {
+            return x.toInt();
+        }
+
+        @Override
+        public int occupiedCellY() {
+            return y.toInt();
+        }
+
+        @Override
+        public int footprintWidth() {
+            return 1;
+        }
+
+        @Override
+        public int footprintHeight() {
+            return 1;
+        }
     }
 }

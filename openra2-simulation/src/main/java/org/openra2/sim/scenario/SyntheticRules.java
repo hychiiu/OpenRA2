@@ -11,8 +11,8 @@ import org.openra2.core.math.Fixed16;
  * 本节点使用的合成规则表。
  *
  * <p>{@link #standard()} 仍只包含一种无武器的侦察单位，以保持最小模拟测试不变。{@link #combat()}
- * 增加步兵、步枪和可选的减伤护甲，供攻击与生产使用。{@link UnitRules#maxSpeed()} 以「每秒单元格」解释；{@link
- * UnitRules#productionTicks()} 是预扣资源后的建造时间。
+ * 增加步兵、步枪和可选的减伤护甲，供攻击与生产使用。{@link #placement()} 再增加发电厂与兵营，用于建筑放置。 {@link UnitRules#maxSpeed()}
+ * 以「每秒单元格」解释；{@link UnitRules#productionTicks()} 是预扣资源后的建造时间。 建筑在生产完成后进入待放置队列，步兵与载具仍在合法空格直接生成。
  */
 public final class SyntheticRules implements Rules {
 
@@ -63,6 +63,68 @@ public final class SyntheticRules implements Rules {
 
     /** 减伤护甲的伤害万分比，表示 50%。 */
     public static final int LIGHT_ARMOR_FACTOR = 5_000;
+
+    /** 合成发电厂的类型标识。 */
+    public static final int POWER_PLANT_TYPE_ID = 2;
+
+    /** 合成兵营的类型标识。 */
+    public static final int BARRACKS_TYPE_ID = 3;
+
+    /** 放置规则表中的步兵类型标识，与开局侦察单位相区分。 */
+    public static final int PLACEMENT_SOLDIER_TYPE_ID = 4;
+
+    /** 发电厂的逻辑名称。 */
+    public static final String POWER_PLANT_LOGICAL_ID = "power-plant";
+
+    /** 兵营的逻辑名称。 */
+    public static final String BARRACKS_LOGICAL_ID = "barracks";
+
+    /** 发电厂生命值上限。 */
+    public static final int POWER_PLANT_MAX_HEALTH = 400;
+
+    /** 兵营生命值上限。 */
+    public static final int BARRACKS_MAX_HEALTH = 300;
+
+    /** 发电厂花费。 */
+    public static final int POWER_PLANT_COST = 200;
+
+    /** 兵营花费。 */
+    public static final int BARRACKS_COST = 300;
+
+    /** 发电厂生产所需逻辑帧。 */
+    public static final int POWER_PLANT_PRODUCTION_TICKS = 12;
+
+    /** 兵营生产所需逻辑帧。 */
+    public static final int BARRACKS_PRODUCTION_TICKS = 18;
+
+    /** 发电厂占地宽度。 */
+    public static final int POWER_PLANT_FOOTPRINT_WIDTH = 2;
+
+    /** 发电厂占地高度。 */
+    public static final int POWER_PLANT_FOOTPRINT_HEIGHT = 2;
+
+    /** 兵营占地宽度。 */
+    public static final int BARRACKS_FOOTPRINT_WIDTH = 2;
+
+    /** 兵营占地高度。 */
+    public static final int BARRACKS_FOOTPRINT_HEIGHT = 3;
+
+    /** 发电厂供电量。 */
+    public static final int POWER_PLANT_POWER_SUPPLIED = 100;
+
+    /** 兵营耗电量。 */
+    public static final int BARRACKS_POWER_CONSUMED = 10;
+
+    /**
+     * 发电厂在开局于第 0 帧入队后，可以发出 {@code PLACE} 的最早逻辑帧号。
+     *
+     * <p>入队当帧就会消耗一帧建造时间，因此可放置帧等于生产帧数。
+     */
+    public static final int POWER_PLANT_PLACE_TICK = POWER_PLANT_PRODUCTION_TICKS;
+
+    /** 在第 0 帧同时排队发电厂与兵营、并在 {@link #POWER_PLANT_PLACE_TICK} 放置发电厂后，可以放置兵营的最早逻辑帧号。 */
+    public static final int BARRACKS_PLACE_TICK =
+            POWER_PLANT_PRODUCTION_TICKS + BARRACKS_PRODUCTION_TICKS;
 
     private final int[] unitTypeIds;
     private final SyntheticUnitRules[] units;
@@ -169,7 +231,10 @@ public final class SyntheticRules implements Rules {
                         RIFLE_WEAPON_TYPE_ID,
                         1,
                         1,
-                        SOLDIER_PRODUCTION_TICKS);
+                        SOLDIER_PRODUCTION_TICKS,
+                        false,
+                        0,
+                        0);
         SyntheticWeaponRules rifle =
                 new SyntheticWeaponRules(
                         RIFLE_WEAPON_TYPE_ID,
@@ -195,6 +260,68 @@ public final class SyntheticRules implements Rules {
      */
     public static SyntheticRules instantCombat() {
         return combat(Fixed16.ZERO);
+    }
+
+    /**
+     * 返回包含侦察单位、发电厂、兵营与可直接生成的步兵的放置规则表。
+     *
+     * <p>发电厂占地 2×2 并供电 {@link #POWER_PLANT_POWER_SUPPLIED}；兵营占地 2×3 并耗电 {@link
+     * #BARRACKS_POWER_CONSUMED}。建筑生产完成后进入待放置队列。步兵（{@link #PLACEMENT_SOLDIER_TYPE_ID}）仍在合法空格直接生成。
+     *
+     * @return 规则表，永不为 {@code null}
+     */
+    public static SyntheticRules placement() {
+        SyntheticUnitRules plant =
+                new SyntheticUnitRules(
+                        POWER_PLANT_TYPE_ID,
+                        POWER_PLANT_LOGICAL_ID,
+                        POWER_PLANT_MAX_HEALTH,
+                        ARMOR_TYPE_ID,
+                        POWER_PLANT_COST,
+                        Fixed16.ZERO,
+                        UnitRules.NO_WEAPON,
+                        POWER_PLANT_FOOTPRINT_WIDTH,
+                        POWER_PLANT_FOOTPRINT_HEIGHT,
+                        POWER_PLANT_PRODUCTION_TICKS,
+                        true,
+                        POWER_PLANT_POWER_SUPPLIED,
+                        0);
+        SyntheticUnitRules barracks =
+                new SyntheticUnitRules(
+                        BARRACKS_TYPE_ID,
+                        BARRACKS_LOGICAL_ID,
+                        BARRACKS_MAX_HEALTH,
+                        ARMOR_TYPE_ID,
+                        BARRACKS_COST,
+                        Fixed16.ZERO,
+                        UnitRules.NO_WEAPON,
+                        BARRACKS_FOOTPRINT_WIDTH,
+                        BARRACKS_FOOTPRINT_HEIGHT,
+                        BARRACKS_PRODUCTION_TICKS,
+                        true,
+                        0,
+                        BARRACKS_POWER_CONSUMED);
+        SyntheticUnitRules soldier =
+                new SyntheticUnitRules(
+                        PLACEMENT_SOLDIER_TYPE_ID,
+                        SOLDIER_LOGICAL_ID,
+                        SOLDIER_MAX_HEALTH,
+                        ARMOR_TYPE_ID,
+                        SOLDIER_COST,
+                        Fixed16.ONE,
+                        UnitRules.NO_WEAPON,
+                        1,
+                        1,
+                        SOLDIER_PRODUCTION_TICKS,
+                        false,
+                        0,
+                        0);
+        return new SyntheticRules(
+                new SyntheticUnitRules[] {scout(Fixed16.ONE), plant, barracks, soldier},
+                new SyntheticWeaponRules[0],
+                new SyntheticArmorRules[] {
+                    SyntheticArmorRules.full(ARMOR_TYPE_ID, ARMOR_LOGICAL_ID)
+                });
     }
 
     @Override
@@ -275,7 +402,10 @@ public final class SyntheticRules implements Rules {
                 UnitRules.NO_WEAPON,
                 1,
                 1,
-                1);
+                1,
+                false,
+                0,
+                0);
     }
 
     /**
