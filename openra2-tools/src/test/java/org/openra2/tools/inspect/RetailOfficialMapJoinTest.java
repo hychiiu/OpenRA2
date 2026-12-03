@@ -151,8 +151,9 @@ final class RetailOfficialMapJoinTest {
                 visibleLobrdg26++;
             }
         }
-        assertTrue(visibleBridges > 0, "IsleLand 的低桥应当画出桥面，而不是因为空帧整段消失");
-        assertTrue(visibleBridges < 200, "低桥空白的完好或损毁帧不应回退成同一段桥面，实际画出 " + visibleBridges);
+        int midSpan = visibleBridges - visibleLobrdg26;
+        assertTrue(midSpan > 200, "IsleLand 中段低桥的空白覆层数据应改画该文件唯一可见桥面，实际中段 " + midSpan);
+        assertTrue(visibleBridges < 400, "低桥越界掩码和阴影空帧不应再回退成桥面叠画，实际画出 " + visibleBridges);
         assertTrue(visibleLobrdg26 < 50, "LOBRDG26 的高编号连接掩码不应被回退成整段桥面，实际画出 " + visibleLobrdg26);
     }
 

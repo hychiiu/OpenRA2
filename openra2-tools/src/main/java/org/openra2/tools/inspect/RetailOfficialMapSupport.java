@@ -56,6 +56,9 @@ public final class RetailOfficialMapSupport {
     /** 阴影精灵的绘制深度，保证画在物件之下、地形之上（地形走单独的通道）。 */
     public static final int SHADOW_Z = 0;
 
+    /** 原版把矿石覆层相对其他覆层再向下平移的屏幕像素。 */
+    static final int TIBERIUM_SCREEN_OFFSET_Y = 3;
+
     /** 阴影帧使用的调色盘：把原版阴影索引画成深色，避免误用剧场调色盘里的亮色。 */
     public static final AssetId SHADOW_PALETTE_ID = AssetId.of(AssetKind.PAL, "openra2-shadow.pal");
 
@@ -734,6 +737,14 @@ public final class RetailOfficialMapSupport {
                         // 高桥陆于较低的格子，绘制时再抬升四级；桥面完整跨段按单元格位置在四个互换帧里选一格。
                         elevation += 4;
                         frame = highBridgeFrame(frame, rx, ry);
+                    } else if (isLowWoodenBridge(typeName)) {
+                        frame = lowBridgeOverlayFrame(sprite.file, frame);
+                    }
+                    AssetId palette = RetailSceneAssets.TERRAIN_PALETTE_ID;
+                    int screenOffsetY = 0;
+                    if (isTiberiumOverlay(rules, typeName)) {
+                        palette = RetailSceneAssets.OVERLAY_PALETTE_ID;
+                        screenOffsetY = TIBERIUM_SCREEN_OFFSET_Y;
                     }
                     addObjectSprites(
                             placements,
@@ -742,7 +753,8 @@ public final class RetailOfficialMapSupport {
                             sprite,
                             frame,
                             elevation,
-                            RetailSceneAssets.TERRAIN_PALETTE_ID);
+                            palette,
+                            screenOffsetY);
                 }
             }
         }
@@ -913,6 +925,30 @@ public final class RetailOfficialMapSupport {
             int frame,
             int elevation,
             AssetId palette) {
+        addObjectSprites(placements, worldX, worldY, sprite, frame, elevation, palette, 0);
+    }
+
+    /**
+     * 在同一世界坐标叠画可选的阴影帧和主体帧，并可附加屏幕 Y 偏移。
+     *
+     * @param placements 目标列表
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param sprite 精灵
+     * @param frame 主体帧；覆层数据即帧号，该帧空白或越界时不绘制
+     * @param elevation 所在格的高度等级
+     * @param palette 调色盘
+     * @param screenOffsetY 画布中心对齐菱形顶点之后再向下平移的屏幕像素；矿石为 3，其余为 0
+     */
+    private static void addObjectSprites(
+            List<SpritePlacement> placements,
+            float worldX,
+            float worldY,
+            ResolvedSprite sprite,
+            int frame,
+            int elevation,
+            AssetId palette,
+            int screenOffsetY) {
         ShpFile shp = sprite.file;
         int body = resolveBodyFrame(shp, frame);
         if (body < 0) {
@@ -937,10 +973,19 @@ public final class RetailOfficialMapSupport {
                             shadow,
                             SHADOW_Z,
                             SHADOW_PALETTE_ID,
-                            elevation));
+                            elevation,
+                            screenOffsetY));
         }
         placements.add(
-                new SpritePlacement(worldX, worldY, shp.id(), body, OBJECT_Z, palette, elevation));
+                new SpritePlacement(
+                        worldX,
+                        worldY,
+                        shp.id(),
+                        body,
+                        OBJECT_Z,
+                        palette,
+                        elevation,
+                        screenOffsetY));
     }
 
     /**
@@ -954,6 +999,87 @@ public final class RetailOfficialMapSupport {
         return lower.startsWith("bridge")
                 && !lower.startsWith("bridgel")
                 && !lower.contains("lobrdg");
+    }
+
+    /**
+     * 判断覆层是否为低矮木桥或混凝土低桥段。
+     *
+     * @param typeName 覆层类型名
+     * @return 若是低桥返回 {@code true}
+     */
+    private static boolean isLowWoodenBridge(String typeName) {
+        return typeName.toLowerCase(Locale.ROOT).startsWith("lobrdg");
+    }
+
+    /**
+     * 为低桥选择一帧可画的主体。
+     *
+     * <p>低桥 {@code lobrdg*.tem} 画布通常只有第 1 帧有像素。中段跨格的覆层数据常写成 0、1、2：1 是可见桥面，0 和 2
+     * 对应空白帧。官方完整轨枕桥面来自这些覆层 SHP，而不是 IsoMapPack 里的木桥
+     * TMP。因此空白但未越界的数据要改用该文件唯一可见的主体帧，并且每个覆层格只画一次。超出帧数的数据（例如 {@code LOBRDG26} 的邻接掩码
+     * 10、11）不得回退成着陆块，否则会把大块桥面盖到陆地上。也不得把后半段阴影空帧一并回退成桥面，以免同一格叠画多次。
+     *
+     * @param shp 精灵
+     * @param frame 覆层数据中的帧号
+     * @return 用于绘制的帧号；不应绘制时为 {@code -1}
+     */
+    private static int lowBridgeOverlayFrame(ShpFile shp, int frame) {
+        if (frame >= 0 && frame < shp.frameCount() && !shp.isBlank(frame)) {
+            return frame;
+        }
+        int bodyEnd = bodyFrameEnd(shp);
+        if (frame >= 0 && frame < bodyEnd && shp.isBlank(frame)) {
+            return firstVisibleBodyFrame(shp);
+        }
+        return -1;
+    }
+
+    /**
+     * 返回主体帧的右开区间上界。偶数帧文件的后半段是阴影，不参与低桥空白数据的回退。
+     *
+     * @param shp 精灵
+     * @return 主体半区长度
+     */
+    private static int bodyFrameEnd(ShpFile shp) {
+        if ((shp.frameCount() & 1) == 0 && shp.frameCount() >= 2) {
+            return shp.frameCount() / 2;
+        }
+        return shp.frameCount();
+    }
+
+    /**
+     * 在主体半区（偶数帧文件的前半段）里找出第一帧有像素的画面。
+     *
+     * @param shp 精灵
+     * @return 帧号；没有可见主体时为 {@code -1}
+     */
+    private static int firstVisibleBodyFrame(ShpFile shp) {
+        int last = bodyFrameEnd(shp);
+        for (int i = 0; i < last; i++) {
+            if (!shp.isBlank(i)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * 判断覆层是否为矿石或宝石。规则里这类条目带 {@code Tiberium=yes}。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @param typeName 覆层类型名
+     * @return 若是矿石或宝石返回 {@code true}
+     */
+    private static boolean isTiberiumOverlay(IniDocument rules, String typeName) {
+        if (rules == null || typeName == null || typeName.isBlank()) {
+            return false;
+        }
+        Optional<IniSection> section = rules.section(typeName);
+        if (section.isEmpty()) {
+            return false;
+        }
+        String flag = section.get().get("Tiberium").orElse("").strip();
+        return flag.equalsIgnoreCase("yes") || flag.equals("1") || flag.equalsIgnoreCase("true");
     }
 
     /**
@@ -1133,8 +1259,8 @@ public final class RetailOfficialMapSupport {
     /**
      * 为覆层或地形物件选择一帧可画的主体。
      *
-     * <p>覆层数据就是帧号。低桥的 {@code lobrdg*.tem} 画布虽有六帧，官方文件通常只在第 1 帧写下桥面，第 0、2
-     * 帧（以及后半段阴影帧）是空的。把空白的前三帧回退到唯一有像素的桥面，会让同一段大尺寸桥面精灵在每条连接格上叠画三遍，预览里就会堆成杂乱木垛。该帧空白或越界时因此直接跳过；树木、箱子等物件的画面本来就在有像素的帧上，不受影响。
+     * <p>覆层数据就是帧号。低桥在调用本方法前已经由 {@link #lowBridgeOverlayFrame(ShpFile, int)}
+     * 把范围内的空白数据改成唯一可见桥面，越界掩码则保持为 {@code -1}。此处仍只接受有像素的帧，不会把阴影空帧回退成桥面。树木、箱子等物件的画面本来就在有像素的帧上，不受影响。
      *
      * @param shp 精灵
      * @param frame 覆层数据中的帧号

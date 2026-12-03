@@ -201,7 +201,7 @@ public final class IsoSceneBuilder {
                     camera.worldToScreen(
                             placement.worldX(), placement.worldY(), placement.elevation());
             float anchorX = top.x() - (width * zoom) / 2.0f;
-            float anchorY = top.y() - (height * zoom) / 2.0f;
+            float anchorY = top.y() - (height * zoom) / 2.0f + placement.screenOffsetY() * zoom;
             float sortY = anchorY + camera.elevationOffset(placement.elevation());
             if (plan != null) {
                 plan.addSprite(

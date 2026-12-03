@@ -22,7 +22,8 @@ import org.openra2.core.api.AssetKind;
  * conquer.mix} 的 {@code gi.shp}。盟军发电厂和兵营优先使用温带完成态 {@code gtpowr.shp} / {@code
  * gtpile.shp}；若本包没有剧院专用待机文件，则回退到 {@code generic.mix} 中第二个字母为 {@code g} 的 {@code ggpowr.shp} /
  * {@code ggpile.shp}，并叠画对应的 {@code ActiveAnim}。不得把雪地 {@code gapowr.shp} / {@code gapile.shp}
- * 当作温带验收图。只有完成态与活动动画都找不到时，才退回建造动画的落成帧。单位与建筑共用 {@code unittem.pal}。本类型只在运行时读取零售文件，不会把它们写入仓库。
+ * 当作温带验收图。只有完成态与活动动画都找不到时，才退回建造动画的落成帧。单位与建筑共用 {@code unittem.pal}，矿石等覆层使用 {@code
+ * temperat.pal}。本类型只在运行时读取零售文件，不会把它们写入仓库。
  */
 public final class RetailSceneAssets {
 
@@ -34,6 +35,9 @@ public final class RetailSceneAssets {
 
     /** 地形调色盘标识。 */
     public static final AssetId TERRAIN_PALETTE_ID = AssetId.of(AssetKind.PAL, "isotem.pal");
+
+    /** 覆层调色盘标识。温带矿石等覆层使用 {@code temperat.pal}，而不是地形盘。 */
+    public static final AssetId OVERLAY_PALETTE_ID = AssetId.of(AssetKind.PAL, "temperat.pal");
 
     /** 盟军大兵精灵标识。 */
     public static final AssetId GI_SPRITE_ID = AssetId.of(AssetKind.SHP, "gi.shp");
@@ -120,6 +124,7 @@ public final class RetailSceneAssets {
         List<RetailMixLibrary.LocatedEntry> used = new ArrayList<>();
         PalFile unitPalette = parsePalette(library, "unittem.pal", UNIT_PALETTE_ID, used);
         PalFile terrainPalette = parsePalette(library, "isotem.pal", TERRAIN_PALETTE_ID, used);
+        PalFile overlayPalette = parsePalette(library, "temperat.pal", OVERLAY_PALETTE_ID, used);
         TmpFile tileset = packTileset(library, used);
         ShpFile gi = parseSprite(library, "gi.shp", GI_SPRITE_ID, used);
         ResolvedBuilding powerPlant =
@@ -140,6 +145,7 @@ public final class RetailSceneAssets {
                 MemorySceneAssets.builder()
                         .addPalette(unitPalette)
                         .addPalette(terrainPalette)
+                        .addPalette(overlayPalette)
                         .addTileset(tileset)
                         .addSprite(gi)
                         .addSprite(powerPlant.sprite)
