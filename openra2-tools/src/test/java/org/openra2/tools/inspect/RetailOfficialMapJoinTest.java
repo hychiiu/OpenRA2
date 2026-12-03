@@ -152,6 +152,7 @@ final class RetailOfficialMapJoinTest {
             }
         }
         assertTrue(visibleBridges > 0, "IsleLand 的低桥应当画出桥面，而不是因为空帧整段消失");
+        assertTrue(visibleBridges < 200, "低桥空白的完好或损毁帧不应回退成同一段桥面，实际画出 " + visibleBridges);
         assertTrue(visibleLobrdg26 < 50, "LOBRDG26 的高编号连接掩码不应被回退成整段桥面，实际画出 " + visibleLobrdg26);
     }
 

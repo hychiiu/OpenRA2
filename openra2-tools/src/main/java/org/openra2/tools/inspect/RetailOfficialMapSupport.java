@@ -896,7 +896,7 @@ public final class RetailOfficialMapSupport {
      * @param worldX 世界 X
      * @param worldY 世界 Y
      * @param sprite 精灵
-     * @param frame 主体帧；空白或越界时，仅当编号落在前三个常见主体状态里才回退到第一帧有像素的画面，以免把桥面镂空，也不会把连接掩码误画成整段桥
+     * @param frame 主体帧；覆层数据即帧号，该帧空白或越界时不绘制
      * @param elevation 所在格的高度等级
      */
     private static void addObjectSprites(
@@ -1127,7 +1127,8 @@ public final class RetailOfficialMapSupport {
     /**
      * 为覆层或地形物件选择一帧可画的主体。
      *
-     * <p>低桥等剧场物件往往把完好、损伤、损毁写在前三帧，但本机资源可能只留下其中一帧有像素。编号落在这一范围内且该帧空白时，改用第一帧有画面的帧。超出这一范围的编号（例如连接掩码）在没有对应画面时不绘制，以免整片陆地被同一段桥面盖住。
+     * <p>覆层数据就是帧号。低桥的 {@code lobrdg*.tem} 画布虽有六帧，官方文件通常只在第 1 帧写下桥面，第 0、2
+     * 帧（以及后半段阴影帧）是空的。把空白的前三帧回退到唯一有像素的桥面，会让同一段大尺寸桥面精灵在每条连接格上叠画三遍，预览里就会堆成杂乱木垛。该帧空白或越界时因此直接跳过；树木、箱子等物件的画面本来就在有像素的帧上，不受影响。
      *
      * @param shp 精灵
      * @param frame 覆层数据中的帧号
@@ -1136,19 +1137,6 @@ public final class RetailOfficialMapSupport {
     private static int resolveBodyFrame(ShpFile shp, int frame) {
         if (frame >= 0 && frame < shp.frameCount() && !shp.isBlank(frame)) {
             return frame;
-        }
-        if (frame >= 0 && frame < 3) {
-            int last = Math.min(3, shp.frameCount());
-            for (int i = 0; i < last; i++) {
-                if (!shp.isBlank(i)) {
-                    return i;
-                }
-            }
-            for (int i = 0; i < shp.frameCount(); i++) {
-                if (!shp.isBlank(i)) {
-                    return i;
-                }
-            }
         }
         return -1;
     }
