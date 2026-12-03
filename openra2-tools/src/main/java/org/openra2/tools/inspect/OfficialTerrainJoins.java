@@ -138,25 +138,32 @@ final class OfficialTerrainJoins {
                 otherName = neighborEntries[i];
             }
         }
-        // 沙滩或岸线旁边的空洞不得改填成草，以免成片沙地被补成绿地。
-        if (sand > 0 && sand >= water && sand >= clear && sand >= shore) {
+        // 沙滩或岸线旁边的空洞不得改填成草，以免成片沙地被补成绿地。只要有陆地邻格，就不要填水面，以免平台或内陆出现水坑。
+        if (sand > 0 && sand >= clear && sand >= shore) {
             return firstSetFile(tilesets, tilesets.sandTile(), sandName);
         }
-        if (shore > 0 && shore >= water && shore >= clear) {
+        if (shore > 0 && shore >= clear) {
             return Optional.ofNullable(shoreName)
                     .or(() -> firstSetFile(tilesets, tilesets.shorePieces(), null));
         }
-        if (water > 0 && water >= clear && water >= green) {
-            return waterFill(tilesets, waterName);
-        }
         if (green > 0 && sand == 0 && shore == 0) {
-            return firstSetFile(tilesets, tilesets.greenTile(), greenName);
+            // 黄绿斑里的空洞要继续用邻格的 glat 画面，不能改填 green01 沙地或水面。
+            if (greenName != null) {
+                return Optional.of(greenName);
+            }
+            return firstSetFile(tilesets, tilesets.greenTile(), null);
         }
         if (clear > 0) {
-            return firstSetFile(tilesets, tilesets.clearTile(), clearName);
+            if (clearName != null) {
+                return Optional.of(clearName);
+            }
+            return firstSetFile(tilesets, tilesets.clearTile(), null);
         }
         if (otherName != null) {
             return Optional.of(otherName);
+        }
+        if (water > 0) {
+            return waterFill(tilesets, waterName);
         }
         return Optional.empty();
     }
@@ -269,7 +276,8 @@ final class OfficialTerrainJoins {
     }
 
     /**
-     * 按官方 LAT 规则在完整显示网格上重算过渡：先把连接块还原成底图块，再只对底图块按四个对角邻格改画过渡模板，且不改写节号。
+     * 按官方 LAT 规则在完整显示网格上重算过渡：先把连接块的节号还原成对应底图块，以便邻格判断连接关系，但保留格子上已经写下的连接块画面（例如温带 {@code glat}
+     * 的黄绿斑）。再只对底图块按四个对角邻格改画过渡模板，且不改写节号。没有对上过渡的格子继续画原来的连接块，避免把岛上成片的斑块抹成单一底图。
      *
      * @param fine 以原始显示坐标索引的网格，空洞为 {@code null}
      * @param tilesets 图块表
@@ -285,8 +293,8 @@ final class OfficialTerrainJoins {
                 if (cell == null || !LandAutoTiling.isClat(tilesets, cell.setIndex)) {
                     continue;
                 }
-                int lat = LandAutoTiling.latSet(tilesets, cell.setIndex);
-                replaceLatCell(cell, templates, tilesets, lat, 1, true);
+                // 只改节号：邻格仍把本格当成底图，但画面保留地图写下的连接块（黄绿斑等）。
+                cell.setIndex = LandAutoTiling.latSet(tilesets, cell.setIndex);
             }
         }
         for (int y = 0; y < height; y++) {
@@ -539,13 +547,13 @@ final class OfficialTerrainJoins {
     }
 
     /**
-     * 判断图块是否带有向上的立面附加图形。
+     * 判断图块是否带有立面附加图形。只要模板里有附加像素就补上，不按高度或 {@code extraY} 方向丢掉较短的立面，以免岩壁出现柱状缺口。
      *
      * @param tile 图块
-     * @return 若有足够高的附加图形返回 {@code true}
+     * @return 若有附加图形返回 {@code true}
      */
     private static boolean hasFace(TmpTile tile) {
-        return tile.extraHeight() >= 60 && tile.extraY() < 0;
+        return tile.hasExtraGraphics();
     }
 
     /**

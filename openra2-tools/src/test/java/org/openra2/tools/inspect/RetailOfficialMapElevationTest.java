@@ -96,12 +96,14 @@ final class RetailOfficialMapElevationTest {
 
         SpritePlacement elevatedObject = null;
         for (int i = 0; i < objects.size(); i++) {
-            if (objects.get(i).elevation() > 0) {
-                elevatedObject = objects.get(i);
+            SpritePlacement candidate = objects.get(i);
+            // 矿石还有额外的 3 像素下移，这里只验证高度抬升本身，所以跳过带屏幕偏移的物件。
+            if (candidate.elevation() > 0 && candidate.screenOffsetY() == 0) {
+                elevatedObject = candidate;
                 break;
             }
         }
-        assertNotNull(elevatedObject, "RiverRam 的覆层或树木应当落在非零高度的格子上");
+        assertNotNull(elevatedObject, "RiverRam 的树木或其他无额外屏幕偏移的物件应当落在非零高度的格子上");
         SpriteDraw objectDraw = spriteAt(plan, elevatedObject, assets, camera);
         ShpSprite sprite = assets.sprite(elevatedObject.sprite());
         ScreenPoint flatTop =
@@ -154,7 +156,10 @@ final class RetailOfficialMapElevationTest {
                 camera.worldToScreen(placement.worldX(), placement.worldY(), placement.elevation());
         float zoom = camera.zoom();
         float expectedX = top.x() - (sprite.width(placement.frame()) * zoom) / 2.0f;
-        float expectedY = top.y() - (sprite.height(placement.frame()) * zoom) / 2.0f;
+        float expectedY =
+                top.y()
+                        - (sprite.height(placement.frame()) * zoom) / 2.0f
+                        + placement.screenOffsetY() * zoom;
         List<SpriteDraw> sprites = plan.sprites();
         for (int i = 0; i < sprites.size(); i++) {
             SpriteDraw draw = sprites.get(i);

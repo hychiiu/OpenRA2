@@ -96,9 +96,10 @@ final class RetailOfficialMapJoinTest {
         assertTrue(green > 0, "IsleLand 应当保留成片 Green（剧场 LAT 沙地）底图，实际 " + green);
         assertEquals(0, clear, "IsleLand 没有空地草皮底图，空洞不应再填上 clear 色块");
         int transition = glat + dlat;
+        assertTrue(glat > 100, "IsleLand 岛上地图写下的 glat 黄绿斑应保留，实际 glat=" + glat);
         assertTrue(
-                transition < beach && transition < green,
-                "沙地与草地交界只应有一条较窄的过渡，实际 beach="
+                transition < green + beach,
+                "glat 斑块不应淹没整张地图，实际 beach="
                         + beach
                         + " green="
                         + green
@@ -152,9 +153,52 @@ final class RetailOfficialMapJoinTest {
             }
         }
         int midSpan = visibleBridges - visibleLobrdg26;
-        assertTrue(midSpan > 200, "IsleLand 中段低桥的空白覆层数据应改画该文件唯一可见桥面，实际中段 " + midSpan);
-        assertTrue(visibleBridges < 400, "低桥越界掩码和阴影空帧不应再回退成桥面叠画，实际画出 " + visibleBridges);
-        assertTrue(visibleLobrdg26 < 50, "LOBRDG26 的高编号连接掩码不应被回退成整段桥面，实际画出 " + visibleLobrdg26);
+        assertTrue(midSpan > 20, "IsleLand 低桥应画出覆层数据指向的非空白桥面，实际中段 " + midSpan);
+        assertTrue(visibleBridges < 250, "低桥空白帧、越界掩码和阴影空帧不应回退成桥面叠画，实际画出 " + visibleBridges);
+        assertEquals(
+                0, visibleLobrdg26, "编号 102 的覆层应按矿石池绘制，不得再画 LOBRDG26 着陆块，实际画出 " + visibleLobrdg26);
+    }
+
+    @Test
+    void isleLandDrawsOreTreesWithUnitPalette() throws IOException {
+        RetailOfficialMapSupport.Session session = load("IsleLand");
+        int trees = 0;
+        for (int i = 0; i < session.mapObjects().size(); i++) {
+            SpritePlacement sprite = session.mapObjects().get(i);
+            String name = sprite.sprite().name();
+            if (!name.contains("tibtre") || sprite.z() != RetailOfficialMapSupport.OBJECT_Z) {
+                continue;
+            }
+            trees++;
+            assertEquals(
+                    RetailSceneAssets.UNIT_PALETTE_ID,
+                    sprite.palette(),
+                    "矿树应使用单位调色盘，实际 " + sprite.palette());
+            assertEquals(
+                    RetailOfficialMapSupport.SPAWNS_TIBERIUM_SCREEN_OFFSET_Y,
+                    sprite.screenOffsetY(),
+                    "矿树应上移 16 像素，实际 " + sprite.screenOffsetY());
+        }
+        assertEquals(12, trees, "IsleLand 的 12 棵 TIBTRE 矿树都应画出，实际 " + trees);
+    }
+
+    @Test
+    void isleLandDrawsPooledOreOnGoldFields() throws IOException {
+        RetailOfficialMapSupport.Session session = load("IsleLand");
+        int ore = 0;
+        for (int i = 0; i < session.mapObjects().size(); i++) {
+            SpritePlacement sprite = session.mapObjects().get(i);
+            if (sprite.z() != RetailOfficialMapSupport.OBJECT_Z) {
+                continue;
+            }
+            String name = sprite.sprite().name();
+            if (name.startsWith("tib")
+                    && !name.startsWith("tibtre")
+                    && !name.startsWith("tiberian")) {
+                ore++;
+            }
+        }
+        assertTrue(ore > 500, "IsleLand 金黄矿区应按引擎矿石编号区间用 TIB 池图绘制，实际可见 " + ore);
     }
 
     @Test

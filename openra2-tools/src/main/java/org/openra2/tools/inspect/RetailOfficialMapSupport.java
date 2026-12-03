@@ -59,6 +59,9 @@ public final class RetailOfficialMapSupport {
     /** 原版把矿石覆层相对其他覆层再向下平移的屏幕像素。 */
     static final int TIBERIUM_SCREEN_OFFSET_Y = 3;
 
+    /** 矿树（{@code SpawnsTiberium}）相对单元格中心上移的屏幕像素。 */
+    static final int SPAWNS_TIBERIUM_SCREEN_OFFSET_Y = -16;
+
     /** 阴影帧使用的调色盘：把原版阴影索引画成深色，避免误用剧场调色盘里的亮色。 */
     public static final AssetId SHADOW_PALETTE_ID = AssetId.of(AssetKind.PAL, "openra2-shadow.pal");
 
@@ -715,6 +718,9 @@ public final class RetailOfficialMapSupport {
                     if (frame == OverlayPack.EMPTY) {
                         frame = 0;
                     }
+                    boolean tiberium = isEngineTiberium(type, typeName, rules);
+                    String imageName =
+                            tiberium ? tiberiumPoolImage(type, typeName, rules, rx, ry) : typeName;
                     ResolvedSprite sprite =
                             resolveSprite(
                                     library,
@@ -724,7 +730,7 @@ public final class RetailOfficialMapSupport {
                                     rules,
                                     art,
                                     profile,
-                                    typeName);
+                                    imageName);
                     if (sprite == null) {
                         skipped++;
                         continue;
@@ -733,16 +739,16 @@ public final class RetailOfficialMapSupport {
                     float worldX = IsoCoordinates.worldX(rx, ry, document.size());
                     float worldY = IsoCoordinates.worldY(rx, ry, document.size());
                     int elevation = elevationAt(grid, worldX, worldY);
-                    if (isHighBridge(typeName)) {
+                    if (!tiberium && isHighBridge(typeName)) {
                         // 高桥陆于较低的格子，绘制时再抬升四级；桥面完整跨段按单元格位置在四个互换帧里选一格。
                         elevation += 4;
                         frame = highBridgeFrame(frame, rx, ry);
-                    } else if (isLowWoodenBridge(typeName)) {
+                    } else if (!tiberium && isLowWoodenBridge(typeName)) {
                         frame = lowBridgeOverlayFrame(sprite.file, frame);
                     }
                     AssetId palette = RetailSceneAssets.TERRAIN_PALETTE_ID;
                     int screenOffsetY = 0;
-                    if (isTiberiumOverlay(rules, typeName)) {
+                    if (tiberium) {
                         palette = RetailSceneAssets.OVERLAY_PALETTE_ID;
                         screenOffsetY = TIBERIUM_SCREEN_OFFSET_Y;
                     }
@@ -797,6 +803,13 @@ public final class RetailOfficialMapSupport {
                 terrainObjects++;
                 float worldX = IsoCoordinates.worldX(isoX, isoY, document.size());
                 float worldY = IsoCoordinates.worldY(isoX, isoY, document.size());
+                AssetId palette = RetailSceneAssets.TERRAIN_PALETTE_ID;
+                int screenOffsetY = 0;
+                if (isSpawnsTiberium(rules, typeName)) {
+                    // 矿树走单位调色盘，并把落点上移 16 像素，与游戏 TerrainClass::Draw_It 一致。
+                    palette = RetailSceneAssets.UNIT_PALETTE_ID;
+                    screenOffsetY = SPAWNS_TIBERIUM_SCREEN_OFFSET_Y;
+                }
                 addObjectSprites(
                         placements,
                         worldX,
@@ -804,7 +817,8 @@ public final class RetailOfficialMapSupport {
                         sprite,
                         0,
                         elevationAt(grid, worldX, worldY),
-                        RetailSceneAssets.TERRAIN_PALETTE_ID);
+                        palette,
+                        screenOffsetY);
             }
         }
         loadStructures(
@@ -1014,10 +1028,9 @@ public final class RetailOfficialMapSupport {
     /**
      * 为低桥选择一帧可画的主体。
      *
-     * <p>低桥 {@code lobrdg*.tem} 画布通常只有第 1 帧有像素。中段跨格的覆层数据常写成 0、1、2：1 是可见桥面，0 和 2
-     * 对应空白帧。官方完整轨枕桥面来自这些覆层 SHP，而不是 IsoMapPack 里的木桥
-     * TMP。因此空白但未越界的数据要改用该文件唯一可见的主体帧，并且每个覆层格只画一次。超出帧数的数据（例如 {@code LOBRDG26} 的邻接掩码
-     * 10、11）不得回退成着陆块，否则会把大块桥面盖到陆地上。也不得把后半段阴影空帧一并回退成桥面，以免同一格叠画多次。
+     * <p>低桥 {@code lobrdg*.tem} 画布通常只有第 1 帧有像素，画布比单格菱形大，一块可见桥面已经盖住相邻格子。中段覆层数据常写成 0、1、2：只有非空白帧（多为
+     * 1）应当画出来；0 和 2
+     * 对应空白帧，正是留给邻格大图遮盖的空位。把空白数据回退成可见主体帧，会让每格都叠画同一张大图，桥面变得杂乱。超出帧数的连接掩码和后半段阴影空帧同样不画。破损件的可见残骸帧仍按其数据绘制，但空白数据不得回退。
      *
      * @param shp 精灵
      * @param frame 覆层数据中的帧号
@@ -1027,49 +1040,9 @@ public final class RetailOfficialMapSupport {
         if (frame >= 0 && frame < shp.frameCount() && !shp.isBlank(frame)) {
             return frame;
         }
-        int bodyEnd = bodyFrameEnd(shp);
-        if (frame >= 0 && frame < bodyEnd && shp.isBlank(frame)) {
-            return firstVisibleBodyFrame(shp);
-        }
         return -1;
     }
 
-    /**
-     * 返回主体帧的右开区间上界。偶数帧文件的后半段是阴影，不参与低桥空白数据的回退。
-     *
-     * @param shp 精灵
-     * @return 主体半区长度
-     */
-    private static int bodyFrameEnd(ShpFile shp) {
-        if ((shp.frameCount() & 1) == 0 && shp.frameCount() >= 2) {
-            return shp.frameCount() / 2;
-        }
-        return shp.frameCount();
-    }
-
-    /**
-     * 在主体半区（偶数帧文件的前半段）里找出第一帧有像素的画面。
-     *
-     * @param shp 精灵
-     * @return 帧号；没有可见主体时为 {@code -1}
-     */
-    private static int firstVisibleBodyFrame(ShpFile shp) {
-        int last = bodyFrameEnd(shp);
-        for (int i = 0; i < last; i++) {
-            if (!shp.isBlank(i)) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * 判断覆层是否为矿石或宝石。规则里这类条目带 {@code Tiberium=yes}。
-     *
-     * @param rules 规则文档，可为 {@code null}
-     * @param typeName 覆层类型名
-     * @return 若是矿石或宝石返回 {@code true}
-     */
     private static boolean isTiberiumOverlay(IniDocument rules, String typeName) {
         if (rules == null || typeName == null || typeName.isBlank()) {
             return false;
@@ -1080,6 +1053,110 @@ public final class RetailOfficialMapSupport {
         }
         String flag = section.get().get("Tiberium").orElse("").strip();
         return flag.equalsIgnoreCase("yes") || flag.equals("1") || flag.equalsIgnoreCase("true");
+    }
+
+    /**
+     * 判断地形物件是否为会生长矿石的矿树。这类物件要用单位调色盘绘制。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @param typeName 类型名
+     * @return 若规则写了 {@code SpawnsTiberium} 返回 {@code true}
+     */
+    private static boolean isSpawnsTiberium(IniDocument rules, String typeName) {
+        if (rules == null || typeName == null || typeName.isBlank()) {
+            return false;
+        }
+        Optional<IniSection> section = rules.section(typeName);
+        if (section.isEmpty()) {
+            return false;
+        }
+        String flag = section.get().get("SpawnsTiberium").orElse("").strip();
+        return flag.equalsIgnoreCase("yes") || flag.equals("1") || flag.equalsIgnoreCase("true");
+    }
+
+    /**
+     * 判断该覆层在引擎里是否按矿石或宝石绘制。
+     *
+     * <p>游戏在画覆层时用固定的编号区间识别矿种，而不是只看规则里的类型名。红色警戒 2 与尤里的复仇里矿石（Riparius）是 102–121，宝石是 28–39，另外两类是
+     * 127–146 与 147–166。单元格上的覆层数据是生长阶段（0–11）。IsleLand 上大片金黄矿区的编号落在 102 一段；规则表虽把 102 写成 {@code
+     * LOBRDG26}，但数据形态是矿石密度，官方渲染也按矿石池画出。规则里标了 {@code Tiberium=yes} 的条目（例如 {@code TIB3_19}）同样按矿石处理。
+     *
+     * @param typeId 覆层类型编号
+     * @param typeName 类型名
+     * @param rules 规则文档，可为 {@code null}
+     * @return 若应按矿石或宝石绘制返回 {@code true}
+     */
+    private static boolean isEngineTiberium(int typeId, String typeName, IniDocument rules) {
+        if (isRipariusId(typeId)
+                || isCruentusId(typeId)
+                || isViniferaId(typeId)
+                || isAboreusId(typeId)) {
+            return true;
+        }
+        return isTiberiumOverlay(rules, typeName);
+    }
+
+    private static boolean isRipariusId(int typeId) {
+        return typeId >= 102 && typeId <= 121;
+    }
+
+    private static boolean isCruentusId(int typeId) {
+        return typeId >= 28 && typeId <= 39;
+    }
+
+    private static boolean isViniferaId(int typeId) {
+        return typeId >= 127 && typeId <= 146;
+    }
+
+    private static boolean isAboreusId(int typeId) {
+        return typeId >= 147 && typeId <= 166;
+    }
+
+    /**
+     * 为矿石或宝石选择池中的图像名。平坦格按 {@code (rx * ry) % 12} 在 12 张池图里取一张；图块本身只用来区分矿种，不直接决定画面。
+     *
+     * @param typeId 覆层类型编号
+     * @param typeName 类型名
+     * @param rules 规则文档，可为 {@code null}
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @return 逻辑图像名，永不为 {@code null}
+     */
+    private static String tiberiumPoolImage(
+            int typeId, String typeName, IniDocument rules, int isoX, int isoY) {
+        int index = (isoX * isoY) % 12 + 1;
+        if (isRipariusId(typeId)) {
+            return "TIB" + twoDigits(index);
+        }
+        if (isCruentusId(typeId)) {
+            return "GEM" + twoDigits(index);
+        }
+        if (isViniferaId(typeId)) {
+            return "TIB2_" + twoDigits(index);
+        }
+        if (isAboreusId(typeId)) {
+            return "TIB3_" + twoDigits(index);
+        }
+        if (rules != null) {
+            Optional<IniSection> section = rules.section(typeName);
+            if (section.isPresent()) {
+                String image = section.get().get("Image").orElse("").strip();
+                if (!image.isEmpty()) {
+                    return image;
+                }
+            }
+        }
+        return typeName;
+    }
+
+    /**
+     * 把 1–12 格式化成两位数字。
+     *
+     * @param value 数值
+     * @return 两位文本
+     */
+    private static String twoDigits(int value) {
+        return value < 10 ? "0" + value : Integer.toString(value);
     }
 
     /**
@@ -1626,6 +1703,90 @@ public final class RetailOfficialMapSupport {
                                 0);
             }
         }
+        replaceInlandWaterHoles(fine, size, tilesets, templates);
+    }
+
+    /**
+     * 把四周等距邻格都是陆地、自身却是水面的格子改回邻格地面。矩形邻格误判会把岛上 65535 空洞填成水面，官方同位置是沙地或草地。
+     *
+     * @param fine 显示网格
+     * @param size 地图尺寸
+     * @param tilesets 图块表
+     * @param templates 模板
+     */
+    private static void replaceInlandWaterHoles(
+            OfficialTerrainJoins.LatCell[][] fine,
+            MapSize size,
+            TheaterTilesets tilesets,
+            Map<String, TmpFile> templates) {
+        int[] dx = {1, 1, -1, -1, 2, -2, 0, 0};
+        int[] dy = {1, -1, 1, -1, 0, 0, 2, -2};
+        for (int rawY = 0; rawY < fine.length; rawY++) {
+            for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
+                if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
+                    continue;
+                }
+                OfficialTerrainJoins.LatCell existing = fine[rawY][rawX];
+                if (existing == null
+                        || existing.entryName == null
+                        || !isWaterTileName(existing.entryName)) {
+                    continue;
+                }
+                String landName = null;
+                int landSet = -1;
+                boolean waterNeighbor = false;
+                for (int i = 0; i < 8; i++) {
+                    int nx = rawX + dx[i];
+                    int ny = rawY + dy[i];
+                    if (ny < 0
+                            || nx < 0
+                            || ny >= fine.length
+                            || nx >= fine[ny].length
+                            || fine[ny][nx] == null
+                            || fine[ny][nx].entryName == null) {
+                        continue;
+                    }
+                    OfficialTerrainJoins.LatCell neighbor = fine[ny][nx];
+                    if (isWaterTileName(neighbor.entryName)) {
+                        waterNeighbor = true;
+                        break;
+                    }
+                    if (landName == null) {
+                        landName = neighbor.entryName;
+                        landSet = neighbor.setIndex;
+                    }
+                }
+                if (waterNeighbor || landName == null) {
+                    continue;
+                }
+                TmpFile tmp = templates.get(landName);
+                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                    continue;
+                }
+                int useSet = landSet >= 0 ? landSet : setIndexOfName(tilesets, landName);
+                fine[rawY][rawX] =
+                        new OfficialTerrainJoins.LatCell(
+                                existing.worldX,
+                                existing.worldY,
+                                useSet,
+                                landName,
+                                0,
+                                existing.height,
+                                0,
+                                0);
+            }
+        }
+    }
+
+    /**
+     * 判断条目是否为水面图块（不含岸线、水桥或水崖）。
+     *
+     * @param name 条目名
+     * @return 若是水面返回 {@code true}
+     */
+    private static boolean isWaterTileName(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.startsWith("water");
     }
 
     /**
