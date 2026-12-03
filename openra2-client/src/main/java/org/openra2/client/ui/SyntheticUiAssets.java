@@ -2,6 +2,7 @@ package org.openra2.client.ui;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import org.openra2.assets.pal.PalFile;
 import org.openra2.assets.shp.ShpFile;
 import org.openra2.core.api.AssetId;
@@ -123,6 +124,23 @@ public final class SyntheticUiAssets {
                 .addSprite(icons())
                 .addSprite(pixels())
                 .build();
+    }
+
+    /**
+     * 把合成侧边栏所用的调色盘与界面精灵注册到已有资源表中，不覆盖世界地形或单位精灵。
+     *
+     * @param builder 资源表构建器，不得为 {@code null}
+     * @return 同一构建器，永不为 {@code null}
+     * @throws NullPointerException 若 {@code builder} 为 {@code null}
+     * @throws IllegalArgumentException 若某一界面标识已被注册
+     */
+    public static MemorySceneAssets.Builder addChrome(MemorySceneAssets.Builder builder) {
+        Objects.requireNonNull(builder, "builder");
+        return builder.addPalette(palette())
+                .addSprite(panel())
+                .addSprite(font())
+                .addSprite(icons())
+                .addSprite(pixels());
     }
 
     /**

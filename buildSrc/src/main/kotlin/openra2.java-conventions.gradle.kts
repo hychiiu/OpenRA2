@@ -35,6 +35,8 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // 解析零售 ra2.mix（约 269 MiB）及其内嵌包时需要足够堆内存。
+    maxHeapSize = "2g"
     testLogging {
         events("passed", "skipped", "failed")
     }

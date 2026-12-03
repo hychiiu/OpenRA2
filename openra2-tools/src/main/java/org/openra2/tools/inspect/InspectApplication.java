@@ -28,7 +28,10 @@ import org.openra2.renderer.api.RenderException;
 /**
  * OpenRA2 资源查看器的命令行入口。
  *
- * <p>本工具只读取调用方指定的文件，用于检查自有或合成夹具，不会搜索或捆绑原版游戏资源。从 MIX 中取出某个条目时，把路径写成 {@code 容器.mix::条目名}。
+ * <p>本工具默认只读取调用方指定的文件，用于检查自有或合成夹具，不会把原版游戏资源打包进仓库。{@code retail-png} 与 {@code sim-png --retail}
+ * 会在本机查找零售目录（环境变量 {@code OPENRA2_RETAIL}、系统属性 {@code openra2.retail}、{@code
+ * openra2-local.properties} 或默认的 {@code /workspace/yr-retail}），运行时读取其中的 MIX，找不到时失败并说明原因。从 MIX
+ * 中取出某个条目时，把路径写成 {@code 容器.mix::条目名}。
  *
  * <pre>
  * 用法:
@@ -43,9 +46,10 @@ import org.openra2.renderer.api.RenderException;
  *   inspect aud-info &lt;aud文件&gt;
  *   inspect scene-png &lt;输出png&gt; [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]
  *   inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]
- *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]
+ *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录]
  *   inspect sidebar-png &lt;输出png&gt; [与 sim-png 相同的可选参数]
  *   inspect place-png &lt;输出png&gt; [与 sim-png 相同的可选参数，默认场景 place 并叠画侧边栏]
+ *   inspect retail-png &lt;输出png&gt; [与 sim-png 相同的可选参数，默认场景 place、叠画侧边栏并加载本机原版 TMP/SHP/PAL]
  *   inspect save-roundtrip &lt;输出文件&gt; [--scenario move|path|attack|produce|place] [--ticks 帧数] [--continue-ticks 续步帧数]
  *   inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]
  *   inspect mission-png &lt;输出png&gt; [--mission first-strike|recon] [--ticks 帧数] [--width 宽] [--height 高]
@@ -127,6 +131,7 @@ public final class InspectApplication {
                 case "sim-png" -> new SimPngCommand().run(args, out);
                 case "sidebar-png" -> new SimPngCommand().run(withSidebarFlag(args), out);
                 case "place-png" -> new SimPngCommand().run(withPlaceFlags(args), out);
+                case "retail-png" -> new SimPngCommand().run(withRetailFlags(args), out);
                 case "save-roundtrip" -> new SaveRoundtripCommand().run(args, out);
                 case "audio-cues" -> new AudioCuesCommand().run(args, out);
                 case "mission-png" -> new MissionPngCommand().run(args, out);
@@ -649,6 +654,64 @@ public final class InspectApplication {
         return rewritten;
     }
 
+    /**
+     * 把 retail-png 改写为带原版资源开关的 sim-png 参数。
+     *
+     * <p>默认场景为 place、叠画侧边栏，并使用更大的视口。若调用方已经指定了这些参数，则保留已有值。
+     *
+     * @param args 原始参数
+     * @return 改写后的参数
+     */
+    private static String[] withRetailFlags(String[] args) {
+        boolean hasScenario = false;
+        boolean hasSidebar = false;
+        boolean hasRetail = false;
+        boolean hasWidth = false;
+        boolean hasHeight = false;
+        for (int i = 1; i < args.length; i++) {
+            if ("--scenario".equals(args[i])) {
+                hasScenario = true;
+            } else if ("--sidebar".equals(args[i])) {
+                hasSidebar = true;
+            } else if ("--retail".equals(args[i]) || "--retail-dir".equals(args[i])) {
+                hasRetail = true;
+            } else if ("--width".equals(args[i])) {
+                hasWidth = true;
+            } else if ("--height".equals(args[i])) {
+                hasHeight = true;
+            }
+        }
+        int extra =
+                (hasScenario ? 0 : 2)
+                        + (hasSidebar ? 0 : 1)
+                        + (hasRetail ? 0 : 1)
+                        + (hasWidth ? 0 : 2)
+                        + (hasHeight ? 0 : 2);
+        String[] rewritten = new String[args.length + extra];
+        rewritten[0] = "sim-png";
+        System.arraycopy(args, 1, rewritten, 1, args.length - 1);
+        int index = args.length;
+        if (!hasScenario) {
+            rewritten[index++] = "--scenario";
+            rewritten[index++] = "place";
+        }
+        if (!hasSidebar) {
+            rewritten[index++] = "--sidebar";
+        }
+        if (!hasRetail) {
+            rewritten[index++] = "--retail";
+        }
+        if (!hasWidth) {
+            rewritten[index++] = "--width";
+            rewritten[index++] = Integer.toString(SimPngCommand.DEFAULT_RETAIL_WIDTH);
+        }
+        if (!hasHeight) {
+            rewritten[index++] = "--height";
+            rewritten[index++] = Integer.toString(SimPngCommand.DEFAULT_RETAIL_HEIGHT);
+        }
+        return rewritten;
+    }
+
     private static void printUsage(PrintWriter writer) {
         writer.println("OpenRA2 资源查看器");
         writer.println("用法:");
@@ -666,9 +729,11 @@ public final class InspectApplication {
                 "  inspect scene-png <输出png> [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println("  inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println(
-                "  inspect sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
+                "  inspect sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录]");
         writer.println("  inspect sidebar-png <输出png> [与 sim-png 相同的可选参数]");
         writer.println("  inspect place-png <输出png> [与 sim-png 相同的可选参数，默认场景 place 并叠画侧边栏]");
+        writer.println(
+                "  inspect retail-png <输出png> [与 sim-png 相同的可选参数，默认场景 place、叠画侧边栏并用本机原版 TMP/SHP/PAL]");
         writer.println(
                 "  inspect save-roundtrip <输出文件> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--continue-ticks 续步帧数]");
         writer.println("  inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]");
@@ -678,7 +743,7 @@ public final class InspectApplication {
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
         writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
         writer.println(
-                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce/place）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。place-png 默认跑放置场景并叠画侧边栏。");
+                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce/place）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。place-png 默认跑放置场景并叠画侧边栏。retail-png 或 sim-png --retail 会从本机原版资源读取温带 TMP、单位/建筑 SHP 与调色盘；缺少零售目录时失败，不会退回合成绿格子。资源目录由 OPENRA2_RETAIL、openra2.retail、openra2-local.properties 或 /workspace/yr-retail 决定。");
         writer.println("save-roundtrip 写出再读回二进制存档并校验校验和；audio-cues 用记录式引擎列出声音提示，不打开声卡。");
         writer.println("mission-png 跑完一条合成任务并报告胜负；lockstep-png 用两个独立模拟做进程内锁步对账后导出画面。");
     }

@@ -15,7 +15,8 @@ import org.openra2.core.api.AssetKind;
  * 已解析的 TS/RA2 TMP 地形模板。
  *
  * <p>文件头为 16 字节：横向图块数、纵向图块数、单个图块像素宽、单个图块像素高。RA2 单元格为 60×30，TS 为 48×24。随后是 {@code tilesX * tilesY}
- * 个小端 32 位偏移，0 表示该网格位置没有图块。每个非空图块以 52 字节图块头开始，然后是菱形打包的主体像素，再按标志位可选地跟 Z 数据与矩形附加图形。
+ * 个小端 32 位偏移，0 表示该网格位置没有图块。每个非空图块以 52 字节图块头开始，然后是菱形打包的主体像素，再按标志位可选地跟 Z
+ * 数据与矩形附加图形。原版编码器在未使用的附加图形字段里常填 {@code 0xCDCDCDCD}；没有附加图形标志时把这些值视为 0。
  */
 public final class TmpFile {
 
@@ -387,18 +388,12 @@ public final class TmpFile {
                                 + "："
                                 + fileId.name());
             }
-        } else if (extraWidth < 0 || extraHeight < 0) {
-            throw new AssetFormatException(
-                    "图块 "
-                            + column
-                            + ","
-                            + row
-                            + " 的附加尺寸为负: "
-                            + extraWidth
-                            + "x"
-                            + extraHeight
-                            + "："
-                            + fileId.name());
+        } else {
+            // 原版 TMP 常用 0xCDCDCDCD 填充未使用的附加图形字段。
+            extraX = 0;
+            extraY = 0;
+            extraWidth = 0;
+            extraHeight = 0;
         }
         int packedLength = IsoDiamondLayout.packedLength(tileWidth, tileHeight);
         byte[] packed;

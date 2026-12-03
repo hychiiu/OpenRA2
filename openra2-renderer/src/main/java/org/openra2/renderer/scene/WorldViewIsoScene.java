@@ -12,7 +12,8 @@ import org.openra2.renderer.api.FixedConversions;
  * 把只读 {@link WorldView} 转成等距场景描述。
  *
  * <p>本类型只依赖核心快照契约与渲染资源标识，不引用 {@code openra2-simulation} 的实现。地形使用单元格上的 {@link MapView#terrainId(int,
- * int)} 作为模板列下标；1×1 存活实体放到其定点世界坐标对应的浮点位置上，多格建筑则在占地矩形的每一个单元格上各放一个精灵。尚未命中的弹道同样使用定点世界坐标。
+ * int)} 映射到模板列。1×1 存活实体放到其定点世界坐标对应的浮点位置上。默认的四参数入口会在多格建筑的每一个单元格上各放一个精灵，以保持历史行为；{@link
+ * #from(WorldView, IsoSceneBinding)} 可以改为按单位类型选择 SHP，并让一座多格建筑只在占地矩形的几何中心放一个精灵。尚未命中的弹道同样使用定点世界坐标。
  */
 public final class WorldViewIsoScene {
 
@@ -31,18 +32,34 @@ public final class WorldViewIsoScene {
      */
     public static IsoScene from(
             WorldView world, AssetId tileset, AssetId palette, AssetId unitSprite) {
+        return from(world, IsoSceneBinding.uniform(tileset, palette, unitSprite));
+    }
+
+    /**
+     * 用绑定中的地形、调色盘和按类型精灵装配场景。
+     *
+     * @param world 只读快照，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @return 场景，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public static IsoScene from(WorldView world, IsoSceneBinding binding) {
         Objects.requireNonNull(world, "world");
-        Objects.requireNonNull(tileset, "tileset");
-        Objects.requireNonNull(palette, "palette");
-        Objects.requireNonNull(unitSprite, "unitSprite");
+        Objects.requireNonNull(binding, "binding");
         IsoScene.Builder builder = IsoScene.builder();
         MapView map = world.map();
         for (int cellY = 0; cellY < map.height(); cellY++) {
             for (int cellX = 0; cellX < map.width(); cellX++) {
-                int terrainId = map.terrainId(cellX, cellY);
-                int tileColumn = terrainId < 0 ? 0 : terrainId;
+                int tileColumn = binding.tileColumn(map.terrainId(cellX, cellY));
                 builder.addCell(
-                        new CellPlacement(cellX, cellY, tileset, tileColumn, 0, 0, palette));
+                        new CellPlacement(
+                                cellX,
+                                cellY,
+                                binding.tileset(),
+                                tileColumn,
+                                0,
+                                0,
+                                binding.terrainPalette()));
             }
         }
         int[] entityIds = world.entityIds();
@@ -51,33 +68,34 @@ public final class WorldViewIsoScene {
             if (!entity.isAlive()) {
                 continue;
             }
-            addEntitySprites(builder, entity, unitSprite, palette);
+            addEntitySprites(builder, entity, binding);
         }
         int[] projectileIds = world.projectileIds();
+        IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
         for (int i = 0; i < projectileIds.length; i++) {
             ProjectileView projectile = world.projectile(projectileIds[i]);
             builder.addSprite(
                     new SpritePlacement(
                             FixedConversions.toFloat(projectile.x()),
                             FixedConversions.toFloat(projectile.y()),
-                            unitSprite,
-                            0,
+                            projectileChoice.sprite(),
+                            projectileChoice.frame(),
                             1,
-                            palette));
+                            projectileChoice.palette()));
         }
         return builder.build();
     }
 
     /**
-     * 为存活实体追加精灵：1×1 单位使用当前世界坐标，多格建筑覆盖整个占地矩形。
+     * 为存活实体追加精灵：1×1 单位使用当前世界坐标；多格建筑按绑定选择按格盖章或只在占地中心放一个 SHP。
      *
      * @param builder 场景构建器
      * @param entity 实体
-     * @param unitSprite 精灵标识
-     * @param palette 调色盘标识
+     * @param binding 资源绑定
      */
     private static void addEntitySprites(
-            IsoScene.Builder builder, EntityView entity, AssetId unitSprite, AssetId palette) {
+            IsoScene.Builder builder, EntityView entity, IsoSceneBinding binding) {
+        IsoSceneBinding.SpriteChoice choice = binding.choiceFor(entity);
         int width = entity.footprintWidth();
         int height = entity.footprintHeight();
         if (width == 1 && height == 1) {
@@ -85,19 +103,32 @@ public final class WorldViewIsoScene {
                     new SpritePlacement(
                             FixedConversions.toFloat(entity.x()),
                             FixedConversions.toFloat(entity.y()),
-                            unitSprite,
-                            0,
+                            choice.sprite(),
+                            choice.frame(),
                             1,
-                            palette));
+                            choice.palette()));
             return;
         }
         int originX = entity.occupiedCellX();
         int originY = entity.occupiedCellY();
+        if (binding.singleSpriteBuildings()) {
+            float worldX = originX + (width - 1) * 0.5f;
+            float worldY = originY + (height - 1) * 0.5f;
+            builder.addSprite(
+                    new SpritePlacement(
+                            worldX, worldY, choice.sprite(), choice.frame(), 1, choice.palette()));
+            return;
+        }
         for (int cellY = originY; cellY < originY + height; cellY++) {
             for (int cellX = originX; cellX < originX + width; cellX++) {
                 builder.addSprite(
                         new SpritePlacement(
-                                (float) cellX, (float) cellY, unitSprite, 0, 1, palette));
+                                (float) cellX,
+                                (float) cellY,
+                                choice.sprite(),
+                                choice.frame(),
+                                1,
+                                choice.palette()));
             }
         }
     }

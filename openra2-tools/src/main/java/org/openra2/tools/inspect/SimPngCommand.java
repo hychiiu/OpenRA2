@@ -5,6 +5,8 @@ import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import org.openra2.assets.retail.RetailMixLibrary;
+import org.openra2.assets.retail.RetailPaths;
 import org.openra2.client.ui.SnapshotUserInterface;
 import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.core.api.CommandBatch;
@@ -20,6 +22,8 @@ import org.openra2.renderer.scene.ArgbPng;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoScene;
 import org.openra2.renderer.scene.IsoSceneBuilder;
+import org.openra2.renderer.scene.MemorySceneAssets;
+import org.openra2.renderer.scene.RetailSceneAssets;
 import org.openra2.renderer.scene.SceneAssets;
 import org.openra2.renderer.scene.SyntheticIsoScenes;
 import org.openra2.renderer.scene.WorldViewIsoScene;
@@ -34,7 +38,8 @@ import org.openra2.sim.scenario.SyntheticWorldSpec;
  *
  * <p>默认场景 {@code move} 在 5×5 合成地图上把玩家 0 的单位从 (1, 1) 移动到 (3, 3)。{@code path} 展示绕开墙壁的寻路，{@code
  * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成，{@code place} 展示建筑生产完成后的放置。渲染只读取 {@link
- * WorldView}，不依赖模拟模块的可变状态。加上 {@code --sidebar} 后，会把由快照生成的侧边栏按缩放 1 叠画到画面右侧。
+ * WorldView}，不依赖模拟模块的可变状态。加上 {@code --sidebar} 后，会把由快照生成的侧边栏按缩放 1 叠画到画面右侧。加上 {@code --retail}
+ * 后，地形和单位/建筑改用本机原版 TMP/SHP/PAL；找不到零售目录时直接失败，不会退回绿格子和红色十字。
  */
 public final class SimPngCommand {
 
@@ -46,6 +51,12 @@ public final class SimPngCommand {
 
     /** 默认缩放。 */
     public static final float DEFAULT_ZOOM = 1.0f;
+
+    /** 原版预览默认宽度，给多格建筑留出画布。 */
+    public static final int DEFAULT_RETAIL_WIDTH = 960;
+
+    /** 原版预览默认高度。 */
+    public static final int DEFAULT_RETAIL_HEIGHT = 720;
 
     /** 默认移动目标单元格 X。 */
     public static final int DEFAULT_DEST_X = 3;
@@ -66,7 +77,7 @@ public final class SimPngCommand {
      * 运行合成模拟并写出 PNG。
      *
      * <p>用法：{@code sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数]
-     * [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]}
+     * [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录]}
      *
      * @param args 完整命令行，第一项为 {@code sim-png}
      * @param out 标准输出，不得为 {@code null}
@@ -91,16 +102,34 @@ public final class SimPngCommand {
             simulation.step(options.batchForTick(frame, initial));
         }
         WorldView world = simulation.view();
-        SceneAssets assets =
-                options.sidebar
-                        ? SyntheticUiAssets.worldAndUiAssets()
-                        : SyntheticIsoScenes.assets();
-        IsoScene scene =
-                WorldViewIsoScene.from(
-                        world,
-                        SyntheticIsoScenes.TILESET_ID,
-                        SyntheticIsoScenes.PALETTE_ID,
-                        SyntheticIsoScenes.SPRITE_ID);
+        SceneAssets assets;
+        IsoScene scene;
+        List<RetailMixLibrary.LocatedEntry> retailEntries = List.of();
+        if (options.retail) {
+            Path directory =
+                    options.retailDir == null
+                            ? RetailPaths.require()
+                            : RetailPaths.require(options.retailDir);
+            RetailSceneAssets.Bundle bundle = RetailSceneAssets.load(directory);
+            retailEntries = bundle.entries();
+            MemorySceneAssets worldAssets = bundle.assets();
+            assets =
+                    options.sidebar
+                            ? SyntheticUiAssets.addChrome(worldAssets.toBuilder()).build()
+                            : worldAssets;
+            scene = WorldViewIsoScene.from(world, bundle.binding());
+        } else {
+            assets =
+                    options.sidebar
+                            ? SyntheticUiAssets.worldAndUiAssets()
+                            : SyntheticIsoScenes.assets();
+            scene =
+                    WorldViewIsoScene.from(
+                            world,
+                            SyntheticIsoScenes.TILESET_ID,
+                            SyntheticIsoScenes.PALETTE_ID,
+                            SyntheticIsoScenes.SPRITE_ID);
+        }
         Camera camera = SyntheticIsoScenes.camera(options.width, options.height, options.zoom);
         DrawPlan plan = IsoSceneBuilder.buildCentered(camera, scene, assets);
         IsoRenderRequest request =
@@ -159,8 +188,20 @@ public final class SimPngCommand {
                         + image.height()
                         + " sidebar="
                         + options.sidebar
+                        + " retail="
+                        + options.retail
                         + " output="
                         + options.output);
+        if (options.retail) {
+            StringBuilder entries = new StringBuilder();
+            for (int i = 0; i < retailEntries.size(); i++) {
+                if (i > 0) {
+                    entries.append(';');
+                }
+                entries.append(retailEntries.get(i).summary());
+            }
+            out.println("retail-entries=" + entries);
+        }
         return InspectApplication.EXIT_SUCCESS;
     }
 
@@ -212,7 +253,7 @@ public final class SimPngCommand {
     private static Options parse(String[] args) {
         if (args.length < 2 || args[1].startsWith("--")) {
             throw new IllegalArgumentException(
-                    "用法: sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
+                    "用法: sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录]");
         }
         Path output = Path.of(args[1]);
         String scenario = "move";
@@ -221,6 +262,8 @@ public final class SimPngCommand {
         int height = SyntheticIsoScenes.DEFAULT_HEIGHT;
         float zoom = DEFAULT_ZOOM;
         boolean sidebar = false;
+        boolean retail = false;
+        Path retailDir = null;
         int index = 2;
         while (index < args.length) {
             String option = args[index];
@@ -242,11 +285,19 @@ public final class SimPngCommand {
             } else if ("--sidebar".equals(option)) {
                 sidebar = true;
                 index += 1;
+            } else if ("--retail".equals(option)) {
+                retail = true;
+                index += 1;
+            } else if ("--retail-dir".equals(option) && index + 1 < args.length) {
+                retail = true;
+                retailDir = Path.of(args[index + 1]);
+                index += 2;
             } else {
                 throw new IllegalArgumentException("无法识别的参数: " + option);
             }
         }
-        return Options.create(output, scenario, ticksOverride, width, height, zoom, sidebar);
+        return Options.create(
+                output, scenario, ticksOverride, width, height, zoom, sidebar, retail, retailDir);
     }
 
     /**
@@ -307,6 +358,8 @@ public final class SimPngCommand {
             int height,
             float zoom,
             boolean sidebar,
+            boolean retail,
+            Path retailDir,
             SyntheticWorldSpec spec,
             Rules rules) {
 
@@ -319,6 +372,9 @@ public final class SimPngCommand {
          * @param width 视口宽
          * @param height 视口高
          * @param zoom 缩放
+         * @param sidebar 是否叠画侧边栏
+         * @param retail 是否加载原版资源
+         * @param retailDir 显式零售目录；未指定时为 {@code null}
          * @return 选项
          */
         private static Options create(
@@ -328,7 +384,9 @@ public final class SimPngCommand {
                 int width,
                 int height,
                 float zoom,
-                boolean sidebar) {
+                boolean sidebar,
+                boolean retail,
+                Path retailDir) {
             SyntheticWorldSpec spec;
             Rules rules;
             int defaultTicks;
@@ -356,7 +414,9 @@ public final class SimPngCommand {
                 throw new IllegalArgumentException("未知场景: " + scenario);
             }
             int ticks = ticksOverride == null ? defaultTicks : ticksOverride;
-            return new Options(output, scenario, ticks, width, height, zoom, sidebar, spec, rules);
+            return new Options(
+                    output, scenario, ticks, width, height, zoom, sidebar, retail, retailDir, spec,
+                    rules);
         }
 
         /**

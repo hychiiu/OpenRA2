@@ -60,6 +60,24 @@ final class WorldViewIsoSceneTest {
         assertEquals(1.0f, scene.sprites().get(3).worldY());
     }
 
+    @Test
+    void placesASingleSpriteAtTheCenterOfAMultiCellFootprintWhenBound() {
+        IsoSceneBinding binding =
+                IsoSceneBinding.builder()
+                        .tileset(SyntheticIsoScenes.TILESET_ID)
+                        .terrainPalette(SyntheticIsoScenes.PALETTE_ID)
+                        .maxTileColumn(1)
+                        .defaultSprite(
+                                SyntheticIsoScenes.SPRITE_ID, 0, SyntheticIsoScenes.PALETTE_ID)
+                        .singleSpriteBuildings(true)
+                        .build();
+        IsoScene scene = WorldViewIsoScene.from(new StubWorld(true), binding);
+        assertEquals(1, scene.sprites().size());
+        assertEquals(0.5f, scene.sprites().get(0).worldX());
+        assertEquals(0.5f, scene.sprites().get(0).worldY());
+        assertEquals(SyntheticIsoScenes.SPRITE_ID, scene.sprites().get(0).sprite());
+    }
+
     private static final class StubWorld implements WorldView {
 
         private final boolean multiCellBuilding;

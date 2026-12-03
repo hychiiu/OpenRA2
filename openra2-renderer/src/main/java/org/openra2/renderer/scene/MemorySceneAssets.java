@@ -75,6 +75,25 @@ public final class MemorySceneAssets implements SceneAssets {
         return tileset;
     }
 
+    /**
+     * 返回已填入当前全部资源的构建器，便于在副本上继续注册。
+     *
+     * @return 构建器，永不为 {@code null}
+     */
+    public Builder toBuilder() {
+        Builder builder = builder();
+        for (Palette palette : palettes.values()) {
+            builder.addPalette(palette);
+        }
+        for (ShpSprite sprite : sprites.values()) {
+            builder.addSprite(sprite);
+        }
+        for (TmpFile tileset : tilesets.values()) {
+            builder.addTileset(tileset);
+        }
+        return builder;
+    }
+
     /** 内存资源表的构建器。 */
     public static final class Builder {
 

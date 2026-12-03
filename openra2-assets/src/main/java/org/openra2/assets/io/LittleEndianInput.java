@@ -18,12 +18,14 @@ public final class LittleEndianInput {
     /**
      * 从资源字节构造读取器，起始位置为 0。
      *
+     * <p>{@link AssetBytes} 本身不可变，因此这里直接借用其内部数组，避免再复制一份同等大小的缓冲。
+     *
      * @param bytes 资源字节，不得为 {@code null}
      * @throws NullPointerException 若 {@code bytes} 为 {@code null}
      */
     public LittleEndianInput(AssetBytes bytes) {
         Objects.requireNonNull(bytes, "bytes");
-        this.data = bytes.toByteArray();
+        this.data = bytes.readonlyBytes();
         this.position = 0;
     }
 

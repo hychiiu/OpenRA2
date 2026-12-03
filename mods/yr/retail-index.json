@@ -1,0 +1,34 @@
+{
+  "theater": "temperate",
+  "container": "ra2.mix",
+  "lookupOnly": true,
+  "note": "文件名索引，不含任何原版资源字节。运行时由 RetailMixLibrary 按 RA2 哈希从本机 MIX 读取。",
+  "palettes": {
+    "unit": "unittem.pal",
+    "terrain": "isotem.pal"
+  },
+  "tiles": {
+    "clear": "clear01.tem",
+    "green": "green01.tem",
+    "blocked": "ruff01.tem",
+    "pave": "pave01.tem",
+    "water": "water01.tem"
+  },
+  "units": {
+    "soldier": "gi.shp"
+  },
+  "buildings": {
+    "power-plant": {
+      "image": "GAPOWR",
+      "newTheater": true,
+      "temperateBuildup": "gtpowrmk.shp",
+      "idleSource": "completed-buildup-frame"
+    },
+    "barracks": {
+      "image": "GAPILE",
+      "newTheater": true,
+      "temperateBuildup": "gtpilemk.shp",
+      "idleSource": "completed-buildup-frame"
+    }
+  }
+}

@@ -34,3 +34,11 @@ Thumbs.db
 *.aud
 *.csf
 /local-assets/
+
+# Local retail path and extracted originals (never commit EA files or pixel dumps)
+openra2-local.properties
+local-retail.path
+/yr-retail/
+/extracted-assets/
+*.tem
+*.pal

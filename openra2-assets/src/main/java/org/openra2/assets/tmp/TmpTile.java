@@ -168,6 +168,44 @@ public final class TmpTile implements TerrainTile {
         return row;
     }
 
+    /**
+     * 复制本图块到新的网格位置，像素与附加数据保持不变。
+     *
+     * @param newId 新的逻辑标识，不得为 {@code null}
+     * @param newColumn 新的列下标，必须为非负
+     * @param newRow 新的行下标，必须为非负
+     * @return 新图块，永不为 {@code null}
+     * @throws NullPointerException 若 {@code newId} 为 {@code null}
+     * @throws IllegalArgumentException 若坐标为负
+     */
+    public TmpTile relocatedTo(AssetId newId, int newColumn, int newRow) {
+        return new TmpTile(
+                newId,
+                newColumn,
+                newRow,
+                width,
+                height,
+                newColumn,
+                newRow,
+                extraX,
+                extraY,
+                extraWidth,
+                extraHeight,
+                flags,
+                heightLevel,
+                landType,
+                slopeType,
+                radarLeftRed,
+                radarLeftGreen,
+                radarLeftBlue,
+                radarRightRed,
+                radarRightGreen,
+                radarRightBlue,
+                pixels,
+                extraPixels,
+                zData);
+    }
+
     @Override
     public int width() {
         return width;

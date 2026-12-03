@@ -392,7 +392,8 @@ public final class ShpFile implements ShpSprite {
     /**
      * 解码按行存储的 RLE-Zero 数据。
      *
-     * <p>每行以包含自身的 16 位长度字段开头；值为 0 的字节表示随后一个字节是透明像素的重复次数，其余字节为字面调色盘索引。
+     * <p>每行以包含自身的 16 位长度字段开头；值为 0
+     * 的字节表示随后一个字节是透明像素的重复次数，其余字节为字面调色盘索引。原版编码器常常在行尾多写一个透明像素，解码时把超出本行宽度的透明游程钳制到剩余列数。
      *
      * @param input 位于压缩数据起始处的读取器
      * @param width 裁剪宽
@@ -464,17 +465,9 @@ public final class ShpFile implements ShpSprite {
                 }
                 remaining--;
                 if (x + count > width) {
-                    throw new AssetFormatException(
-                            "第 "
-                                    + index
-                                    + " 帧第 "
-                                    + y
-                                    + " 行的透明游程 "
-                                    + count
-                                    + " 超出宽度 "
-                                    + width
-                                    + "："
-                                    + id.name());
+                    // 原版 TS/RA2 编码器经常在扫描行末尾多写一个透明像素。
+                    // 只钳制透明游程；字面像素超出宽度仍视为文件损坏。
+                    count = width - x;
                 }
                 x += count;
             }

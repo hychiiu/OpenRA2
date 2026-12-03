@@ -1,0 +1,51 @@
+# 本机原版资源预览
+
+OpenRA2 可以在本机读取用户自备的尤里的复仇零售资源，用原版 TMP 地形和 SHP+PAL 精灵画出等距预览。仓库、提交和 GitHub 推送中不得出现这些文件，也不得加入解出的 SHP/TMP/PAL 或原版像素测试向量。
+
+## 查找顺序
+
+1. 环境变量 `OPENRA2_RETAIL`
+2. 系统属性 `openra2.retail`
+3. 被 git 忽略的 `openra2-local.properties` 中的 `retail.dir`
+4. 默认目录 `/workspace/yr-retail`
+
+目录必须包含可读的 `ra2.mix`。本机资源包是不完整副本：主 MIX 可用，但 `thememd.mix` / 影视包几乎为空，也没有散落的 `maps/` 目录。不要假定能播音乐或影片。
+
+## 预览用到的条目
+
+都从 `ra2.mix` 的内嵌包按 RA2 文件名哈希解析，只在运行时读取：
+
+| 条目 | 所在 MIX | 用途 |
+| --- | --- | --- |
+| `unittem.pal` | `cache.mix` | 单位与建筑调色盘（6 位 VGA） |
+| `isotem.pal` | `cache.mix` | 温带地形调色盘 |
+| `clear01.tem` | `isotemp.mix` | 可走格子（地形标识 0） |
+| `green01.tem` | `isotemp.mix` | 棋盘深色格（地形标识 1） |
+| `ruff01.tem` | `isotemp.mix` | 障碍格（地形标识 2） |
+| `pave01.tem`、`water01.tem` | `isotemp.mix` | 验收时核对存在，默认模板未铺开 |
+| `gi.shp` | `conquer.mix` | 步兵 |
+| `gtpowrmk.shp` | `isotemp.mix` | 盟军发电厂温带建造动画的落成帧 |
+| `gtpilemk.shp` | `isotemp.mix` | 盟军兵营温带建造动画的落成帧 |
+
+`art.ini` 中发电厂与兵营带 `NewTheater=yes`，温带文件名的第二字母为 `t`。当前这份零售包里没有独立的 `gtpowr.shp` / `gtpile.shp` 待机文件，因此预览使用对应建造动画中不透明像素最多的落成帧。雪地剧院的 `gapowr.shp` 位于 `snow.mix`，不作为温带验收图。
+
+多格建筑只在占地矩形的几何中心放置一个 SHP，不会按格重复盖章。
+
+## 命令
+
+```bash
+# 默认跑放置场景、叠画侧边栏，并用原版美术导出 PNG
+./gradlew :openra2-tools:run --args="retail-png /tmp/openra2-retail-place.png"
+
+# 在任意 sim-png 场景上启用原版资源
+./gradlew :openra2-tools:run --args="sim-png /tmp/openra2-retail-path.png --scenario path --retail"
+
+# 显式指定目录
+./gradlew :openra2-tools:run --args="retail-png /tmp/openra2-retail.png --retail-dir /workspace/yr-retail"
+```
+
+找不到零售目录时命令失败并写明原因，不会退回绿格子和红色十字。合成 `scene-png` / 不带 `--retail` 的 `sim-png` 仍可在没有原版资源时使用，例如 GitHub CI；它们不是本节点的验收依据。
+
+## 测试
+
+检测到本机零售目录时，资源解析、场景装配和 `retail-png` 必须真正加载并校验原版输出。没有零售目录时（例如 CI）这些检查用 `assumeTrue` 跳过并写明原因。合成夹具测试继续作为无资源时的回退。

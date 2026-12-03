@@ -2,5 +2,5 @@
     "id": "yr",
     "name": "Yuri's Revenge",
     "version": "0.1.0",
-    "description": "OpenRA2 的默认内容包。原版风格的规则文本在本内容包内转换为引擎 Rules，框架不感知 INI。本仓库不包含原版游戏资源。"
+    "description": "OpenRA2 的默认内容包。原版风格的规则文本在本内容包内转换为引擎 Rules，框架不感知 INI。本仓库不包含原版游戏资源。文件名查找表见 retail-index.json，仅供本机运行时解析 MIX。"
 }

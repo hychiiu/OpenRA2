@@ -124,6 +124,61 @@ final class ShpFileTest {
         assertThrows(IllegalArgumentException.class, () -> valid.width(1));
     }
 
+    @Test
+    void clampsTrailingTransparentRunThatExceedsLineWidth() {
+        int width = 4;
+        int height = 1;
+        byte[] file = new byte[8 + 24 + 2 + 5];
+        writeU16(file, 2, width);
+        writeU16(file, 4, height);
+        writeU16(file, 6, 1);
+        writeU16(file, 8 + 4, width);
+        writeU16(file, 8 + 6, height);
+        writeI32(file, 8 + 8, ShpFile.FLAG_HAS_TRANSPARENCY | ShpFile.FLAG_USES_RLE);
+        writeI32(file, 8 + 20, 8 + 24);
+        int cursor = 8 + 24;
+        // 行长度 7：字面 1,2,3 后再跟长度为 2 的透明游程，比宽度多 1。
+        writeU16(file, cursor, 7);
+        file[cursor + 2] = 1;
+        file[cursor + 3] = 2;
+        file[cursor + 4] = 3;
+        file[cursor + 5] = 0;
+        file[cursor + 6] = 2;
+        ShpFile sprite =
+                ShpFile.parse(AssetId.of(AssetKind.SHP, "clamp.shp"), new AssetBytes(file));
+        assertEquals(1, sprite.colorIndex(0, 0, 0));
+        assertEquals(2, sprite.colorIndex(0, 1, 0));
+        assertEquals(3, sprite.colorIndex(0, 2, 0));
+        assertEquals(0, sprite.colorIndex(0, 3, 0));
+    }
+
+    @Test
+    void stillRejectsLiteralPixelsPastLineWidth() {
+        int width = 4;
+        int height = 1;
+        byte[] file = new byte[8 + 24 + 2 + 5];
+        writeU16(file, 2, width);
+        writeU16(file, 4, height);
+        writeU16(file, 6, 1);
+        writeU16(file, 8 + 4, width);
+        writeU16(file, 8 + 6, height);
+        writeI32(file, 8 + 8, ShpFile.FLAG_HAS_TRANSPARENCY | ShpFile.FLAG_USES_RLE);
+        writeI32(file, 8 + 20, 8 + 24);
+        int cursor = 8 + 24;
+        writeU16(file, cursor, 7);
+        file[cursor + 2] = 1;
+        file[cursor + 3] = 2;
+        file[cursor + 4] = 3;
+        file[cursor + 5] = 4;
+        file[cursor + 6] = 5;
+        assertThrows(
+                AssetFormatException.class,
+                () ->
+                        ShpFile.parse(
+                                AssetId.of(AssetKind.SHP, "literal-overflow.shp"),
+                                new AssetBytes(file)));
+    }
+
     private static int frameFlags(AssetBytes bytes, int frame) {
         byte[] data = bytes.toByteArray();
         int offset = 8 + frame * 24 + 8;

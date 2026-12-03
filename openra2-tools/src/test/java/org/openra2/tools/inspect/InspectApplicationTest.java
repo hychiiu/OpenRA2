@@ -1,7 +1,9 @@
 package org.openra2.tools.inspect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -24,6 +26,7 @@ import org.openra2.assets.mix.MixFile;
 import org.openra2.assets.mix.MixNameHash;
 import org.openra2.assets.mix.MixWriteOptions;
 import org.openra2.assets.pal.PalFile;
+import org.openra2.assets.retail.RetailPaths;
 import org.openra2.assets.shp.ShpFile;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.assets.tmp.TmpTile;
@@ -36,6 +39,7 @@ import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 import org.openra2.core.math.Fixed16;
+import org.openra2.renderer.scene.SyntheticIsoScenes;
 
 final class InspectApplicationTest {
 
@@ -532,6 +536,102 @@ final class InspectApplicationTest {
         assertEquals(InspectApplication.EXIT_SUCCESS, code);
         assertTrue(out.toString().contains("lockstep=ok"));
         assertTrue(Files.size(output) > 0);
+    }
+
+    @Test
+    void helpMentionsRetailPngAndRetailFlag() {
+        StringWriter out = new StringWriter();
+        int code =
+                new InspectApplication()
+                        .run(
+                                new String[] {"help"},
+                                new PrintWriter(out, true),
+                                new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        assertTrue(out.toString().contains("retail-png"));
+        assertTrue(out.toString().contains("--retail"));
+    }
+
+    @Test
+    void retailPngFailsClearlyWhenRetailDirectoryIsMissing() throws IOException {
+        Path output = tempDirectory.resolve("missing-retail.png");
+        Path missing = tempDirectory.resolve("no-retail");
+        Files.createDirectories(missing);
+        StringWriter error = new StringWriter();
+        int code =
+                new InspectApplication()
+                        .run(
+                                new String[] {
+                                    "retail-png",
+                                    output.toString(),
+                                    "--retail-dir",
+                                    missing.toString()
+                                },
+                                new PrintWriter(new StringWriter(), true),
+                                new PrintWriter(error, true));
+        assertEquals(InspectApplication.EXIT_FAILURE, code);
+        assertTrue(error.toString().contains("ra2.mix") || error.toString().contains("原版"));
+        assertTrue(Files.notExists(output));
+    }
+
+    @Test
+    void retailPngRendersOriginalArtWhenRetailDirectoryIsPresent() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版 retail-png 校验");
+        Path output = tempDirectory.resolve("openra2-retail-place.png");
+        StringWriter out = new StringWriter();
+        StringWriter error = new StringWriter();
+        int code =
+                new InspectApplication()
+                        .run(
+                                new String[] {
+                                    "retail-png",
+                                    output.toString(),
+                                    "--retail-dir",
+                                    RetailPaths.require().toString()
+                                },
+                                new PrintWriter(out, true),
+                                new PrintWriter(error, true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code, error.toString());
+        assertTrue(out.toString().contains("retail=true"));
+        assertTrue(out.toString().contains("cache.mix::unittem.pal"));
+        assertTrue(out.toString().contains("isotemp.mix::clear01.tem"));
+        assertTrue(out.toString().contains("conquer.mix::gi.shp"));
+        assertTrue(out.toString().contains("isotemp.mix::gtpowrmk.shp"));
+        assertTrue(Files.size(output) > 0);
+        BufferedImage image = ImageIO.read(output.toFile());
+        assertEquals(SimPngCommand.DEFAULT_RETAIL_WIDTH, image.getWidth());
+        assertEquals(SimPngCommand.DEFAULT_RETAIL_HEIGHT, image.getHeight());
+        assertFalse(isUniformArgb(image, SyntheticIsoScenes.DEFAULT_BACKGROUND));
+        assertFalse(isOnlySyntheticDemoColors(image));
+    }
+
+    private static boolean isUniformArgb(BufferedImage image, int argb) {
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (image.getRGB(x, y) != argb) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static boolean isOnlySyntheticDemoColors(BufferedImage image) {
+        int background = SyntheticIsoScenes.DEFAULT_BACKGROUND;
+        int light = SyntheticIsoScenes.LIGHT_GRASS_ARGB;
+        int dark = SyntheticIsoScenes.DARK_GRASS_ARGB;
+        int marker = SyntheticIsoScenes.MARKER_ARGB;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int pixel = image.getRGB(x, y);
+                if (pixel != background && pixel != light && pixel != dark && pixel != marker) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     private static PalFile solidPalette(int red, int green, int blue) {

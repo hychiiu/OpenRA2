@@ -530,7 +530,7 @@ public final class MixFile implements MixArchive {
                                 + "："
                                 + id.name());
             }
-            AssetBytes payload = new AssetBytes(bytes.toByteArray(), (int) absolute, size);
+            AssetBytes payload = bytes.slice((int) absolute, size);
             entries.add(new RawEntry(entryId, offset, size, payload));
         }
         return entries;

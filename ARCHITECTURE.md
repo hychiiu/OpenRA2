@@ -92,15 +92,16 @@ graph TD
 - `DrawPlan`、`Camera` 以及相关绘制描述
 - 调色盘精灵批、索引图集打包、软件等距离屏渲染，以及可选的 Vulkan 离屏/窗口路径
 - `ModDescriptor`、`ReplayRecord`
-- `MixFile` / `ShpFile` / `PalFile` / `TmpFile` / `CsfFile` / `VxlFile` / `HvaFile` / `AudFile`（自有或合成夹具上的解析与写出）
-- `InspectApplication`（列出与提取 MIX 条目，把 SHP/TMP/PAL/VXL 写成 PNG，把 AUD 写成 WAV，把合成等距场景或模拟快照写成 PNG，叠画侧边栏，做存档往返，或列出声音提示）
+- `MixFile` / `ShpFile` / `PalFile` / `TmpFile` / `CsfFile` / `VxlFile` / `HvaFile` / `AudFile`（自有或合成夹具上的解析与写出；SHP 的 RLE-Zero 解码会钳制原版编码器多写的行尾透明像素）
+- `RetailPaths` / `RetailMixLibrary` / `RetailSceneAssets`（在本机定位零售目录，按文件名哈希读取内嵌 MIX，把原版 TMP/SHP/PAL 装配进软件等距场景；不把零售文件写入仓库）
+- `InspectApplication`（列出与提取 MIX 条目，把 SHP/TMP/PAL/VXL 写成 PNG，把 AUD 写成 WAV，把合成或原版等距场景、模拟快照写成 PNG，叠画侧边栏，做存档往返，或列出声音提示）
 - `DeterministicSimulation`（合成地图占格、沿路径的 MOVE/STOP、ATTACK/ATTACK_MOVE、预扣费用的 PRODUCE/CANCEL_PRODUCTION、建筑 PLACE 与多格占地、弹道与死亡结算、完整二进制存档恢复、三缓冲只读快照；TRIGGERS 阶段会为绑定的合成任务判定胜负）
 - `SnapshotUserInterface`、`RecordingAudioEngine`、`SoftwareGameApplication`（只读快照上的侧边栏、由快照差决定的声音提示、无窗口软件入口）
 - `BinarySaveFormat`（显式小端 `OR2S`/`OR2E` 第 2 版布局，见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)）
 - 合成建筑放置规则（见 [docs/PLACEMENT.md](docs/PLACEMENT.md)）
 - `InProcessLockstepSession` 与 `LockstepMatch`（进程内锁步：同一帧交换指令并以校验和对账，不回滚、不跳帧；帧布局见 [docs/LOCKSTEP_FORMAT.md](docs/LOCKSTEP_FORMAT.md)）
 - 合成训练战役（歼灭敌军、到达单元格），目标在触发器阶段求值并发布到 `WorldView.mission()`
-- 软件等距渲染可以根据 `WorldView` 把实体画到对应单元格上
+- 软件等距渲染可以根据 `WorldView` 把实体画到对应单元格上；`IsoSceneBinding` 可按单位类型选择 SHP，并让多格建筑只在占地中心放置一个精灵
 
 其余能力以完整契约（接口与不可变数据类型）落下。凡是还不能正确写完的部分，都不会提供会返回空值或抛出“未实现”的假实现。
 
@@ -113,3 +114,4 @@ graph TD
 5. 侧边栏、音频和存档。（本步已实现：只读快照上的合成侧边栏、由连续两份 WorldView 之差决定的声音提示、无窗口 SoftwareGameApplication，以及可完整恢复时钟、RNG、世界状态与校验和的显式二进制存档。）
 6. 锁步联机与战役。（本步已实现进程内锁步对账与一条可运行的合成训练战役。原版 INI 与互联网传输栈仍属于后续工作。）
 7. 建筑放置。（本步已实现 `CommandType.PLACE`：建筑生产完成后进入待放置队列，按多格占地检查边界、地形、空闲与邻接后落成；电力由存活单位规则合计。互联网锁步传输与原版 INI 仍不属于本步。）
+8. 原版资源预览。（本步已把本机尤里的复仇 MIX 接到软件等距渲染：里程碑预览与相关验证在检测到零售目录时必须使用原版 TMP/SHP/PAL，没有目录时用 `assumeTrue` 跳过。互联网锁步传输与完整原版 INI 导入仍不属于本步。查找约定见 [docs/RETAIL.md](docs/RETAIL.md)。）

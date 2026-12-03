@@ -137,6 +137,20 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 ./gradlew :openra2-tools:run --args="lockstep-png /tmp/openra2-lockstep.png"
 ```
 
+## 原版资源预览
+
+若本机有尤里的复仇零售目录（默认 `/workspace/yr-retail`，也可设 `OPENRA2_RETAIL`），可以用原版温带 TMP 与单位/建筑 SHP 导出预览。仓库不包含、也不会提交这些文件。找不到目录时命令失败并说明原因；不带 `--retail` 的合成命令在 CI 中仍可运行。
+
+```bash
+# 放置场景 + 侧边栏，使用原版地形与建筑/单位美术
+./gradlew :openra2-tools:run --args="retail-png /tmp/openra2-retail-place.png"
+
+# 在寻路场景上启用原版资源
+./gradlew :openra2-tools:run --args="sim-png /tmp/openra2-retail-path.png --scenario path --retail --sidebar"
+```
+
+约定与用到的 MIX 条目见 [docs/RETAIL.md](docs/RETAIL.md)。
+
 存档的显式二进制布局见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)。建筑放置规则见 [docs/PLACEMENT.md](docs/PLACEMENT.md)。锁步交换帧布局见 [docs/LOCKSTEP_FORMAT.md](docs/LOCKSTEP_FORMAT.md)。GLFW 窗口演示仍需要可用的显示服务器和 Vulkan 设备；没有声卡时请使用记录式音频路径，不要把设备回放当作 `check` 的前提。
 
 

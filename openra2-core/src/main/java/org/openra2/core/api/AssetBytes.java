@@ -1,5 +1,8 @@
 package org.openra2.core.api;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Objects;
 
@@ -102,6 +105,62 @@ public final class AssetBytes {
      */
     public byte[] toByteArray() {
         return Arrays.copyOf(data, data.length);
+    }
+
+    /**
+     * 复制本对象中的一段字节。
+     *
+     * @param offset 起始下标
+     * @param length 长度
+     * @return 新的只读视图，永不为 {@code null}
+     * @throws IndexOutOfBoundsException 若区间不合法
+     */
+    public AssetBytes slice(int offset, int length) {
+        return new AssetBytes(data, offset, length);
+    }
+
+    /**
+     * 一次读入文件字节并接管该数组，避免再复制一份同等大小的缓冲。
+     *
+     * @param path 文件路径，不得为 {@code null}
+     * @return 只读字节，永不为 {@code null}
+     * @throws NullPointerException 若 {@code path} 为 {@code null}
+     * @throws IOException 若读取失败
+     */
+    public static AssetBytes read(Path path) throws IOException {
+        Objects.requireNonNull(path, "path");
+        return adopt(Files.readAllBytes(path));
+    }
+
+    /**
+     * 接管已有数组，不再复制。调用方在此后不得修改该数组。
+     *
+     * @param data 原始字节，不得为 {@code null}
+     * @return 只读视图，永不为 {@code null}
+     * @throws NullPointerException 若 {@code data} 为 {@code null}
+     */
+    public static AssetBytes adopt(byte[] data) {
+        Objects.requireNonNull(data, "data");
+        return new AssetBytes(data, false);
+    }
+
+    /**
+     * 把内部数组借给只读解析器。调用方不得修改返回值。
+     *
+     * @return 内部数组，永不为 {@code null}
+     */
+    public byte[] readonlyBytes() {
+        return data;
+    }
+
+    /**
+     * 按需复制或直接接管数组。
+     *
+     * @param data 原始字节，不得为 {@code null}
+     * @param copy 为 {@code true} 时复制数组，否则直接接管
+     */
+    private AssetBytes(byte[] data, boolean copy) {
+        this.data = copy ? Arrays.copyOf(data, data.length) : data;
     }
 
     /**
