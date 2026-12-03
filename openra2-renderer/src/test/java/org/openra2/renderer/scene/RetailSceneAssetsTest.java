@@ -34,8 +34,16 @@ final class RetailSceneAssetsTest {
         assertTrue(containsEntry(bundle, "isotemp.mix", "green01.tem"));
         assertTrue(containsEntry(bundle, "isotemp.mix", "ruff01.tem"));
         assertTrue(containsEntry(bundle, "conquer.mix", "gi.shp"));
-        assertTrue(containsEntry(bundle, "isotemp.mix", "gtpowrmk.shp"));
-        assertTrue(containsEntry(bundle, "isotemp.mix", "gtpilemk.shp"));
+        assertTrue(containsEntry(bundle, "generic.mix", "ggpowr.shp"));
+        assertTrue(containsEntry(bundle, "generic.mix", "ggpile.shp"));
+        assertTrue(bundle.powerPlant().completedIdle());
+        assertTrue(bundle.barracks().completedIdle());
+        assertEquals("ggpowr.shp", bundle.powerPlant().entryName());
+        assertEquals("ggpile.shp", bundle.barracks().entryName());
+        assertTrue(bundle.powerPlant().overlay() != null);
+        assertTrue(bundle.barracks().overlay() != null);
+        assertFalse(containsEntry(bundle, "snow.mix", "gapowr.shp"));
+        assertFalse(containsEntry(bundle, "snow.mix", "gapile.shp"));
 
         TmpFile tileset = bundle.assets().tileset(RetailSceneAssets.TILESET_ID);
         assertEquals(60, tileset.tileWidth());
@@ -145,7 +153,7 @@ final class RetailSceneAssetsTest {
             assertTrue(
                     imageContainsPaletteColors(
                             image, unitPalette, spritePixels(plant, bundle.powerPlantFrame())),
-                    "画面中应出现 unittem.pal 根据 gtpowrmk.shp 落成帧算出的颜色");
+                    "画面中应出现 unittem.pal 根据 ggpowr.shp 完成态算出的颜色");
             assertFalse(isOnlySyntheticDemoColors(image), "原版预览不得只由合成绿格子或红色标记组成");
         }
     }

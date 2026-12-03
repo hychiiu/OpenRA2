@@ -24,10 +24,23 @@ OpenRA2 可以在本机读取用户自备的尤里的复仇零售资源，用原
 | `ruff01.tem` | `isotemp.mix` | 障碍格（地形标识 2） |
 | `pave01.tem`、`water01.tem` | `isotemp.mix` | 验收时核对存在，默认模板未铺开 |
 | `gi.shp` | `conquer.mix` | 步兵 |
-| `gtpowrmk.shp` | `isotemp.mix` | 盟军发电厂温带建造动画的落成帧 |
-| `gtpilemk.shp` | `isotemp.mix` | 盟军兵营温带建造动画的落成帧 |
+| `ggpowr.shp` | `generic.mix` | 盟军发电厂温带完成态（通用剧院回退） |
+| `ggpile.shp` | `generic.mix` | 盟军兵营温带完成态（通用剧院回退） |
+| `ggpowr_a.shp` / `ggpile_a.shp` | `generic.mix` | 对应 `ActiveAnim`，叠画在完成态之上 |
 
-`art.ini` 中发电厂与兵营带 `NewTheater=yes`，温带文件名的第二字母为 `t`。当前这份零售包里没有独立的 `gtpowr.shp` / `gtpile.shp` 待机文件，因此预览使用对应建造动画中不透明像素最多的落成帧。雪地剧院的 `gapowr.shp` 位于 `snow.mix`，不作为温带验收图。
+## 运行时规则导入
+
+`mods/yr` 的 `YrIniRulesImporter` 在运行时读取零售规则与艺术，用于图像名、占地、电力和造价。查找顺序同样是 MIX 内条目，不会把 INI 正文写入仓库：
+
+| 文档 | 所在位置 | 用途 |
+| --- | --- | --- |
+| `rules.ini` | `ra2.mix` → `local.mix` | 原版对象规则 |
+| `art.ini` | `ra2.mix` → `local.mix` | 图像名、`NewTheater`、`Foundation`、建造/活动动画 |
+| `rulesmd.ini` | `expandmd01.mix` | 尤里的复仇规则覆盖与追加 |
+| `artmd.ini` | 扩展包（若存在） | 尤里的复仇艺术覆盖；本 Incomplete 包中未找到 |
+| `RA2MD.INI` | 零售目录根 | 游戏选项，导入时打开但跳过，不并入对象规则 |
+
+`NewTheater=yes` 会替换文件名的第二个字母：温带为 `t`，通用回退为 `g`，雪地为 `a`。温带预览先找 `gtpowr.shp` / `gtpile.shp`，找不到再使用 `generic.mix` 里的 `ggpowr.shp` / `ggpile.shp`，并叠画 `ActiveAnim`。当前这份 Incomplete 包没有独立的温带 `gtpowr.shp` / `gtpile.shp`。建造动画 `gtpowrmk.shp` / `gtpilemk.shp` 的最后一帧不是完成态，外形与待机第 0 帧有明显差距，因此不再作为验收图。雪地 `snow.mix` 中的 `gapowr.shp` / `gapile.shp` 不得当作温带验收图。
 
 多格建筑只在占地矩形的几何中心放置一个 SHP，不会按格重复盖章。
 

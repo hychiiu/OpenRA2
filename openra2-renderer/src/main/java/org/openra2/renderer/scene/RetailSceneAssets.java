@@ -19,9 +19,10 @@ import org.openra2.core.api.AssetKind;
  * 从本机原版 MIX 装配等距场景资源。
  *
  * <p>温带地面使用 {@code isotemp.mix} 中的 TMP 与 {@code cache.mix} 中的 {@code isotem.pal}。步兵使用 {@code
- * conquer.mix} 的 {@code gi.shp}，盟军发电厂和兵营使用温带建造动画 {@code gtpowrmk.shp}、{@code gtpilemk.shp}
- * 的落成帧（本资源包中没有独立的 {@code gtpowr.shp} / {@code gtpile.shp}）。单位与建筑共用 {@code
- * unittem.pal}。本类型只在运行时读取零售文件，不会把它们写入仓库。
+ * conquer.mix} 的 {@code gi.shp}。盟军发电厂和兵营优先使用温带完成态 {@code gtpowr.shp} / {@code
+ * gtpile.shp}；若本包没有剧院专用待机文件，则回退到 {@code generic.mix} 中第二个字母为 {@code g} 的 {@code ggpowr.shp} /
+ * {@code ggpile.shp}，并叠画对应的 {@code ActiveAnim}。不得把雪地 {@code gapowr.shp} / {@code gapile.shp}
+ * 当作温带验收图。只有完成态与活动动画都找不到时，才退回建造动画的落成帧。单位与建筑共用 {@code unittem.pal}。本类型只在运行时读取零售文件，不会把它们写入仓库。
  */
 public final class RetailSceneAssets {
 
@@ -37,11 +38,32 @@ public final class RetailSceneAssets {
     /** 盟军大兵精灵标识。 */
     public static final AssetId GI_SPRITE_ID = AssetId.of(AssetKind.SHP, "gi.shp");
 
-    /** 盟军发电厂精灵标识。 */
-    public static final AssetId POWER_PLANT_SPRITE_ID = AssetId.of(AssetKind.SHP, "gtpowrmk.shp");
+    /** 盟军发电厂默认逻辑精灵标识；实际绑定以运行时解析到的文件名为准。 */
+    public static final AssetId POWER_PLANT_SPRITE_ID = AssetId.of(AssetKind.SHP, "ggpowr.shp");
 
-    /** 盟军兵营精灵标识。 */
-    public static final AssetId BARRACKS_SPRITE_ID = AssetId.of(AssetKind.SHP, "gtpilemk.shp");
+    /** 盟军兵营默认逻辑精灵标识；实际绑定以运行时解析到的文件名为准。 */
+    public static final AssetId BARRACKS_SPRITE_ID = AssetId.of(AssetKind.SHP, "ggpile.shp");
+
+    /** 温带发电厂完成态及回退文件名，不含雪地版本。 */
+    public static final List<String> POWER_PLANT_IDLE_NAMES = List.of("gtpowr.shp", "ggpowr.shp");
+
+    /** 温带发电厂活动动画文件名。 */
+    public static final List<String> POWER_PLANT_ANIM_NAMES =
+            List.of("gtpowr_a.shp", "ggpowr_a.shp");
+
+    /** 温带发电厂建造动画文件名，仅在完成态缺失时使用。 */
+    public static final List<String> POWER_PLANT_BUILDUP_NAMES =
+            List.of("gtpowrmk.shp", "ggpowrmk.shp");
+
+    /** 温带兵营完成态及回退文件名，不含雪地版本。 */
+    public static final List<String> BARRACKS_IDLE_NAMES = List.of("gtpile.shp", "ggpile.shp");
+
+    /** 温带兵营活动动画文件名。 */
+    public static final List<String> BARRACKS_ANIM_NAMES = List.of("gtpile_a.shp", "ggpile_a.shp");
+
+    /** 温带兵营建造动画文件名，仅在完成态缺失时使用。 */
+    public static final List<String> BARRACKS_BUILDUP_NAMES =
+            List.of("gtpilemk.shp", "ggpilemk.shp");
 
     /**
      * 与合成放置规则一致的步兵类型标识。
@@ -100,40 +122,137 @@ public final class RetailSceneAssets {
         PalFile terrainPalette = parsePalette(library, "isotem.pal", TERRAIN_PALETTE_ID, used);
         TmpFile tileset = packTileset(library, used);
         ShpFile gi = parseSprite(library, "gi.shp", GI_SPRITE_ID, used);
-        ShpFile powerPlant = parseSprite(library, "gtpowrmk.shp", POWER_PLANT_SPRITE_ID, used);
-        ShpFile barracks = parseSprite(library, "gtpilemk.shp", BARRACKS_SPRITE_ID, used);
-        int powerFrame = completedBuildupFrame(powerPlant);
-        int barracksFrame = completedBuildupFrame(barracks);
-        MemorySceneAssets assets =
+        ResolvedBuilding powerPlant =
+                resolveBuilding(
+                        library,
+                        POWER_PLANT_IDLE_NAMES,
+                        POWER_PLANT_ANIM_NAMES,
+                        POWER_PLANT_BUILDUP_NAMES,
+                        used);
+        ResolvedBuilding barracks =
+                resolveBuilding(
+                        library,
+                        BARRACKS_IDLE_NAMES,
+                        BARRACKS_ANIM_NAMES,
+                        BARRACKS_BUILDUP_NAMES,
+                        used);
+        MemorySceneAssets.Builder assetsBuilder =
                 MemorySceneAssets.builder()
                         .addPalette(unitPalette)
                         .addPalette(terrainPalette)
                         .addTileset(tileset)
                         .addSprite(gi)
-                        .addSprite(powerPlant)
-                        .addSprite(barracks)
-                        .build();
+                        .addSprite(powerPlant.sprite)
+                        .addSprite(barracks.sprite);
+        if (powerPlant.overlay != null) {
+            assetsBuilder.addSprite(powerPlant.overlay);
+        }
+        if (barracks.overlay != null) {
+            assetsBuilder.addSprite(barracks.overlay);
+        }
+        MemorySceneAssets assets = assetsBuilder.build();
         IsoSceneBinding binding =
-                IsoSceneBinding.builder()
-                        .tileset(TILESET_ID)
-                        .terrainPalette(TERRAIN_PALETTE_ID)
-                        .maxTileColumn(BLOCKED_COLUMN)
-                        .defaultSprite(GI_SPRITE_ID, 0, UNIT_PALETTE_ID)
-                        .mapType(SOLDIER_TYPE_ID, GI_SPRITE_ID, 0, UNIT_PALETTE_ID)
-                        .mapType(PLACEMENT_SOLDIER_TYPE_ID, GI_SPRITE_ID, 0, UNIT_PALETTE_ID)
-                        .mapType(
-                                POWER_PLANT_TYPE_ID,
-                                POWER_PLANT_SPRITE_ID,
-                                powerFrame,
-                                UNIT_PALETTE_ID)
-                        .mapType(
-                                BARRACKS_TYPE_ID,
-                                BARRACKS_SPRITE_ID,
-                                barracksFrame,
-                                UNIT_PALETTE_ID)
-                        .singleSpriteBuildings(true)
-                        .build();
-        return new Bundle(assets, binding, List.copyOf(used), powerFrame, barracksFrame);
+                bindingFor(
+                        SOLDIER_TYPE_ID,
+                        PLACEMENT_SOLDIER_TYPE_ID,
+                        POWER_PLANT_TYPE_ID,
+                        BARRACKS_TYPE_ID,
+                        powerPlant,
+                        barracks);
+        return new Bundle(
+                assets,
+                binding,
+                List.copyOf(used),
+                powerPlant.frame,
+                barracks.frame,
+                powerPlant,
+                barracks);
+    }
+
+    /**
+     * 为指定类型标识构造绑定，供导入后的规则表使用。
+     *
+     * @param soldierTypeId 开局步兵类型标识
+     * @param placementSoldierTypeId 可直接训练的步兵类型标识；没有时与开局步兵相同即可
+     * @param powerPlantTypeId 发电厂类型标识
+     * @param barracksTypeId 兵营类型标识
+     * @param powerPlant 已解析的发电厂精灵
+     * @param barracks 已解析的兵营精灵
+     * @return 绑定，永不为 {@code null}
+     */
+    public static IsoSceneBinding bindingFor(
+            int soldierTypeId,
+            int placementSoldierTypeId,
+            int powerPlantTypeId,
+            int barracksTypeId,
+            ResolvedBuilding powerPlant,
+            ResolvedBuilding barracks) {
+        Objects.requireNonNull(powerPlant, "powerPlant");
+        Objects.requireNonNull(barracks, "barracks");
+        return IsoSceneBinding.builder()
+                .tileset(TILESET_ID)
+                .terrainPalette(TERRAIN_PALETTE_ID)
+                .maxTileColumn(BLOCKED_COLUMN)
+                .defaultSprite(GI_SPRITE_ID, 0, UNIT_PALETTE_ID)
+                .mapType(soldierTypeId, GI_SPRITE_ID, 0, UNIT_PALETTE_ID)
+                .mapType(placementSoldierTypeId, GI_SPRITE_ID, 0, UNIT_PALETTE_ID)
+                .mapType(
+                        powerPlantTypeId,
+                        powerPlant.sprite.id(),
+                        powerPlant.frame,
+                        UNIT_PALETTE_ID,
+                        powerPlant.overlay == null ? null : powerPlant.overlay.id(),
+                        powerPlant.overlayFrame)
+                .mapType(
+                        barracksTypeId,
+                        barracks.sprite.id(),
+                        barracks.frame,
+                        UNIT_PALETTE_ID,
+                        barracks.overlay == null ? null : barracks.overlay.id(),
+                        barracks.overlayFrame)
+                .singleSpriteBuildings(true)
+                .build();
+    }
+
+    /**
+     * 按「完成态、活动动画、建造动画」的优先顺序解析一座建筑。
+     *
+     * @param library MIX 库
+     * @param idleNames 完成态候选
+     * @param animNames 活动动画候选
+     * @param buildupNames 建造动画候选
+     * @param used 已用条目
+     * @return 解析结果
+     */
+    static ResolvedBuilding resolveBuilding(
+            RetailMixLibrary library,
+            List<String> idleNames,
+            List<String> animNames,
+            List<String> buildupNames,
+            List<RetailMixLibrary.LocatedEntry> used) {
+        java.util.Optional<RetailMixLibrary.LocatedEntry> idle = library.findFirst(idleNames);
+        if (idle.isPresent()) {
+            used.add(idle.get());
+            ShpFile sprite =
+                    ShpFile.parse(
+                            AssetId.of(AssetKind.SHP, idle.get().entryName()), idle.get().bytes());
+            ShpFile overlay = null;
+            int overlayFrame = 0;
+            java.util.Optional<RetailMixLibrary.LocatedEntry> anim = library.findFirst(animNames);
+            if (anim.isPresent()) {
+                used.add(anim.get());
+                overlay =
+                        ShpFile.parse(
+                                AssetId.of(AssetKind.SHP, anim.get().entryName()),
+                                anim.get().bytes());
+            }
+            return new ResolvedBuilding(sprite, 0, overlay, overlayFrame, true);
+        }
+        RetailMixLibrary.LocatedEntry buildup = library.requireFirst(buildupNames);
+        used.add(buildup);
+        ShpFile sprite =
+                ShpFile.parse(AssetId.of(AssetKind.SHP, buildup.entryName()), buildup.bytes());
+        return new ResolvedBuilding(sprite, completedBuildupFrame(sprite), null, 0, false);
     }
 
     /**
@@ -307,23 +426,81 @@ public final class RetailSceneAssets {
             IsoSceneBinding binding,
             List<RetailMixLibrary.LocatedEntry> entries,
             int powerPlantFrame,
-            int barracksFrame) {
+            int barracksFrame,
+            ResolvedBuilding powerPlant,
+            ResolvedBuilding barracks) {
 
         /**
-         * 校验资源表、绑定和条目列表不得为 {@code null}，且落成帧非负。
+         * 校验资源表、绑定、条目和建筑解析结果不得为 {@code null}，且帧下标非负。
          *
-         * @throws NullPointerException 若资源表、绑定或条目列表为 {@code null}
-         * @throws IllegalArgumentException 若落成帧为负
+         * @throws NullPointerException 若必填字段为 {@code null}
+         * @throws IllegalArgumentException 若帧下标为负
          */
         public Bundle {
             Objects.requireNonNull(assets, "assets");
             Objects.requireNonNull(binding, "binding");
             Objects.requireNonNull(entries, "entries");
+            Objects.requireNonNull(powerPlant, "powerPlant");
+            Objects.requireNonNull(barracks, "barracks");
             entries = List.copyOf(entries);
             if (powerPlantFrame < 0 || barracksFrame < 0) {
                 throw new IllegalArgumentException(
                         "落成帧不能为负: " + powerPlantFrame + "," + barracksFrame);
             }
+        }
+
+        /**
+         * 按导入后的类型标识重建绑定，仍使用本包已解析的完成态精灵。
+         *
+         * @param soldierTypeId 开局步兵类型标识
+         * @param powerPlantTypeId 发电厂类型标识
+         * @param barracksTypeId 兵营类型标识
+         * @return 绑定，永不为 {@code null}
+         */
+        public IsoSceneBinding bindingFor(
+                int soldierTypeId, int powerPlantTypeId, int barracksTypeId) {
+            return RetailSceneAssets.bindingFor(
+                    soldierTypeId,
+                    soldierTypeId,
+                    powerPlantTypeId,
+                    barracksTypeId,
+                    powerPlant,
+                    barracks);
+        }
+    }
+
+    /**
+     * 一座建筑在零售包中解析到的完成态精灵。
+     *
+     * @param sprite 主体精灵，永不为 {@code null}
+     * @param frame 主体帧
+     * @param overlay 活动动画；没有时为 {@code null}
+     * @param overlayFrame 活动动画帧
+     * @param completedIdle 若主体来自完成态待机文件则为 {@code true}；若只退回建造动画则为 {@code false}
+     */
+    public record ResolvedBuilding(
+            ShpFile sprite, int frame, ShpFile overlay, int overlayFrame, boolean completedIdle) {
+
+        /**
+         * 校验主体精灵不得为 {@code null}，且帧下标非负。
+         *
+         * @throws NullPointerException 若主体精灵为 {@code null}
+         * @throws IllegalArgumentException 若帧下标为负
+         */
+        public ResolvedBuilding {
+            Objects.requireNonNull(sprite, "sprite");
+            if (frame < 0 || overlayFrame < 0) {
+                throw new IllegalArgumentException("帧下标不能为负: " + frame + "," + overlayFrame);
+            }
+        }
+
+        /**
+         * 返回主体文件名。
+         *
+         * @return 文件名，永不为 {@code null}
+         */
+        public String entryName() {
+            return sprite.id().name();
         }
     }
 }

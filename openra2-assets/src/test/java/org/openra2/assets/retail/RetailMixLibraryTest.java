@@ -55,6 +55,38 @@ final class RetailMixLibraryTest {
         assertTrue(
                 hasOpaqueSprite(buildup, buildup.frameCount() - 1) || hasOpaqueSprite(buildup, 0));
         assertTrue(library.require("gtpilemk.shp").archiveName().equals("isotemp.mix"));
+
+        RetailMixLibrary.LocatedEntry idlePlant = library.require("ggpowr.shp");
+        assertEquals("generic.mix", idlePlant.archiveName());
+        ShpFile idle = ShpFile.parse(AssetId.of(AssetKind.SHP, "ggpowr.shp"), idlePlant.bytes());
+        assertEquals(142, idle.canvasWidth());
+        assertEquals(110, idle.canvasHeight());
+        assertEquals(6, idle.frameCount());
+        assertTrue(hasOpaqueSprite(idle, 0));
+        assertTrue(opaqueCount(idle, 0) > opaqueCount(buildup, buildup.frameCount() - 1));
+        assertEquals("generic.mix", library.require("ggpile.shp").archiveName());
+        assertTrue(library.find("gtpowr.shp").isEmpty());
+        assertTrue(library.find("gtpile.shp").isEmpty());
+        assertEquals("local.mix", library.require("rules.ini").archiveName());
+        assertEquals("local.mix", library.require("art.ini").archiveName());
+        assertEquals("expandmd01.mix", library.require("rulesmd.ini").archiveName());
+        assertTrue(library.find("artmd.ini").isEmpty());
+        assertTrue(library.openedArchiveNames().contains("generic.mix"));
+        assertTrue(library.openedArchiveNames().contains("local.mix"));
+    }
+
+    private static int opaqueCount(ShpFile sprite, int frame) {
+        int width = sprite.width(frame);
+        int height = sprite.height(frame);
+        int count = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if (sprite.colorIndex(frame, x, y) != 0) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     private static boolean hasOpaqueTile(TmpFile tiles) {

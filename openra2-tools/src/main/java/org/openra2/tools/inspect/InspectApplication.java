@@ -29,7 +29,7 @@ import org.openra2.renderer.api.RenderException;
  * OpenRA2 资源查看器的命令行入口。
  *
  * <p>本工具默认只读取调用方指定的文件，用于检查自有或合成夹具，不会把原版游戏资源打包进仓库。{@code retail-png} 与 {@code sim-png --retail}
- * 会在本机查找零售目录（环境变量 {@code OPENRA2_RETAIL}、系统属性 {@code openra2.retail}、{@code
+ * 会在本机查找零售目录并读取原版规则与完成态建筑图（环境变量 {@code OPENRA2_RETAIL}、系统属性 {@code openra2.retail}、{@code
  * openra2-local.properties} 或默认的 {@code /workspace/yr-retail}），运行时读取其中的 MIX，找不到时失败并说明原因。从 MIX
  * 中取出某个条目时，把路径写成 {@code 容器.mix::条目名}。
  *
@@ -743,7 +743,7 @@ public final class InspectApplication {
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
         writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
         writer.println(
-                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce/place）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。place-png 默认跑放置场景并叠画侧边栏。retail-png 或 sim-png --retail 会从本机原版资源读取温带 TMP、单位/建筑 SHP 与调色盘；缺少零售目录时失败，不会退回合成绿格子。资源目录由 OPENRA2_RETAIL、openra2.retail、openra2-local.properties 或 /workspace/yr-retail 决定。");
+                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce/place）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。place-png 默认跑放置场景并叠画侧边栏。retail-png 或 sim-png --retail 会从本机原版资源读取温带 TMP、单位/建筑 SHP、调色盘，并在 place 场景运行时导入 rules.ini / art.ini / rulesmd.ini；缺少零售目录时失败，不会退回合成绿格子。资源目录由 OPENRA2_RETAIL、openra2.retail、openra2-local.properties 或 /workspace/yr-retail 决定。");
         writer.println("save-roundtrip 写出再读回二进制存档并校验校验和；audio-cues 用记录式引擎列出声音提示，不打开声卡。");
         writer.println("mission-png 跑完一条合成任务并报告胜负；lockstep-png 用两个独立模拟做进程内锁步对账后导出画面。");
     }

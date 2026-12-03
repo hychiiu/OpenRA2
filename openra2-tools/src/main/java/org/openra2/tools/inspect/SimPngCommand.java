@@ -13,7 +13,11 @@ import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.Simulation;
+import org.openra2.core.api.UnitRules;
 import org.openra2.core.api.WorldView;
+import org.openra2.mod.yr.ini.ImportedYrContent;
+import org.openra2.mod.yr.ini.ImportedYrRules;
+import org.openra2.mod.yr.ini.YrArtEntry;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.RenderException;
@@ -39,7 +43,7 @@ import org.openra2.sim.scenario.SyntheticWorldSpec;
  * <p>默认场景 {@code move} 在 5×5 合成地图上把玩家 0 的单位从 (1, 1) 移动到 (3, 3)。{@code path} 展示绕开墙壁的寻路，{@code
  * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成，{@code place} 展示建筑生产完成后的放置。渲染只读取 {@link
  * WorldView}，不依赖模拟模块的可变状态。加上 {@code --sidebar} 后，会把由快照生成的侧边栏按缩放 1 叠画到画面右侧。加上 {@code --retail}
- * 后，地形和单位/建筑改用本机原版 TMP/SHP/PAL；找不到零售目录时直接失败，不会退回绿格子和红色十字。
+ * 后，地形和单位/建筑改用本机原版 TMP/SHP/PAL；{@code place} 场景还会运行时导入原版规则，并绑定温带完成态建筑图。找不到零售目录时直接失败，不会退回绿格子和红色十字。
  */
 public final class SimPngCommand {
 
@@ -92,6 +96,20 @@ public final class SimPngCommand {
         Objects.requireNonNull(args, "args");
         Objects.requireNonNull(out, "out");
         Options options = parse(args);
+        RetailSceneAssets.Bundle retailBundle = null;
+        ImportedYrContent imported = null;
+        if (options.retail) {
+            Path directory =
+                    options.retailDir == null
+                            ? RetailPaths.require()
+                            : RetailPaths.require(options.retailDir);
+            RetailMixLibrary library = RetailMixLibrary.open(directory);
+            if ("place".equals(options.scenario)) {
+                imported = RetailIniDocuments.load(library);
+                options = options.withImportedPlace(imported);
+            }
+            retailBundle = RetailSceneAssets.load(library);
+        }
         Simulation simulation = new DeterministicSimulation();
         simulation.load(options.spec, options.rules);
         WorldView initial = simulation.view();
@@ -106,18 +124,25 @@ public final class SimPngCommand {
         IsoScene scene;
         List<RetailMixLibrary.LocatedEntry> retailEntries = List.of();
         if (options.retail) {
-            Path directory =
-                    options.retailDir == null
-                            ? RetailPaths.require()
-                            : RetailPaths.require(options.retailDir);
-            RetailSceneAssets.Bundle bundle = RetailSceneAssets.load(directory);
+            RetailSceneAssets.Bundle bundle = Objects.requireNonNull(retailBundle);
             retailEntries = bundle.entries();
             MemorySceneAssets worldAssets = bundle.assets();
             assets =
                     options.sidebar
                             ? SyntheticUiAssets.addChrome(worldAssets.toBuilder()).build()
                             : worldAssets;
-            scene = WorldViewIsoScene.from(world, bundle.binding());
+            if (imported != null) {
+                ImportedYrRules importedRules = imported.rules();
+                scene =
+                        WorldViewIsoScene.from(
+                                world,
+                                bundle.bindingFor(
+                                        importedRules.unitTypeIds()[0],
+                                        importedRules.unit("GAPOWR").typeId(),
+                                        importedRules.unit("GAPILE").typeId()));
+            } else {
+                scene = WorldViewIsoScene.from(world, bundle.binding());
+            }
         } else {
             assets =
                     options.sidebar
@@ -201,6 +226,35 @@ public final class SimPngCommand {
                 entries.append(retailEntries.get(i).summary());
             }
             out.println("retail-entries=" + entries);
+            if (retailBundle != null) {
+                out.println(
+                        "retail-buildings="
+                                + retailBundle.powerPlant().entryName()
+                                + "@"
+                                + retailBundle.powerPlantFrame()
+                                + (retailBundle.powerPlant().completedIdle() ? "/idle" : "/buildup")
+                                + (retailBundle.powerPlant().overlay() == null
+                                        ? ""
+                                        : "+" + retailBundle.powerPlant().overlay().id().name())
+                                + ","
+                                + retailBundle.barracks().entryName()
+                                + "@"
+                                + retailBundle.barracksFrame()
+                                + (retailBundle.barracks().completedIdle() ? "/idle" : "/buildup")
+                                + (retailBundle.barracks().overlay() == null
+                                        ? ""
+                                        : "+" + retailBundle.barracks().overlay().id().name()));
+            }
+            if (imported != null) {
+                out.println(
+                        "retail-rules="
+                                + String.join(",", imported.loadedDocuments())
+                                + (imported.skippedDocuments().isEmpty()
+                                        ? ""
+                                        : ";skipped="
+                                                + String.join(",", imported.skippedDocuments())));
+                out.println(summarizeImportedUnits(imported));
+            }
         }
         return InspectApplication.EXIT_SUCCESS;
     }
@@ -339,6 +393,51 @@ public final class SimPngCommand {
     }
 
     /**
+     * 把已导入的发电厂、兵营和大兵规则写成一行摘要，便于核对造价、电力和占地。
+     *
+     * @param imported 导入结果，不得为 {@code null}
+     * @return 摘要，永不为 {@code null}
+     */
+    private static String summarizeImportedUnits(ImportedYrContent imported) {
+        Objects.requireNonNull(imported, "imported");
+        ImportedYrRules rules = imported.rules();
+        UnitRules plant = rules.unit("GAPOWR");
+        UnitRules barracks = rules.unit("GAPILE");
+        UnitRules soldier = rules.unit("E1");
+        YrArtEntry plantArt = imported.art("GAPOWR");
+        YrArtEntry barracksArt = imported.art("GAPILE");
+        return "retail-units="
+                + "GAPOWR cost="
+                + plant.cost()
+                + " power="
+                + plant.powerSupplied()
+                + "/"
+                + plant.powerConsumed()
+                + " footprint="
+                + plant.footprintWidth()
+                + "x"
+                + plant.footprintHeight()
+                + " image="
+                + plantArt.image()
+                + ";GAPILE cost="
+                + barracks.cost()
+                + " power="
+                + barracks.powerSupplied()
+                + "/"
+                + barracks.powerConsumed()
+                + " footprint="
+                + barracks.footprintWidth()
+                + "x"
+                + barracks.footprintHeight()
+                + " image="
+                + barracksArt.image()
+                + ";E1 cost="
+                + soldier.cost()
+                + " speed="
+                + soldier.maxSpeed().raw();
+    }
+
+    /**
      * sim-png 的解析结果。
      *
      * @param output 输出路径
@@ -361,7 +460,9 @@ public final class SimPngCommand {
             boolean retail,
             Path retailDir,
             SyntheticWorldSpec spec,
-            Rules rules) {
+            Rules rules,
+            boolean explicitTicks,
+            PlacePlan placePlan) {
 
         /**
          * 按场景名称构造选项。
@@ -415,8 +516,50 @@ public final class SimPngCommand {
             }
             int ticks = ticksOverride == null ? defaultTicks : ticksOverride;
             return new Options(
-                    output, scenario, ticks, width, height, zoom, sidebar, retail, retailDir, spec,
-                    rules);
+                    output,
+                    scenario,
+                    ticks,
+                    width,
+                    height,
+                    zoom,
+                    sidebar,
+                    retail,
+                    retailDir,
+                    spec,
+                    rules,
+                    ticksOverride != null,
+                    PlacePlan.synthetic());
+        }
+
+        /**
+         * 用运行时导入的原版规则重写放置场景的规则表、资源和建造时间。
+         *
+         * @param imported 导入结果，不得为 {@code null}
+         * @return 新选项，永不为 {@code null}
+         */
+        private Options withImportedPlace(ImportedYrContent imported) {
+            Objects.requireNonNull(imported, "imported");
+            ImportedYrRules importedRules = imported.rules();
+            UnitRules plant = importedRules.unit("GAPOWR");
+            UnitRules barracks = importedRules.unit("GAPILE");
+            int resources = plant.cost() + barracks.cost();
+            int powerTick = plant.productionTicks();
+            int barracksTick = powerTick + barracks.productionTicks();
+            int resolvedTicks = explicitTicks ? ticks : barracksTick + 5;
+            return new Options(
+                    output,
+                    scenario,
+                    resolvedTicks,
+                    width,
+                    height,
+                    zoom,
+                    sidebar,
+                    retail,
+                    retailDir,
+                    SyntheticWorldSpec.placement(resources),
+                    importedRules,
+                    explicitTicks,
+                    new PlacePlan(plant.typeId(), barracks.typeId(), powerTick, barracksTick));
         }
 
         /**
@@ -470,39 +613,63 @@ public final class SimPngCommand {
          * @param ownerId 玩家标识
          * @return 批次
          */
-        private static CommandBatch placeBatch(int tick, int ownerId) {
+        private CommandBatch placeBatch(int tick, int ownerId) {
             if (tick == 0) {
                 return CommandBatch.of(
                         0,
                         List.of(
+                                ScenarioCommands.produce(0, ownerId, placePlan.powerTypeId(), 1),
                                 ScenarioCommands.produce(
-                                        0, ownerId, SyntheticRules.POWER_PLANT_TYPE_ID, 1),
-                                ScenarioCommands.produce(
-                                        0, ownerId, SyntheticRules.BARRACKS_TYPE_ID, 1)));
+                                        0, ownerId, placePlan.barracksTypeId(), 1)));
             }
-            if (tick == SyntheticRules.POWER_PLANT_PLACE_TICK) {
+            if (tick == placePlan.powerPlaceTick()) {
                 return CommandBatch.of(
                         tick,
                         List.of(
                                 ScenarioCommands.place(
                                         tick,
                                         ownerId,
-                                        SyntheticRules.POWER_PLANT_TYPE_ID,
+                                        placePlan.powerTypeId(),
                                         SyntheticWorldSpec.POWER_PLANT_ORIGIN_X,
                                         SyntheticWorldSpec.POWER_PLANT_ORIGIN_Y)));
             }
-            if (tick == SyntheticRules.BARRACKS_PLACE_TICK) {
+            if (tick == placePlan.barracksPlaceTick()) {
                 return CommandBatch.of(
                         tick,
                         List.of(
                                 ScenarioCommands.place(
                                         tick,
                                         ownerId,
-                                        SyntheticRules.BARRACKS_TYPE_ID,
+                                        placePlan.barracksTypeId(),
                                         SyntheticWorldSpec.BARRACKS_ORIGIN_X,
                                         SyntheticWorldSpec.BARRACKS_ORIGIN_Y)));
             }
             return CommandBatch.empty(tick);
+        }
+    }
+
+    /**
+     * 放置场景用到的类型标识与可放置帧。
+     *
+     * @param powerTypeId 发电厂类型标识
+     * @param barracksTypeId 兵营类型标识
+     * @param powerPlaceTick 发电厂可放置帧
+     * @param barracksPlaceTick 兵营可放置帧
+     */
+    private record PlacePlan(
+            int powerTypeId, int barracksTypeId, int powerPlaceTick, int barracksPlaceTick) {
+
+        /**
+         * 返回合成放置规则对应的计划。
+         *
+         * @return 计划，永不为 {@code null}
+         */
+        private static PlacePlan synthetic() {
+            return new PlacePlan(
+                    SyntheticRules.POWER_PLANT_TYPE_ID,
+                    SyntheticRules.BARRACKS_TYPE_ID,
+                    SyntheticRules.POWER_PLANT_PLACE_TICK,
+                    SyntheticRules.BARRACKS_PLACE_TICK);
         }
     }
 }

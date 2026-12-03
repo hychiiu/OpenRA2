@@ -149,13 +149,16 @@ public final class IsoSceneBinding {
     }
 
     /**
-     * 一次精灵选择。
+     * 一次精灵选择。可选的 {@code overlay} 在同一世界坐标叠画在主体之上，用于原版建筑的 {@code ActiveAnim}。
      *
      * @param sprite 精灵标识，不得为 {@code null}
      * @param frame 帧下标，必须为非负
      * @param palette 调色盘标识，不得为 {@code null}
+     * @param overlay 叠加精灵标识；没有叠加时为 {@code null}
+     * @param overlayFrame 叠加帧下标，必须为非负
      */
-    public record SpriteChoice(AssetId sprite, int frame, AssetId palette) {
+    public record SpriteChoice(
+            AssetId sprite, int frame, AssetId palette, AssetId overlay, int overlayFrame) {
 
         /**
          * 校验精灵与调色盘不得为 {@code null}，且帧下标非负。
@@ -169,6 +172,29 @@ public final class IsoSceneBinding {
             if (frame < 0) {
                 throw new IllegalArgumentException("帧下标不能为负: " + frame);
             }
+            if (overlayFrame < 0) {
+                throw new IllegalArgumentException("叠加帧下标不能为负: " + overlayFrame);
+            }
+        }
+
+        /**
+         * 构造没有叠加层的选择。
+         *
+         * @param sprite 精灵标识，不得为 {@code null}
+         * @param frame 帧下标，必须为非负
+         * @param palette 调色盘标识，不得为 {@code null}
+         */
+        public SpriteChoice(AssetId sprite, int frame, AssetId palette) {
+            this(sprite, frame, palette, null, 0);
+        }
+
+        /**
+         * 判断是否有叠加层。
+         *
+         * @return 若有叠加精灵返回 {@code true}
+         */
+        public boolean hasOverlay() {
+            return overlay != null;
         }
     }
 
@@ -251,13 +277,36 @@ public final class IsoSceneBinding {
          * @throws IllegalArgumentException 若类型或帧为负
          */
         public Builder mapType(int typeId, AssetId sprite, int frame, AssetId palette) {
+            return mapType(typeId, sprite, frame, palette, null, 0);
+        }
+
+        /**
+         * 为指定单位类型注册主体精灵和可选叠加层。
+         *
+         * @param typeId 类型标识，必须为非负
+         * @param sprite 精灵标识，不得为 {@code null}
+         * @param frame 帧下标，必须为非负
+         * @param palette 调色盘标识，不得为 {@code null}
+         * @param overlay 叠加精灵；没有时为 {@code null}
+         * @param overlayFrame 叠加帧下标，必须为非负
+         * @return 本构建器，永不为 {@code null}
+         * @throws NullPointerException 若主体或调色盘为 {@code null}
+         * @throws IllegalArgumentException 若类型或帧为负
+         */
+        public Builder mapType(
+                int typeId,
+                AssetId sprite,
+                int frame,
+                AssetId palette,
+                AssetId overlay,
+                int overlayFrame) {
             if (typeId < 0) {
                 throw new IllegalArgumentException("类型标识不能为负: " + typeId);
             }
             if (typeId >= byType.length) {
                 byType = Arrays.copyOf(byType, typeId + 1);
             }
-            byType[typeId] = new SpriteChoice(sprite, frame, palette);
+            byType[typeId] = new SpriteChoice(sprite, frame, palette, overlay, overlayFrame);
             return this;
         }
 

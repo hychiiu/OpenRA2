@@ -41,6 +41,7 @@ graph TD
     TOOLS --> ASSETS
     TOOLS --> REND
     TOOLS --> SIM
+    TOOLS --> YR
 ```
 
 ## 模块职责
@@ -53,7 +54,7 @@ graph TD
 | `openra2-renderer` | 渲染接口、绘制计划、调色盘精灵批与软件离屏渲染；Vulkan 实现（唯一允许出现 `vk*` 的地方） | core, assets |
 | `openra2-client` | 桌面入口、GLFW 窗口、输入到 Command、UI、音频 | core, mod, simulation, renderer |
 | `openra2-mod` | 内容包契约、发现与加载 | core |
-| `openra2-tools` | 资源查看、回放、黄金帧、合成模拟演示 | assets, renderer, simulation |
+| `openra2-tools` | 资源查看、回放、黄金帧、合成模拟演示；运行时把零售 INI 交给 `mods/yr` 导入 | assets, renderer, simulation, mods/yr |
 | `mods/yr` | 默认内容包；原版 INI 在这里转成引擎 `Rules` | 只依赖 `openra2-mod` |
 
 ## 依赖规则
@@ -114,4 +115,5 @@ graph TD
 5. 侧边栏、音频和存档。（本步已实现：只读快照上的合成侧边栏、由连续两份 WorldView 之差决定的声音提示、无窗口 SoftwareGameApplication，以及可完整恢复时钟、RNG、世界状态与校验和的显式二进制存档。）
 6. 锁步联机与战役。（本步已实现进程内锁步对账与一条可运行的合成训练战役。原版 INI 与互联网传输栈仍属于后续工作。）
 7. 建筑放置。（本步已实现 `CommandType.PLACE`：建筑生产完成后进入待放置队列，按多格占地检查边界、地形、空闲与邻接后落成；电力由存活单位规则合计。互联网锁步传输与原版 INI 仍不属于本步。）
-8. 原版资源预览。（本步已把本机尤里的复仇 MIX 接到软件等距渲染：里程碑预览与相关验证在检测到零售目录时必须使用原版 TMP/SHP/PAL，没有目录时用 `assumeTrue` 跳过。互联网锁步传输与完整原版 INI 导入仍不属于本步。查找约定见 [docs/RETAIL.md](docs/RETAIL.md)。）
+8. 原版资源预览。（本步已把本机尤里的复仇 MIX 接到软件等距渲染：里程碑预览与相关验证在检测到零售目录时必须使用原版 TMP/SHP/PAL，没有目录时用 `assumeTrue` 跳过。查找约定见 [docs/RETAIL.md](docs/RETAIL.md)。）
+9. 运行时导入原版规则并绑定建筑完成图。（本步已实现 `mods/yr` 的 INI 解析与绑定：从零售 MIX 读取 `rules.ini` / `art.ini` / `rulesmd.ini`，用于图像名、占地、电力和造价；温带完成态优先 `gt*`，本 Incomplete 包回退到 `generic.mix` 的 `ggpowr.shp` / `ggpile.shp` 并叠画 `ActiveAnim`，不用雪地 `ga*` 冒充温带图。互联网锁步传输仍不属于本步。）

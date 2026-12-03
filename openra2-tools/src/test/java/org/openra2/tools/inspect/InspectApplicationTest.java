@@ -598,7 +598,16 @@ final class InspectApplicationTest {
         assertTrue(out.toString().contains("cache.mix::unittem.pal"));
         assertTrue(out.toString().contains("isotemp.mix::clear01.tem"));
         assertTrue(out.toString().contains("conquer.mix::gi.shp"));
-        assertTrue(out.toString().contains("isotemp.mix::gtpowrmk.shp"));
+        assertTrue(out.toString().contains("generic.mix::ggpowr.shp"));
+        assertTrue(out.toString().contains("generic.mix::ggpile.shp"));
+        assertTrue(out.toString().contains("retail-rules="));
+        assertTrue(out.toString().contains("rules.ini"));
+        assertTrue(out.toString().contains("art.ini"));
+        assertTrue(out.toString().contains("rulesmd.ini"));
+        assertTrue(out.toString().contains("GAPOWR"));
+        assertTrue(out.toString().contains("GAPILE"));
+        assertTrue(out.toString().contains("ggpowr.shp"));
+        assertFalse(out.toString().contains("gapowr.shp"));
         assertTrue(Files.size(output) > 0);
         BufferedImage image = ImageIO.read(output.toFile());
         assertEquals(SimPngCommand.DEFAULT_RETAIL_WIDTH, image.getWidth());

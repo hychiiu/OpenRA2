@@ -99,14 +99,11 @@ public final class WorldViewIsoScene {
         int width = entity.footprintWidth();
         int height = entity.footprintHeight();
         if (width == 1 && height == 1) {
-            builder.addSprite(
-                    new SpritePlacement(
-                            FixedConversions.toFloat(entity.x()),
-                            FixedConversions.toFloat(entity.y()),
-                            choice.sprite(),
-                            choice.frame(),
-                            1,
-                            choice.palette()));
+            addChoice(
+                    builder,
+                    FixedConversions.toFloat(entity.x()),
+                    FixedConversions.toFloat(entity.y()),
+                    choice);
             return;
         }
         int originX = entity.occupiedCellX();
@@ -114,22 +111,41 @@ public final class WorldViewIsoScene {
         if (binding.singleSpriteBuildings()) {
             float worldX = originX + (width - 1) * 0.5f;
             float worldY = originY + (height - 1) * 0.5f;
-            builder.addSprite(
-                    new SpritePlacement(
-                            worldX, worldY, choice.sprite(), choice.frame(), 1, choice.palette()));
+            addChoice(builder, worldX, worldY, choice);
             return;
         }
         for (int cellY = originY; cellY < originY + height; cellY++) {
             for (int cellX = originX; cellX < originX + width; cellX++) {
-                builder.addSprite(
-                        new SpritePlacement(
-                                (float) cellX,
-                                (float) cellY,
-                                choice.sprite(),
-                                choice.frame(),
-                                1,
-                                choice.palette()));
+                addChoice(builder, (float) cellX, (float) cellY, choice);
             }
+        }
+    }
+
+    /**
+     * 在同一世界坐标叠画主体与可选的活动动画。
+     *
+     * @param builder 场景构建器
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param choice 精灵选择
+     */
+    private static void addChoice(
+            IsoScene.Builder builder,
+            float worldX,
+            float worldY,
+            IsoSceneBinding.SpriteChoice choice) {
+        builder.addSprite(
+                new SpritePlacement(
+                        worldX, worldY, choice.sprite(), choice.frame(), 1, choice.palette()));
+        if (choice.hasOverlay()) {
+            builder.addSprite(
+                    new SpritePlacement(
+                            worldX,
+                            worldY,
+                            choice.overlay(),
+                            choice.overlayFrame(),
+                            1,
+                            choice.palette()));
         }
     }
 }

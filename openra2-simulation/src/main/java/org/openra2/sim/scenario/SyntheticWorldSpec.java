@@ -221,11 +221,28 @@ public final class SyntheticWorldSpec implements WorldSpec {
     public static final int BARRACKS_ORIGIN_Y = 1;
 
     /**
-     * 返回 12×12、起始格 (1, 1)、带有足够资源建造发电厂与兵营的单玩家规格。
+     * 返回 12×12、起始格 (1, 1)、带有足够资源建造合成发电厂与兵营的单玩家规格。
      *
      * @return 规格，永不为 {@code null}
      */
     public static SyntheticWorldSpec placement() {
+        return placement(
+                SyntheticRules.POWER_PLANT_COST
+                        + SyntheticRules.BARRACKS_COST
+                        + SyntheticRules.SOLDIER_COST);
+    }
+
+    /**
+     * 返回 12×12、起始格 (1, 1)、带有指定初始资源的单玩家放置规格。
+     *
+     * @param startingResources 初始资源，必须为非负
+     * @return 规格，永不为 {@code null}
+     * @throws IllegalArgumentException 若资源为负
+     */
+    public static SyntheticWorldSpec placement(int startingResources) {
+        if (startingResources < 0) {
+            throw new IllegalArgumentException("初始资源不能为负: " + startingResources);
+        }
         return new SyntheticWorldSpec(
                 MAP_ID,
                 12,
@@ -234,9 +251,7 @@ public final class SyntheticWorldSpec implements WorldSpec {
                 new int[] {1},
                 new int[] {1},
                 DEFAULT_SEED,
-                SyntheticRules.POWER_PLANT_COST
-                        + SyntheticRules.BARRACKS_COST
-                        + SyntheticRules.SOLDIER_COST,
+                startingResources,
                 new int[0],
                 new int[0]);
     }

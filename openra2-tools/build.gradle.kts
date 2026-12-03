@@ -18,4 +18,5 @@ dependencies {
     implementation(project(":openra2-simulation"))
     implementation(project(":openra2-renderer"))
     implementation(project(":openra2-client"))
+    implementation(project(":mods:yr"))
 }
