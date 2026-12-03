@@ -79,17 +79,9 @@ public final class WorldViewIsoScene {
         IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
         for (int i = 0; i < projectileIds.length; i++) {
             ProjectileView projectile = world.projectile(projectileIds[i]);
-            float worldX = FixedConversions.toFloat(projectile.x());
-            float worldY = FixedConversions.toFloat(projectile.y());
-            builder.addSprite(
-                    new SpritePlacement(
-                            worldX,
-                            worldY,
-                            projectileChoice.sprite(),
-                            projectileChoice.frame(),
-                            1,
-                            projectileChoice.palette(),
-                            elevationAt(terrain, worldX, worldY)));
+            float cellX = FixedConversions.toFloat(projectile.x());
+            float cellY = FixedConversions.toFloat(projectile.y());
+            addChoice(builder, cellX, cellY, projectileChoice, terrain);
         }
         return builder.build();
     }
@@ -177,21 +169,23 @@ public final class WorldViewIsoScene {
     }
 
     /**
-     * 在同一世界坐标叠画主体与可选的活动动画。
+     * 在矩形网格坐标对应的绘制世界位置叠画主体与可选的活动动画。
      *
      * @param builder 场景构建器
-     * @param worldX 世界 X
-     * @param worldY 世界 Y
+     * @param cellX 矩形 X
+     * @param cellY 矩形 Y
      * @param choice 精灵选择
-     * @param terrain 可选的逐格外观，用于读取所在格高度
+     * @param terrain 可选的逐格外观，用于读取所在格高度并换算官方世界坐标
      */
     private static void addChoice(
             IsoScene.Builder builder,
-            float worldX,
-            float worldY,
+            float cellX,
+            float cellY,
             IsoSceneBinding.SpriteChoice choice,
             CellTerrainAppearance terrain) {
-        int elevation = elevationAt(terrain, worldX, worldY);
+        float worldX = displayX(terrain, cellX, cellY);
+        float worldY = displayY(terrain, cellX, cellY);
+        int elevation = elevationAt(terrain, cellX, cellY);
         builder.addSprite(
                 new SpritePlacement(
                         worldX,
@@ -215,20 +209,44 @@ public final class WorldViewIsoScene {
     }
 
     /**
-     * 读取世界坐标所在格的高度；没有逐格外观或该格没有放置时为 0。
+     * 把矩形网格坐标换成用于绘制的世界 X。
+     *
+     * @param terrain 可空的逐格外观
+     * @param cellX 矩形 X
+     * @param cellY 矩形 Y
+     * @return 世界 X
+     */
+    private static float displayX(CellTerrainAppearance terrain, float cellX, float cellY) {
+        return terrain == null ? cellX : terrain.displayX(cellX, cellY);
+    }
+
+    /**
+     * 把矩形网格坐标换成用于绘制的世界 Y。
+     *
+     * @param terrain 可空的逐格外观
+     * @param cellX 矩形 X
+     * @param cellY 矩形 Y
+     * @return 世界 Y
+     */
+    private static float displayY(CellTerrainAppearance terrain, float cellX, float cellY) {
+        return terrain == null ? cellY : terrain.displayY(cellX, cellY);
+    }
+
+    /**
+     * 读取矩形网格坐标所在格的高度；没有逐格外观或该格没有放置时为 0。
      *
      * <p>半格位置取最近的整数格。
      *
      * @param terrain 可空的逐格外观
-     * @param worldX 世界 X
-     * @param worldY 世界 Y
+     * @param cellX 矩形 X
+     * @param cellY 矩形 Y
      * @return 高度等级，缺省为 0
      */
-    private static int elevationAt(CellTerrainAppearance terrain, float worldX, float worldY) {
+    private static int elevationAt(CellTerrainAppearance terrain, float cellX, float cellY) {
         if (terrain == null) {
             return 0;
         }
-        return terrain.placement(Math.round(worldX), Math.round(worldY))
+        return terrain.placement(Math.round(cellX), Math.round(cellY))
                 .map(CellPlacement::elevation)
                 .orElse(0);
     }

@@ -497,15 +497,17 @@ public final class SimPngCommand {
         if (count == 0) {
             throw new IllegalStateException("合成对局没有可对准的单位");
         }
-        float worldX = sumX / count;
-        float worldY = sumY / count;
+        float cellX = sumX / count;
+        float cellY = sumY / count;
         int elevation = 0;
         if (terrain != null) {
             elevation =
-                    terrain.placement(Math.round(worldX), Math.round(worldY))
+                    terrain.placement(Math.round(cellX), Math.round(cellY))
                             .map(CellPlacement::elevation)
                             .orElse(0);
         }
+        float worldX = terrain == null ? cellX : terrain.displayX(cellX, cellY);
+        float worldY = terrain == null ? cellY : terrain.displayY(cellX, cellY);
         return new Focus(worldX, worldY, elevation);
     }
 

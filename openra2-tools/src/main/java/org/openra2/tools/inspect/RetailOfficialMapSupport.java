@@ -287,6 +287,7 @@ public final class RetailOfficialMapSupport {
                         heightLevel,
                         halfCells,
                         templates);
+        fillFineHoles(fine, document.size(), tilesets, profile, templates);
         OfficialTerrainJoins.applyLat(fine, tilesets, templates);
         List<CellPlacement> halfPlacements =
                 writeFineLayer(
@@ -300,11 +301,16 @@ public final class RetailOfficialMapSupport {
         List<CellPlacement> joinFaces =
                 OfficialTerrainJoins.cliffFaces(
                         placements, entryName, subTiles, heightLevel, templates, document.size());
-        List<CellPlacement> extras = new ArrayList<>(halfPlacements);
+        List<CellPlacement> underlays =
+                OfficialTerrainJoins.underlays(
+                        placements, halfPlacements, templates, tilesets, profile, document.size());
+        List<CellPlacement> extras = new ArrayList<>(underlays);
+        extras.addAll(halfPlacements);
         extras.addAll(joinFaces);
         AssetId mapId = AssetId.of(AssetKind.TMP, located.logicalName());
         GridGameMap map = new GridGameMap(mapId, grid.width(), grid.height(), terrainIds);
-        CellTerrainAppearance appearance = new OfficialAppearance(placements, extras);
+        CellTerrainAppearance appearance =
+                new OfficialAppearance(placements, extras, document.size());
         SyntheticWorldSpec embedded = embedSpec(spec, mapId, grid.width(), grid.height(), pad);
         return new Session(
                 located,
@@ -1310,14 +1316,12 @@ public final class RetailOfficialMapSupport {
     private static List<HalfCell> collectHalfCells(
             YrMapDocument document, TheaterTilesets tilesets, List<IsoMapCell> records) {
         MapSize size = document.size();
-        int rawWidth = size.width() * 2 - 1;
-        int rawHeight = size.height() * 2 - 1;
         List<HalfCell> halves = new ArrayList<>();
         for (int i = 0; i < records.size(); i++) {
             IsoMapCell record = records.get(i);
             int rawX = IsoCoordinates.rawX(record.isoX(), record.isoY(), size);
             int rawY = IsoCoordinates.rawY(record.isoX(), record.isoY(), size);
-            if (rawX < 0 || rawY < 0 || rawX >= rawWidth || rawY >= rawHeight) {
+            if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
                 continue;
             }
             if ((rawX & 1) == 0 && (rawY & 1) == 0) {
@@ -1327,8 +1331,8 @@ public final class RetailOfficialMapSupport {
             if (visual.entryName == null) {
                 continue;
             }
-            float worldX = rawX / 2.0f + size.originX();
-            float worldY = rawY / 2.0f + size.originY();
+            float worldX = IsoCoordinates.worldXFromRaw(rawX, rawY);
+            float worldY = IsoCoordinates.worldYFromRaw(rawX, rawY);
             halves.add(new HalfCell(rawX, rawY, worldX, worldY, visual));
         }
         return halves;
@@ -1356,8 +1360,8 @@ public final class RetailOfficialMapSupport {
             int[][] heightLevel,
             List<HalfCell> halves,
             Map<String, TmpFile> templates) {
-        int rawWidth = size.width() * 2 - 1;
-        int rawHeight = size.height() * 2 - 1;
+        int rawWidth = IsoCoordinates.rawWidth(size);
+        int rawHeight = IsoCoordinates.rawHeight(size);
         OfficialTerrainJoins.LatCell[][] fine =
                 new OfficialTerrainJoins.LatCell[rawHeight][rawWidth];
         for (int y = 0; y < size.height(); y++) {
@@ -1367,15 +1371,15 @@ public final class RetailOfficialMapSupport {
                 }
                 int rawX = (x - size.originX()) * 2;
                 int rawY = (y - size.originY()) * 2;
-                if (rawX < 0 || rawY < 0 || rawX >= rawWidth || rawY >= rawHeight) {
+                if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
                     continue;
                 }
                 int column = placements[y][x].tileColumn();
                 int row = placements[y][x].tileRow();
                 fine[rawY][rawX] =
                         new OfficialTerrainJoins.LatCell(
-                                x,
-                                y,
+                                IsoCoordinates.worldXFromRaw(rawX, rawY),
+                                IsoCoordinates.worldYFromRaw(rawX, rawY),
                                 setIndex[y][x],
                                 entryName[y][x],
                                 subTiles[y][x],
@@ -1416,6 +1420,86 @@ public final class RetailOfficialMapSupport {
                             row);
         }
         return fine;
+    }
+
+    /**
+     * 按官方间距补上显示网格里空着的有效槽位，避免陆地或水面留下规则空洞。
+     *
+     * @param fine 显示网格
+     * @param size 地图尺寸
+     * @param tilesets 图块表
+     * @param profile 剧场
+     * @param templates 已登记模板
+     */
+    private static void fillFineHoles(
+            OfficialTerrainJoins.LatCell[][] fine,
+            MapSize size,
+            TheaterTilesets tilesets,
+            TheaterProfile profile,
+            Map<String, TmpFile> templates) {
+        String clearName = "clear01" + profile.tileSuffix();
+        int[] dx = {1, 1, -1, -1, 2, -2, 0, 0};
+        int[] dy = {1, -1, 1, -1, 0, 0, 2, -2};
+        for (int rawY = 0; rawY < fine.length; rawY++) {
+            for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
+                if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
+                    continue;
+                }
+                OfficialTerrainJoins.LatCell existing = fine[rawY][rawX];
+                if (existing != null && existing.entryName != null) {
+                    continue;
+                }
+                int[] neighborSets = new int[8];
+                String[] neighborEntries = new String[8];
+                int height = 0;
+                int heightCount = 0;
+                for (int i = 0; i < 8; i++) {
+                    int nx = rawX + dx[i];
+                    int ny = rawY + dy[i];
+                    if (ny < 0
+                            || nx < 0
+                            || ny >= fine.length
+                            || nx >= fine[ny].length
+                            || fine[ny][nx] == null
+                            || fine[ny][nx].setIndex < 0) {
+                        neighborSets[i] = -1;
+                        neighborEntries[i] = null;
+                    } else {
+                        neighborSets[i] = fine[ny][nx].setIndex;
+                        neighborEntries[i] = fine[ny][nx].entryName;
+                        height += fine[ny][nx].height;
+                        heightCount++;
+                    }
+                }
+                String name =
+                        OfficialTerrainJoins.holeFillTemplate(
+                                        tilesets, profile, neighborSets, neighborEntries)
+                                .orElse(clearName);
+                TmpFile tmp = templates.get(name);
+                int useSet = -1;
+                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                    name = clearName;
+                    tmp = templates.get(name);
+                    if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                        continue;
+                    }
+                    useSet = tilesets.clearTile();
+                } else {
+                    useSet = setIndexOfName(tilesets, name);
+                }
+                int cellHeight = heightCount == 0 ? 0 : height / heightCount;
+                fine[rawY][rawX] =
+                        new OfficialTerrainJoins.LatCell(
+                                IsoCoordinates.worldXFromRaw(rawX, rawY),
+                                IsoCoordinates.worldYFromRaw(rawX, rawY),
+                                useSet,
+                                name,
+                                0,
+                                cellHeight,
+                                0,
+                                0);
+            }
+        }
     }
 
     /**
@@ -1613,10 +1697,13 @@ public final class RetailOfficialMapSupport {
 
         private final CellPlacement[][] placements;
         private final List<CellPlacement> extras;
+        private final MapSize size;
 
-        private OfficialAppearance(CellPlacement[][] placements, List<CellPlacement> extras) {
+        private OfficialAppearance(
+                CellPlacement[][] placements, List<CellPlacement> extras, MapSize size) {
             this.placements = placements;
             this.extras = List.copyOf(extras);
+            this.size = size;
         }
 
         @Override
@@ -1634,6 +1721,16 @@ public final class RetailOfficialMapSupport {
         @Override
         public List<CellPlacement> extraPlacements() {
             return extras;
+        }
+
+        @Override
+        public float displayX(float cellX, float cellY) {
+            return IsoCoordinates.worldXFromRect(cellX, cellY, size);
+        }
+
+        @Override
+        public float displayY(float cellX, float cellY) {
+            return IsoCoordinates.worldYFromRect(cellX, cellY, size);
         }
     }
 
@@ -1678,11 +1775,11 @@ public final class RetailOfficialMapSupport {
      * @return 高度等级
      */
     private static int elevationAt(TerrainGrid grid, float worldX, float worldY) {
-        int cellX = Math.round(worldX);
-        int cellY = Math.round(worldY);
-        if (!grid.contains(cellX, cellY)) {
+        Optional<IsoCoordinates.CellIndex> cell =
+                IsoCoordinates.nearestRectFromWorld(worldX, worldY, grid.size);
+        if (cell.isEmpty()) {
             return 0;
         }
-        return grid.visual(cellX, cellY).height;
+        return grid.visual(cell.get().cellX(), cell.get().cellY()).height;
     }
 }

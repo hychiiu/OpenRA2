@@ -8,10 +8,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.openra2.assets.tmp.IsoDiamondLayout;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.assets.tmp.TmpTile;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
+import org.openra2.mod.yr.map.IsoCoordinates;
 import org.openra2.mod.yr.map.LandAutoTiling;
 import org.openra2.mod.yr.map.MapSize;
 import org.openra2.mod.yr.map.TheaterProfile;
@@ -24,6 +26,9 @@ final class OfficialTerrainJoins {
 
     /** 立面叠加在原地块之上的绘制深度。 */
     static final int FACE_Z = 1;
+
+    /** 不完整钻石下方垫底图块的绘制深度，保证先于主地形画出。 */
+    static final int UNDERLAY_Z = -1;
 
     /** 禁止实例化。 */
     private OfficialTerrainJoins() {}
@@ -470,13 +475,20 @@ final class OfficialTerrainJoins {
                     if (!hasFace(tile)) {
                         continue;
                     }
-                    int tx = x + (tile.column() - column);
-                    int ty = y + (tile.row() - row);
-                    boolean offMap = tx < 0 || ty < 0 || tx >= width || ty >= height;
+                    int dCol = tile.column() - column;
+                    int dRow = tile.row() - row;
+                    int baseRawX = (x - size.originX()) * 2;
+                    int baseRawY = (y - size.originY()) * 2;
+                    int newRawX = baseRawX + dCol - dRow;
+                    int newRawY = baseRawY + dCol + dRow;
+                    boolean integerCell = (newRawX & 1) == 0 && (newRawY & 1) == 0;
+                    int tx = integerCell ? newRawX / 2 + size.originX() : 0;
+                    int ty = integerCell ? newRawY / 2 + size.originY() : 0;
+                    boolean onMapInteger =
+                            integerCell && tx >= 0 && ty >= 0 && tx < width && ty < height;
+                    boolean offMap = !onMapInteger;
                     int elev;
-                    if (offMap) {
-                        elev = Math.max(0, heightLevel[y][x] - 4);
-                    } else {
+                    if (onMapInteger) {
                         if (covered[ty][tx]) {
                             continue;
                         }
@@ -484,14 +496,16 @@ final class OfficialTerrainJoins {
                             continue;
                         }
                         elev = heightLevel[ty][tx];
+                    } else {
+                        elev = Math.max(0, heightLevel[y][x] - 4);
                     }
-                    if (occupied.contains(occupyKey(tx, ty, elev))) {
+                    if (occupied.contains(occupyKey(newRawX, newRawY, elev))) {
                         continue;
                     }
                     extras.add(
                             new CellPlacement(
-                                    tx,
-                                    ty,
+                                    IsoCoordinates.worldXFromRaw(newRawX, newRawY),
+                                    IsoCoordinates.worldYFromRaw(newRawX, newRawY),
                                     AssetId.of(AssetKind.TMP, name),
                                     tile.column(),
                                     tile.row(),
@@ -499,7 +513,7 @@ final class OfficialTerrainJoins {
                                     RetailSceneAssets.TERRAIN_PALETTE_ID,
                                     elev,
                                     offMap));
-                    occupied.add(occupyKey(tx, ty, elev));
+                    occupied.add(occupyKey(newRawX, newRawY, elev));
                 }
             }
         }
@@ -535,13 +549,402 @@ final class OfficialTerrainJoins {
     }
 
     /**
-     * 把格子坐标与高度收成去重键，允许地图外的负坐标。
+     * 为坡道、斜坡等钻石未铺满的图块垫上邻格的底图，并为一级落差在更高高度再垫一块陆地底图，避免官方间距下露出画布底色。
      *
-     * @param cellX 格子 X
-     * @param cellY 格子 Y
-     * @param elevation 高度
-     * @return 键
+     * <p>这些模板本来就靠透明区露出邻接的空地或草地；半格叠在整数格上时透明区会被挡住，官方落点把钻石拉开后就会留下规则黑洞。高度差 1 的陆地格会按官方
+     * screenY=(Dy-高度)×15 落在上层拼缝下方，也要在同一坐标的更高高度补一块邻格底图。岸线和水面的透明切割仍留给水体，不在这里垫陆块。
+     *
+     * @param placements 整数格放置
+     * @param halves 半格放置
+     * @param templates 已登记模板
+     * @param tilesets 图块表
+     * @param profile 剧场
+     * @param size 地图尺寸
+     * @return 垫底放置
      */
+    static List<CellPlacement> underlays(
+            CellPlacement[][] placements,
+            List<CellPlacement> halves,
+            Map<String, TmpFile> templates,
+            TheaterTilesets tilesets,
+            TheaterProfile profile,
+            MapSize size) {
+        int rawWidth = IsoCoordinates.rawWidth(size);
+        int rawHeight = IsoCoordinates.rawHeight(size);
+        CellPlacement[][] fine = new CellPlacement[rawHeight][rawWidth];
+        List<CellPlacement> all = new ArrayList<>();
+        for (int y = 0; y < placements.length; y++) {
+            for (int x = 0; x < placements[y].length; x++) {
+                if (placements[y][x] != null) {
+                    all.add(placements[y][x]);
+                }
+            }
+        }
+        all.addAll(halves);
+        for (int i = 0; i < all.size(); i++) {
+            putFine(fine, all.get(i), rawWidth, rawHeight);
+        }
+        int[] dx = {1, 1, -1, -1, 2, -2, 0, 0};
+        int[] dy = {1, -1, 1, -1, 0, 0, 2, -2};
+        List<CellPlacement> extras = new ArrayList<>();
+        Set<Long> occupied = new HashSet<>();
+        for (int i = 0; i < all.size(); i++) {
+            CellPlacement cell = all.get(i);
+            if (cell.z() != 0 || !needsUnderlay(cell, templates)) {
+                continue;
+            }
+            int rawX = Math.round(cell.cellX() - cell.cellY());
+            int rawY = Math.round(cell.cellX() + cell.cellY());
+            int[] neighborSets = new int[8];
+            String[] neighborEntries = new String[8];
+            for (int n = 0; n < 8; n++) {
+                int nx = rawX + dx[n];
+                int ny = rawY + dy[n];
+                CellPlacement neighbor =
+                        (ny < 0 || nx < 0 || ny >= rawHeight || nx >= rawWidth)
+                                ? null
+                                : fine[ny][nx];
+                if (neighbor == null || !isLandBase(neighbor.tileset().name())) {
+                    neighborSets[n] = -1;
+                    neighborEntries[n] = null;
+                } else {
+                    neighborSets[n] = -1;
+                    neighborEntries[n] = neighbor.tileset().name();
+                }
+            }
+            Optional<String> maybe =
+                    landUnderlayName(tilesets, profile, neighborSets, neighborEntries, templates);
+            if (maybe.isEmpty()) {
+                continue;
+            }
+            String name = maybe.get();
+            TmpFile tmp = templates.get(name);
+            if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                continue;
+            }
+            long key = occupyKey(rawX, rawY, cell.elevation());
+            if (!occupied.add(key)) {
+                continue;
+            }
+            extras.add(
+                    new CellPlacement(
+                            cell.cellX(),
+                            cell.cellY(),
+                            AssetId.of(AssetKind.TMP, name),
+                            0,
+                            0,
+                            UNDERLAY_Z,
+                            RetailSceneAssets.TERRAIN_PALETTE_ID,
+                            cell.elevation()));
+        }
+        for (int i = 0; i < all.size(); i++) {
+            CellPlacement cell = all.get(i);
+            if (cell.z() != 0) {
+                continue;
+            }
+            int rawX = Math.round(cell.cellX() - cell.cellY());
+            int rawY = Math.round(cell.cellX() + cell.cellY());
+            int height = cell.elevation();
+            for (int n = 0; n < 8; n++) {
+                int nx = rawX + dx[n];
+                int ny = rawY + dy[n];
+                CellPlacement neighbor =
+                        (ny < 0 || nx < 0 || ny >= rawHeight || nx >= rawWidth)
+                                ? null
+                                : fine[ny][nx];
+                if (neighbor == null
+                        || neighbor.elevation() <= height
+                        || !isLandBase(neighbor.tileset().name())
+                        || !canLiftUnderlay(cell, fine, rawWidth, rawHeight, dx, dy)) {
+                    continue;
+                }
+                String name = landBaseEntry(neighbor.tileset().name(), profile);
+                TmpFile tmp = templates.get(name);
+                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                    name = neighbor.tileset().name();
+                    tmp = templates.get(name);
+                    if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                        continue;
+                    }
+                }
+                int high = neighbor.elevation();
+                long key = occupyKey(rawX, rawY, high);
+                if (!occupied.add(key)) {
+                    continue;
+                }
+                extras.add(
+                        new CellPlacement(
+                                cell.cellX(),
+                                cell.cellY(),
+                                AssetId.of(AssetKind.TMP, name),
+                                0,
+                                0,
+                                UNDERLAY_Z,
+                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                high));
+            }
+        }
+        return List.copyOf(extras);
+    }
+
+    /**
+     * 把放置记入显示网格。
+     *
+     * @param fine 网格
+     * @param cell 放置
+     * @param rawWidth 宽
+     * @param rawHeight 高
+     */
+    private static void putFine(
+            CellPlacement[][] fine, CellPlacement cell, int rawWidth, int rawHeight) {
+        int rawX = Math.round(cell.cellX() - cell.cellY());
+        int rawY = Math.round(cell.cellX() + cell.cellY());
+        if (rawY >= 0 && rawY < rawHeight && rawX >= 0 && rawX < rawWidth && cell.z() == 0) {
+            fine[rawY][rawX] = cell;
+        }
+    }
+
+    /**
+     * 判断坡道或斜坡图块的钻石是否未铺满，需要垫底。
+     *
+     * @param cell 放置
+     * @param templates 模板
+     * @return 若需要垫底返回 {@code true}
+     */
+    private static boolean needsUnderlay(CellPlacement cell, Map<String, TmpFile> templates) {
+        if (!isSlopeOrRamp(cell.tileset().name())) {
+            return false;
+        }
+        TmpFile tmp = templates.get(cell.tileset().name());
+        if (tmp == null) {
+            return false;
+        }
+        Optional<TmpTile> tile = tmp.tileAt(cell.tileColumn(), cell.tileRow());
+        return tile.isPresent() && isPartialDiamond(tile.get());
+    }
+
+    /**
+     * 判断模板是否为坡道、斜坡或坡道特效。
+     *
+     * @param name 条目名
+     * @return 若属于这类模板返回 {@code true}
+     */
+    private static boolean isSlopeOrRamp(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.startsWith("slope") || lower.startsWith("ramp") || lower.startsWith("rmpfx");
+    }
+
+    /**
+     * 判断当前格是否可以在更高高度再垫一块陆地底图。水面本身不抬升；岸线只在邻格没有水体时抬升，以免切透露出的水面被垫死。
+     *
+     * @param cell 当前放置
+     * @param fine 显示网格
+     * @param rawWidth 宽
+     * @param rawHeight 高
+     * @param dx 邻格 X 偏移
+     * @param dy 邻格 Y 偏移
+     * @return 若可垫底返回 {@code true}
+     */
+    private static boolean canLiftUnderlay(
+            CellPlacement cell,
+            CellPlacement[][] fine,
+            int rawWidth,
+            int rawHeight,
+            int[] dx,
+            int[] dy) {
+        String name = cell.tileset().name();
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (isWater(name)) {
+            return false;
+        }
+        if (isShore(name) && touchesWater(cell, fine, rawWidth, rawHeight, dx, dy)) {
+            return false;
+        }
+        return isLandBase(name)
+                || isShore(name)
+                || isSlopeOrRamp(name)
+                || lower.startsWith("cliff")
+                || lower.startsWith("wcliff");
+    }
+
+    /**
+     * 判断条目是否为水面图块。
+     *
+     * @param name 条目名
+     * @return 若是水面返回 {@code true}
+     */
+    private static boolean isWater(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.startsWith("water");
+    }
+
+    /**
+     * 判断条目是否为岸线图块。
+     *
+     * @param name 条目名
+     * @return 若是岸线返回 {@code true}
+     */
+    private static boolean isShore(String name) {
+        return name.toLowerCase(Locale.ROOT).startsWith("shore");
+    }
+
+    /**
+     * 判断当前格的官方邻格是否包含水面。
+     *
+     * @param cell 当前放置
+     * @param fine 显示网格
+     * @param rawWidth 宽
+     * @param rawHeight 高
+     * @param dx 邻格 X 偏移
+     * @param dy 邻格 Y 偏移
+     * @return 若邻接水面返回 {@code true}
+     */
+    private static boolean touchesWater(
+            CellPlacement cell,
+            CellPlacement[][] fine,
+            int rawWidth,
+            int rawHeight,
+            int[] dx,
+            int[] dy) {
+        int rawX = Math.round(cell.cellX() - cell.cellY());
+        int rawY = Math.round(cell.cellX() + cell.cellY());
+        for (int n = 0; n < 8; n++) {
+            int nx = rawX + dx[n];
+            int ny = rawY + dy[n];
+            if (ny < 0 || nx < 0 || ny >= rawHeight || nx >= rawWidth) {
+                continue;
+            }
+            CellPlacement neighbor = fine[ny][nx];
+            if (neighbor != null && isWater(neighbor.tileset().name())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 判断条目是否可作为陆地底图。
+     *
+     * @param name 条目名
+     * @return 若是空地、绿地、沙地或粗糙地及其 LAT 过渡返回 {@code true}
+     */
+    private static boolean isLandBase(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        return lower.startsWith("clear")
+                || lower.startsWith("green")
+                || lower.startsWith("sand")
+                || lower.startsWith("ruff")
+                || lower.startsWith("clat")
+                || lower.startsWith("glat")
+                || lower.startsWith("dlat");
+    }
+
+    /**
+     * 判断钻石内是否存在透明像素。
+     *
+     * @param tile 图块
+     * @return 若未铺满返回 {@code true}
+     */
+    private static boolean isPartialDiamond(TmpTile tile) {
+        int width = tile.width();
+        int height = tile.height();
+        for (int row = 0; row < height; row++) {
+            int span = IsoDiamondLayout.rowWidth(row, width, height);
+            int startX = IsoDiamondLayout.rowStartX(row, width, height);
+            for (int x = 0; x < span; x++) {
+                if (tile.colorIndex(startX + x, row) == 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 按邻格为垫底挑选一块陆地底图，优先用邻格已有的完整底图条目。
+     *
+     * @param tilesets 图块表
+     * @param profile 剧场
+     * @param neighborSets 邻格节号
+     * @param neighborEntries 邻格条目名
+     * @param templates 已登记模板
+     * @return 底图条目名
+     */
+    private static Optional<String> landUnderlayName(
+            TheaterTilesets tilesets,
+            TheaterProfile profile,
+            int[] neighborSets,
+            String[] neighborEntries,
+            Map<String, TmpFile> templates) {
+        String bestExact = null;
+        int bestCount = 0;
+        String[] unique = new String[neighborEntries.length];
+        int[] counts = new int[neighborEntries.length];
+        int uniqueCount = 0;
+        for (int i = 0; i < neighborEntries.length; i++) {
+            String entry = neighborEntries[i];
+            if (entry == null) {
+                continue;
+            }
+            String base = landBaseEntry(entry, profile);
+            TmpFile tmp = templates.get(base);
+            if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                tmp = templates.get(entry);
+                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+                    continue;
+                }
+                base = entry;
+            }
+            int found = -1;
+            for (int u = 0; u < uniqueCount; u++) {
+                if (unique[u].equals(base)) {
+                    found = u;
+                    break;
+                }
+            }
+            if (found < 0) {
+                unique[uniqueCount] = base;
+                counts[uniqueCount] = 1;
+                uniqueCount++;
+            } else {
+                counts[found]++;
+            }
+        }
+        for (int u = 0; u < uniqueCount; u++) {
+            if (counts[u] > bestCount) {
+                bestCount = counts[u];
+                bestExact = unique[u];
+            }
+        }
+        if (bestExact != null) {
+            return Optional.of(bestExact);
+        }
+        return holeFillTemplate(tilesets, profile, neighborSets, neighborEntries)
+                .filter(name -> isLandBase(name) && templates.containsKey(name));
+    }
+
+    /**
+     * 把邻格条目收成对应的 1×1 底图名。
+     *
+     * @param entry 邻格条目
+     * @param profile 剧场
+     * @return 底图名
+     */
+    private static String landBaseEntry(String entry, TheaterProfile profile) {
+        String suffix = profile.tileSuffix();
+        String lower = entry.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("green") || lower.startsWith("glat")) {
+            return "green01" + suffix;
+        }
+        if (lower.startsWith("sand") || lower.startsWith("dlat")) {
+            return "sandy01" + suffix;
+        }
+        if (lower.startsWith("ruff")) {
+            return "ruff01" + suffix;
+        }
+        return "clear01" + suffix;
+    }
+
     private static long occupyKey(int cellX, int cellY, int elevation) {
         return ((cellX + 0x8000L) << 32) | ((cellY + 0x8000L) << 16) | (elevation & 0xFFFF);
     }

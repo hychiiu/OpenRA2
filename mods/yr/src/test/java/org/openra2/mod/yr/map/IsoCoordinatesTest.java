@@ -47,16 +47,25 @@ final class IsoCoordinatesTest {
     }
 
     @Test
-    void worldCoordinatesMatchEvenParityCellsAndAllowHalfSteps() {
+    void worldCoordinatesMatchOfficialPackSpacingAndAllowHalfSteps() {
         MapSize size = new MapSize(0, 0, 89, 88);
+        assertEquals(177, IsoCoordinates.rawWidth(size));
+        assertEquals(176, IsoCoordinates.rawHeight(size));
         IsoCoordinates.IsoPair iso = IsoCoordinates.toIso(6, 17, size);
-        assertEquals(6.0f, IsoCoordinates.worldX(iso.isoX(), iso.isoY(), size));
-        assertEquals(17.0f, IsoCoordinates.worldY(iso.isoX(), iso.isoY(), size));
+        // 矩形 (6,17) 对应 Dx=12、Dy=34，官方世界为 ((12+34)/2, (34-12)/2)。
+        assertEquals(23.0f, IsoCoordinates.worldX(iso.isoX(), iso.isoY(), size));
+        assertEquals(11.0f, IsoCoordinates.worldY(iso.isoX(), iso.isoY(), size));
+        assertEquals(23.0f, IsoCoordinates.worldXFromRect(6, 17, size));
+        assertEquals(11.0f, IsoCoordinates.worldYFromRect(6, 17, size));
         assertTrue(IsoCoordinates.projectsOnto(iso.isoX(), iso.isoY(), size));
-        // 与 (24,100) 相邻的奇数等距点 (27,100) 落在半格上，但仍在岛图范围内。
-        assertEquals(7.5f, IsoCoordinates.worldX(27, 100, size));
-        assertEquals(18.5f, IsoCoordinates.worldY(27, 100, size));
+        // 与 (24,100) 同列的奇数等距点 (27,100) 落在半格上，Dx=15、Dy=37。
+        assertEquals(26.0f, IsoCoordinates.worldX(27, 100, size));
+        assertEquals(11.0f, IsoCoordinates.worldY(27, 100, size));
         assertTrue(IsoCoordinates.projectsOnto(27, 100, size));
         assertTrue(!IsoCoordinates.projectsOnto(0, 0, size));
+        // 最后一行奇数 Dy=175 仍在官方槽位内。
+        assertTrue(IsoCoordinates.rawInRange(1, 175, size));
+        assertTrue(!IsoCoordinates.rawInRange(0, 175, size));
+        assertTrue(!IsoCoordinates.rawInRange(1, 176, size));
     }
 }
