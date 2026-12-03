@@ -6,6 +6,7 @@ import org.openra2.core.api.EntityView;
 import org.openra2.core.api.FogView;
 import org.openra2.core.api.MapView;
 import org.openra2.core.api.PlayerEconomyView;
+import org.openra2.core.api.ProductionQueueView;
 import org.openra2.core.api.ProjectileView;
 import org.openra2.core.api.WorldView;
 import org.openra2.sim.world.ExploredFogOfWar;
@@ -28,6 +29,7 @@ public final class PublishedWorldView implements WorldView {
     private final int[] projectileIds;
     private final PublishedProjectileView[] projectiles;
     private final PublishedEconomyView[] economies;
+    private final PublishedProductionQueueView[] productions;
 
     /**
      * 从当前世界状态捕获一份快照。
@@ -47,9 +49,13 @@ public final class PublishedWorldView implements WorldView {
             entities[i] = new PublishedEntityView(unit);
         }
         PublishedEconomyView[] economies = new PublishedEconomyView[state.playerCount()];
+        PublishedProductionQueueView[] productions =
+                new PublishedProductionQueueView[state.playerCount()];
         for (int playerId = 0; playerId < state.playerCount(); playerId++) {
             economies[playerId] =
                     new PublishedEconomyView(playerId, state.economy().resources(playerId));
+            productions[playerId] =
+                    new PublishedProductionQueueView(playerId, state.productionQueue(playerId));
         }
         int projectileCount = state.projectiles().size();
         int[] projectileIds = new int[projectileCount];
@@ -69,7 +75,8 @@ public final class PublishedWorldView implements WorldView {
                 entities,
                 projectileIds,
                 projectiles,
-                economies);
+                economies,
+                productions);
     }
 
     /**
@@ -85,6 +92,7 @@ public final class PublishedWorldView implements WorldView {
      * @param projectileIds 升序弹道标识
      * @param projectiles 与标识对应的弹道快照
      * @param economies 各玩家经济快照
+     * @param productions 各玩家生产队列快照
      */
     private PublishedWorldView(
             long tick,
@@ -96,7 +104,8 @@ public final class PublishedWorldView implements WorldView {
             PublishedEntityView[] entities,
             int[] projectileIds,
             PublishedProjectileView[] projectiles,
-            PublishedEconomyView[] economies) {
+            PublishedEconomyView[] economies,
+            PublishedProductionQueueView[] productions) {
         this.tick = tick;
         this.playerCount = playerCount;
         this.checksum = checksum;
@@ -107,6 +116,7 @@ public final class PublishedWorldView implements WorldView {
         this.projectileIds = projectileIds;
         this.projectiles = projectiles;
         this.economies = economies;
+        this.productions = productions;
     }
 
     @Override
@@ -168,5 +178,13 @@ public final class PublishedWorldView implements WorldView {
             throw new IllegalArgumentException("玩家标识越界: " + playerId);
         }
         return economies[playerId];
+    }
+
+    @Override
+    public ProductionQueueView production(int playerId) {
+        if (playerId < 0 || playerId >= playerCount) {
+            throw new IllegalArgumentException("玩家标识越界: " + playerId);
+        }
+        return productions[playerId];
     }
 }

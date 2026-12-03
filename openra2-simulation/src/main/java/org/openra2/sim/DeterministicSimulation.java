@@ -6,7 +6,9 @@ import org.openra2.core.api.Rules;
 import org.openra2.core.api.Simulation;
 import org.openra2.core.api.WorldSpec;
 import org.openra2.core.api.WorldView;
+import org.openra2.core.save.GameSave;
 import org.openra2.core.snapshot.SnapshotBuffer;
+import org.openra2.sim.save.BinaryGameSave;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 import org.openra2.sim.state.PublishedWorldView;
 import org.openra2.sim.state.SnapshotSlot;
@@ -132,6 +134,27 @@ public final class DeterministicSimulation implements Simulation {
      *
      * @throws IllegalStateException 若尚未加载
      */
+    @Override
+    public GameSave save() {
+        ensureLoaded();
+        return world.toSave();
+    }
+
+    @Override
+    public void loadSave(GameSave save, Rules rules) {
+        Objects.requireNonNull(save, "save");
+        Objects.requireNonNull(rules, "rules");
+        if (!(save instanceof BinaryGameSave binary)) {
+            throw new IllegalArgumentException(
+                    "本实现只加载 BinaryGameSave，收到: " + save.getClass().getName());
+        }
+        this.world = new WorldState(binary, rules);
+        this.systems = createSystems(world);
+        this.snapshots =
+                new SnapshotBuffer<>(new SnapshotSlot(), new SnapshotSlot(), new SnapshotSlot());
+        publishLatest();
+    }
+
     private void ensureLoaded() {
         if (world == null || latest == null) {
             throw new IllegalStateException("尚未加载对局");

@@ -1,9 +1,9 @@
-package org.openra2.sim.save;
+package org.openra2.core.save;
 
 /**
  * 一局对战在某一逻辑帧上的存档内容契约。
  *
- * <p>实现必须能够完整恢复时钟、随机数状态、世界状态和校验和。本接口不描述序列化编码。
+ * <p>实现必须能够完整恢复时钟、随机数状态、世界状态和校验和。本接口不描述序列化编码；字节布局由 {@link SaveFormat} 定义。
  */
 public interface GameSave {
 

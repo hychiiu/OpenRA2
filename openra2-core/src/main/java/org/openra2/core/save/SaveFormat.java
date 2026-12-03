@@ -1,4 +1,4 @@
-package org.openra2.sim.save;
+package org.openra2.core.save;
 
 import java.io.IOException;
 import java.io.InputStream;

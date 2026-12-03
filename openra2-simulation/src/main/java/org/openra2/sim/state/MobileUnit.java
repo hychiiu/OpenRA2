@@ -399,4 +399,60 @@ public final class MobileUnit {
         this.alive = false;
         this.health = 0;
     }
+
+    /**
+     * 用存档中的可变字段覆盖本单位，供完整恢复使用。
+     *
+     * @param x 世界 X，不得为 {@code null}
+     * @param y 世界 Y，不得为 {@code null}
+     * @param heading 朝向，不得为 {@code null}
+     * @param health 生命值，必须非负且不超过上限
+     * @param alive 是否存活
+     * @param occupiedX 占用格 X
+     * @param occupiedY 占用格 Y
+     * @param reservedX 预定格 X
+     * @param reservedY 预定格 Y
+     * @param destX 目的地 X
+     * @param destY 目的地 Y
+     * @param attackTargetId 攻击目标
+     * @param attackMove 是否攻击移动
+     * @param weaponCooldown 冷却，必须非负
+     * @throws NullPointerException 若坐标或朝向为 {@code null}
+     * @throws IllegalArgumentException 若生命值或冷却不合法
+     */
+    public void restoreState(
+            Fixed16 x,
+            Fixed16 y,
+            Angle heading,
+            int health,
+            boolean alive,
+            int occupiedX,
+            int occupiedY,
+            int reservedX,
+            int reservedY,
+            int destX,
+            int destY,
+            int attackTargetId,
+            boolean attackMove,
+            int weaponCooldown) {
+        if (health < 0 || health > maxHealth) {
+            throw new IllegalArgumentException("生命值必须位于 [0, " + maxHealth + "]: " + health);
+        }
+        if (weaponCooldown < 0) {
+            throw new IllegalArgumentException("冷却必须非负: " + weaponCooldown);
+        }
+        setPosition(x, y);
+        setHeading(heading);
+        this.health = health;
+        this.alive = alive;
+        this.occupiedX = occupiedX;
+        this.occupiedY = occupiedY;
+        this.reservedX = reservedX;
+        this.reservedY = reservedY;
+        this.destX = destX;
+        this.destY = destY;
+        this.attackTargetId = attackTargetId;
+        this.attackMove = attackMove;
+        this.weaponCooldown = weaponCooldown;
+    }
 }

@@ -81,6 +81,16 @@ public final class LittleEndianOutput {
     }
 
     /**
+     * 写出一个小端有符号 64 位整数。
+     *
+     * @param value 值
+     */
+    public void writeI64(long value) {
+        writeU32(value & 0xFFFFFFFFL);
+        writeU32(value >>> 32);
+    }
+
+    /**
      * 写出全部给定字节。
      *
      * @param bytes 字节，不得为 {@code null}

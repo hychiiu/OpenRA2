@@ -1,6 +1,7 @@
 package org.openra2.sim.world;
 
 import java.util.Arrays;
+import java.util.Objects;
 import org.openra2.core.api.FogView;
 
 /**
@@ -56,6 +57,38 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
         this.height = height;
         this.explored = explored;
         this.visible = visible;
+    }
+
+    /**
+     * 用已复制的探索与可见位图构造迷雾，供存档恢复使用。
+     *
+     * @param playerCount 玩家数量，必须为正
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @param explored 已探索标记，不得为 {@code null}
+     * @param visible 当前可见标记，不得为 {@code null}
+     * @return 迷雾，永不为 {@code null}
+     * @throws NullPointerException 若任一位图为 {@code null}
+     * @throws IllegalArgumentException 若尺寸或位图长度不合法
+     */
+    public static ExploredFogOfWar fromBits(
+            int playerCount, int width, int height, byte[] explored, byte[] visible) {
+        if (playerCount <= 0 || width <= 0 || height <= 0) {
+            throw new IllegalArgumentException(
+                    "玩家数量与地图尺寸必须为正: players=" + playerCount + ", size=" + width + "x" + height);
+        }
+        Objects.requireNonNull(explored, "explored");
+        Objects.requireNonNull(visible, "visible");
+        int size = playerCount * width * height;
+        if (explored.length != size || visible.length != size) {
+            throw new IllegalArgumentException("迷雾位图长度必须等于玩家数量乘以单元格数");
+        }
+        return new ExploredFogOfWar(
+                playerCount,
+                width,
+                height,
+                Arrays.copyOf(explored, explored.length),
+                Arrays.copyOf(visible, visible.length));
     }
 
     /**
@@ -122,5 +155,23 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
         if (playerId < 0 || playerId >= playerCount) {
             throw new IllegalArgumentException("玩家标识越界: " + playerId);
         }
+    }
+
+    /**
+     * 复制已探索位图，供存档使用。
+     *
+     * @return 副本，永不为 {@code null}
+     */
+    public byte[] copyExplored() {
+        return Arrays.copyOf(explored, explored.length);
+    }
+
+    /**
+     * 复制当前可见位图，供存档使用。
+     *
+     * @return 副本，永不为 {@code null}
+     */
+    public byte[] copyVisible() {
+        return Arrays.copyOf(visible, visible.length);
     }
 }

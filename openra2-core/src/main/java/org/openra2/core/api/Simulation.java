@@ -1,5 +1,7 @@
 package org.openra2.core.api;
 
+import org.openra2.core.save.GameSave;
+
 /**
  * 确定性游戏模拟的入口契约。
  *
@@ -48,4 +50,26 @@ public interface Simulation {
      * @throws IllegalStateException 若尚未加载对局
      */
     long checksum();
+
+    /**
+     * 把当前对局保存为一份可完整恢复的存档。
+     *
+     * <p>存档必须包含时钟、随机数状态、已有的世界状态（单位、占格、弹道、经济、生产队列等）以及校验和。
+     *
+     * @return 存档，永不为 {@code null}
+     * @throws IllegalStateException 若尚未加载对局
+     */
+    GameSave save();
+
+    /**
+     * 从存档恢复一局对战，并将 {@link #view()} 发布为存档对应帧的快照。
+     *
+     * <p>规则表必须与存档时使用的规则在指纹上一致。恢复后继续 {@link #step(CommandBatch)}，同一指令序列应得到与未存档对局相同的校验和。
+     *
+     * @param save 存档，不得为 {@code null}
+     * @param rules 规则表，不得为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若存档无法被本实现恢复，或规则与存档不一致
+     */
+    void loadSave(GameSave save, Rules rules);
 }

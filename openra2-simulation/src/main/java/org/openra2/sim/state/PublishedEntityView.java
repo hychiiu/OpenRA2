@@ -15,6 +15,7 @@ public final class PublishedEntityView implements EntityView {
     private final Fixed16 y;
     private final Angle heading;
     private final int health;
+    private final int maxHealth;
     private final boolean alive;
 
     /**
@@ -32,6 +33,7 @@ public final class PublishedEntityView implements EntityView {
         this.y = unit.y();
         this.heading = unit.heading();
         this.health = unit.health();
+        this.maxHealth = unit.maxHealth();
         this.alive = unit.isAlive();
     }
 
@@ -68,6 +70,11 @@ public final class PublishedEntityView implements EntityView {
     @Override
     public int health() {
         return health;
+    }
+
+    @Override
+    public int maxHealth() {
+        return maxHealth;
     }
 
     @Override

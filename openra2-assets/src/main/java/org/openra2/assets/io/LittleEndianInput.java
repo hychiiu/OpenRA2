@@ -175,6 +175,18 @@ public final class LittleEndianInput {
     }
 
     /**
+     * 读取一个小端有符号 64 位整数。
+     *
+     * @return 值
+     * @throws AssetFormatException 若剩余字节不足 8
+     */
+    public long readI64() {
+        long low = readU32();
+        long high = readU32();
+        return (high << 32) | low;
+    }
+
+    /**
      * 读取固定长度的字节，并复制到新数组。
      *
      * @param length 长度，必须为非负

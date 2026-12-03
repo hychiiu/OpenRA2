@@ -5,6 +5,8 @@ import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import org.openra2.client.ui.SnapshotUserInterface;
+import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
@@ -31,7 +33,8 @@ import org.openra2.sim.scenario.SyntheticWorldSpec;
  * 把合成模拟跑过若干逻辑帧后，用软件等距渲染把快照写成 PNG。
  *
  * <p>默认场景 {@code move} 在 5×5 合成地图上把玩家 0 的单位从 (1, 1) 移动到 (3, 3)。{@code path} 展示绕开墙壁的寻路，{@code
- * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成。渲染只读取 {@link WorldView}，不依赖模拟模块的可变状态。
+ * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成。渲染只读取 {@link WorldView}，不依赖模拟模块的可变状态。加上 {@code
+ * --sidebar} 后，会把由快照生成的侧边栏按缩放 1 叠画到画面右侧。
  */
 public final class SimPngCommand {
 
@@ -63,7 +66,7 @@ public final class SimPngCommand {
      * 运行合成模拟并写出 PNG。
      *
      * <p>用法：{@code sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽]
-     * [--height 高] [--zoom 缩放]}
+     * [--height 高] [--zoom 缩放] [--sidebar]}
      *
      * @param args 完整命令行，第一项为 {@code sim-png}
      * @param out 标准输出，不得为 {@code null}
@@ -89,7 +92,10 @@ public final class SimPngCommand {
             simulation.step(CommandBatch.empty(frame));
         }
         WorldView world = simulation.view();
-        SceneAssets assets = SyntheticIsoScenes.assets();
+        SceneAssets assets =
+                options.sidebar
+                        ? SyntheticUiAssets.worldAndUiAssets()
+                        : SyntheticIsoScenes.assets();
         IsoScene scene =
                 WorldViewIsoScene.from(
                         world,
@@ -109,6 +115,14 @@ public final class SimPngCommand {
         ArgbImage image;
         try (SoftwareIsoSceneRenderer renderer = new SoftwareIsoSceneRenderer()) {
             image = renderer.render(request);
+            if (options.sidebar) {
+                SnapshotUserInterface ui =
+                        new SnapshotUserInterface(
+                                options.width, options.height, 0, firstLivingId(world));
+                DrawPlan.Builder uiBuilder = new DrawPlan.Builder();
+                ui.contribute(world, uiBuilder);
+                renderer.renderOverlay(image, uiBuilder.build(), assets);
+            }
         }
         ArgbPng.write(image, options.output);
         int entityId = world.entityIds()[0];
@@ -138,6 +152,8 @@ public final class SimPngCommand {
                         + image.width()
                         + "x"
                         + image.height()
+                        + " sidebar="
+                        + options.sidebar
                         + " output="
                         + options.output);
         return InspectApplication.EXIT_SUCCESS;
@@ -150,6 +166,23 @@ public final class SimPngCommand {
      * @param entityId 单位标识
      * @return 摘要文本
      */
+
+    /**
+     * 返回第一支存活单位的标识，供侧边栏展示选中信息；没有存活单位时为 -1。
+     *
+     * @param world 快照
+     * @return 实体标识，或 -1
+     */
+    private static int firstLivingId(WorldView world) {
+        int[] ids = world.entityIds();
+        for (int i = 0; i < ids.length; i++) {
+            if (world.entity(ids[i]).isAlive()) {
+                return ids[i];
+            }
+        }
+        return -1;
+    }
+
     private static String occupiedSummary(WorldView world, int entityId) {
         StringBuilder text = new StringBuilder();
         for (int cellY = 0; cellY < world.map().height(); cellY++) {
@@ -174,7 +207,7 @@ public final class SimPngCommand {
     private static Options parse(String[] args) {
         if (args.length < 2 || args[1].startsWith("--")) {
             throw new IllegalArgumentException(
-                    "用法: sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]");
+                    "用法: sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
         }
         Path output = Path.of(args[1]);
         String scenario = "move";
@@ -182,6 +215,7 @@ public final class SimPngCommand {
         int width = SyntheticIsoScenes.DEFAULT_WIDTH;
         int height = SyntheticIsoScenes.DEFAULT_HEIGHT;
         float zoom = DEFAULT_ZOOM;
+        boolean sidebar = false;
         int index = 2;
         while (index < args.length) {
             String option = args[index];
@@ -200,11 +234,14 @@ public final class SimPngCommand {
             } else if ("--zoom".equals(option) && index + 1 < args.length) {
                 zoom = parsePositiveFloat(args[index + 1], "zoom");
                 index += 2;
+            } else if ("--sidebar".equals(option)) {
+                sidebar = true;
+                index += 1;
             } else {
                 throw new IllegalArgumentException("无法识别的参数: " + option);
             }
         }
-        return Options.create(output, scenario, ticksOverride, width, height, zoom);
+        return Options.create(output, scenario, ticksOverride, width, height, zoom, sidebar);
     }
 
     /**
@@ -264,6 +301,7 @@ public final class SimPngCommand {
             int width,
             int height,
             float zoom,
+            boolean sidebar,
             SyntheticWorldSpec spec,
             Rules rules) {
 
@@ -284,7 +322,8 @@ public final class SimPngCommand {
                 Integer ticksOverride,
                 int width,
                 int height,
-                float zoom) {
+                float zoom,
+                boolean sidebar) {
             SyntheticWorldSpec spec;
             Rules rules;
             int defaultTicks;
@@ -308,7 +347,7 @@ public final class SimPngCommand {
                 throw new IllegalArgumentException("未知场景: " + scenario);
             }
             int ticks = ticksOverride == null ? defaultTicks : ticksOverride;
-            return new Options(output, scenario, ticks, width, height, zoom, spec, rules);
+            return new Options(output, scenario, ticks, width, height, zoom, sidebar, spec, rules);
         }
 
         /**

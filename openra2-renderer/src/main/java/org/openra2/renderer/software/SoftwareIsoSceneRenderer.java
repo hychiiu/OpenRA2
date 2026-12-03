@@ -1,10 +1,12 @@
 package org.openra2.renderer.software;
 
 import java.util.Objects;
+import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.scene.ArgbImage;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoSceneRenderer;
 import org.openra2.renderer.scene.PaletteTable;
+import org.openra2.renderer.scene.SceneAssets;
 import org.openra2.renderer.scene.SpriteBatch;
 import org.openra2.renderer.scene.SpriteInstance;
 
@@ -44,6 +46,40 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         Objects.requireNonNull(batch, "batch");
         ensureOpen();
         ArgbImage image = new ArgbImage(width, height, backgroundArgb);
+        blitBatch(image, batch);
+        return image;
+    }
+
+    /**
+     * 按缩放 1 把一份绘制计划叠画到已有画布上，用于不受摄像机缩放影响的屏幕界面。
+     *
+     * <p>索引 0 保持透明，不会擦除已经画上的像素。
+     *
+     * @param image 目标画布，不得为 {@code null}
+     * @param plan 绘制计划，不得为 {@code null}
+     * @param assets 资源表，不得为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public void renderOverlay(ArgbImage image, DrawPlan plan, SceneAssets assets) {
+        Objects.requireNonNull(image, "image");
+        Objects.requireNonNull(plan, "plan");
+        Objects.requireNonNull(assets, "assets");
+        ensureOpen();
+        if (plan.terrainCount() == 0 && plan.spriteCount() == 0) {
+            return;
+        }
+        SpriteBatch batch = SpriteBatch.pack(plan, assets, 1.0f);
+        blitBatch(image, batch);
+    }
+
+    /**
+     * 把批中的实例叠画到画布上。
+     *
+     * @param image 画布
+     * @param batch 精灵批
+     */
+    private void blitBatch(ArgbImage image, SpriteBatch batch) {
         PaletteTable palettes = batch.palettes();
         byte[] paletteRgba = palettes.rgbaCopy();
         byte[] atlas = batch.atlas().indicesCopy();
@@ -51,7 +87,6 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         for (SpriteInstance instance : batch.instances()) {
             blit(image, instance, atlas, atlasWidth, paletteRgba);
         }
-        return image;
     }
 
     @Override

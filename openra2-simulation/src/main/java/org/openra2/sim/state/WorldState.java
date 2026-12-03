@@ -26,6 +26,11 @@ import org.openra2.sim.pathfinding.MovementMath;
 import org.openra2.sim.pathfinding.MovementStrategy;
 import org.openra2.sim.pathfinding.Path;
 import org.openra2.sim.pathfinding.PathQuery;
+import org.openra2.sim.save.BinaryGameSave;
+import org.openra2.sim.save.BinaryGameSave.SavedJob;
+import org.openra2.sim.save.BinaryGameSave.SavedProjectile;
+import org.openra2.sim.save.BinaryGameSave.SavedUnit;
+import org.openra2.sim.save.RulesFingerprint;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 import org.openra2.sim.systems.SimulationContext;
 import org.openra2.sim.world.CellOccupancy;
@@ -40,6 +45,7 @@ import org.openra2.sim.world.GridPassability;
  */
 public final class WorldState implements SimulationContext {
 
+    private final SyntheticWorldSpec spec;
     private final GameClock clock;
     private final DeterministicRng rng;
     private final Rules rules;
@@ -69,7 +75,7 @@ public final class WorldState implements SimulationContext {
      * @throws IllegalArgumentException 若规格与规则无法组成合法对局
      */
     public WorldState(SyntheticWorldSpec spec, Rules rules) {
-        Objects.requireNonNull(spec, "spec");
+        this.spec = Objects.requireNonNull(spec, "spec");
         this.rules = Objects.requireNonNull(rules, "rules");
         int[] unitTypes = rules.unitTypeIds();
         if (unitTypes.length == 0) {
@@ -136,6 +142,134 @@ public final class WorldState implements SimulationContext {
             nextUnitId++;
         }
         this.publishedChecksum = computeChecksum();
+    }
+
+    /**
+     * 从存档完整恢复世界状态，不重新生成开局单位。
+     *
+     * @param save 存档，不得为 {@code null}
+     * @param rules 规则表，不得为 {@code null}，且指纹必须与存档一致
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若规则不一致，或恢复后的校验和与存档不符
+     */
+    public WorldState(BinaryGameSave save, Rules rules) {
+        Objects.requireNonNull(save, "save");
+        this.rules = Objects.requireNonNull(rules, "rules");
+        long fingerprint = RulesFingerprint.of(rules);
+        if (fingerprint != save.rulesFingerprint()) {
+            throw new IllegalArgumentException(
+                    "规则指纹与存档不一致: 期望 "
+                            + Long.toUnsignedString(save.rulesFingerprint(), 16)
+                            + "，实际 "
+                            + Long.toUnsignedString(fingerprint, 16));
+        }
+        this.spec =
+                new SyntheticWorldSpec(
+                        save.mapId(),
+                        save.width(),
+                        save.height(),
+                        save.factionIds(),
+                        save.startingCellXs(),
+                        save.startingCellYs(),
+                        save.randomSeed(),
+                        save.startingResources(),
+                        save.blockedXs(),
+                        save.blockedYs());
+        this.clock = new GameClock(save.ticksPerSecond(), save.tick());
+        this.rng = new DeterministicRng(save.rngState0(), save.rngState1());
+        this.playerCount = save.playerCount();
+        this.map = new GridGameMap(save.mapId(), save.width(), save.height(), save.terrainIds());
+        this.occupancy = new CellOccupancy(save.width(), save.height());
+        this.passability = new GridPassability(map, occupancy, rules);
+        this.pathfinder = new GridPathfinder(map, passability);
+        this.damageCalculator = new RulesDamageCalculator(rules);
+        this.fog =
+                ExploredFogOfWar.fromBits(
+                        playerCount,
+                        save.width(),
+                        save.height(),
+                        save.fogExplored(),
+                        save.fogVisible());
+        this.economy = new PlayerLedger(playerCount);
+        this.productionQueues = new ProductionQueue[playerCount];
+        this.startingCellXs = save.startingCellXs();
+        this.startingCellYs = save.startingCellYs();
+        int[] balances = save.resources();
+        for (int playerId = 0; playerId < playerCount; playerId++) {
+            this.productionQueues[playerId] = new ProductionQueue();
+            if (balances[playerId] > 0) {
+                this.economy.credit(playerId, balances[playerId]);
+            }
+            SavedJob[] jobs = save.jobs(playerId);
+            for (int i = 0; i < jobs.length; i++) {
+                this.productionQueues[playerId].enqueue(
+                        new ProductionJob(
+                                jobs[i].typeId(), jobs[i].remainingTicks(), jobs[i].cost()));
+            }
+        }
+        this.units = new ArrayList<>();
+        SavedUnit[] savedUnits = save.units();
+        for (int i = 0; i < savedUnits.length; i++) {
+            SavedUnit saved = savedUnits[i];
+            MobileUnit unit =
+                    new MobileUnit(
+                            saved.id(),
+                            saved.ownerId(),
+                            saved.typeId(),
+                            saved.maxHealth(),
+                            saved.occupiedX(),
+                            saved.occupiedY());
+            unit.restoreState(
+                    saved.x(),
+                    saved.y(),
+                    saved.heading(),
+                    saved.health(),
+                    saved.alive(),
+                    saved.occupiedX(),
+                    saved.occupiedY(),
+                    saved.reservedX(),
+                    saved.reservedY(),
+                    saved.destX(),
+                    saved.destY(),
+                    saved.attackTargetId(),
+                    saved.attackMove(),
+                    saved.weaponCooldown());
+            this.units.add(unit);
+            if (unit.isAlive()) {
+                if (!occupancy.isOccupied(unit.occupiedX(), unit.occupiedY())
+                        || occupancy.occupantId(unit.occupiedX(), unit.occupiedY()) != unit.id()) {
+                    occupancy.occupy(unit.occupiedX(), unit.occupiedY(), unit.id());
+                }
+                if (unit.hasReservedCell()
+                        && (unit.reservedX() != unit.occupiedX()
+                                || unit.reservedY() != unit.occupiedY())) {
+                    occupancy.occupy(unit.reservedX(), unit.reservedY(), unit.id());
+                }
+            }
+        }
+        this.projectiles = new ArrayList<>();
+        SavedProjectile[] savedProjectiles = save.projectiles();
+        for (int i = 0; i < savedProjectiles.length; i++) {
+            SavedProjectile saved = savedProjectiles[i];
+            this.projectiles.add(
+                    new FlightProjectile(
+                            saved.id(),
+                            saved.ownerId(),
+                            saved.weaponTypeId(),
+                            saved.targetId(),
+                            saved.x(),
+                            saved.y()));
+        }
+        this.nextUnitId = save.nextUnitId();
+        this.nextProjectileId = save.nextProjectileId();
+        this.publishedChecksum = computeChecksum();
+        if (this.publishedChecksum != save.checksum()) {
+            throw new IllegalArgumentException(
+                    "恢复后的校验和与存档不一致: 存档 "
+                            + Long.toUnsignedString(save.checksum(), 16)
+                            + "，实际 "
+                            + Long.toUnsignedString(this.publishedChecksum, 16));
+        }
     }
 
     @Override
@@ -237,6 +371,99 @@ public final class WorldState implements SimulationContext {
      */
     public long publishedChecksum() {
         return publishedChecksum;
+    }
+
+    /**
+     * 把当前可变状态保存为一份可完整恢复的存档映像。
+     *
+     * @return 存档，永不为 {@code null}
+     */
+    public BinaryGameSave toSave() {
+        SavedJob[][] jobs = new SavedJob[playerCount][];
+        for (int playerId = 0; playerId < playerCount; playerId++) {
+            ProductionQueue queue = productionQueues[playerId];
+            jobs[playerId] = new SavedJob[queue.size()];
+            for (int i = 0; i < queue.size(); i++) {
+                ProductionJob job = queue.job(i);
+                jobs[playerId][i] = new SavedJob(job.typeId(), job.remainingTicks(), job.cost());
+            }
+        }
+        SavedUnit[] savedUnits = new SavedUnit[units.size()];
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit unit = units.get(i);
+            savedUnits[i] =
+                    new SavedUnit(
+                            unit.id(),
+                            unit.ownerId(),
+                            unit.typeId(),
+                            unit.x(),
+                            unit.y(),
+                            unit.heading(),
+                            unit.health(),
+                            unit.maxHealth(),
+                            unit.isAlive(),
+                            unit.occupiedX(),
+                            unit.occupiedY(),
+                            unit.reservedX(),
+                            unit.reservedY(),
+                            unit.destX(),
+                            unit.destY(),
+                            unit.attackTargetId(),
+                            unit.isAttackMove(),
+                            unit.weaponCooldown());
+        }
+        SavedProjectile[] savedProjectiles = new SavedProjectile[projectiles.size()];
+        for (int i = 0; i < projectiles.size(); i++) {
+            FlightProjectile projectile = projectiles.get(i);
+            savedProjectiles[i] =
+                    new SavedProjectile(
+                            projectile.id(),
+                            projectile.ownerId(),
+                            projectile.weaponTypeId(),
+                            projectile.x(),
+                            projectile.y(),
+                            projectile.targetId());
+        }
+        return new BinaryGameSave(
+                BinaryGameSave.VERSION,
+                clock.tick(),
+                publishedChecksum,
+                rng.state0(),
+                rng.state1(),
+                clock.ticksPerSecond(),
+                RulesFingerprint.of(rules),
+                spec.randomSeed(),
+                spec.startingResources(),
+                spec.mapId(),
+                map.width(),
+                map.height(),
+                spec.blockedXs(),
+                spec.blockedYs(),
+                map.copyTerrainIds(),
+                factions(),
+                startingCellXs.clone(),
+                startingCellYs.clone(),
+                economy.copyResources(),
+                jobs,
+                savedUnits,
+                savedProjectiles,
+                nextUnitId,
+                nextProjectileId,
+                fog.copyExplored(),
+                fog.copyVisible());
+    }
+
+    /**
+     * 返回各玩家阵营标识副本。
+     *
+     * @return 数组，永不为 {@code null}
+     */
+    private int[] factions() {
+        int[] ids = new int[playerCount];
+        for (int i = 0; i < playerCount; i++) {
+            ids[i] = spec.factionId(i);
+        }
+        return ids;
     }
 
     /**

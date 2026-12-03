@@ -32,6 +32,7 @@ import org.openra2.assets.vxl.HvaTransform;
 import org.openra2.assets.vxl.VxlFile;
 import org.openra2.assets.vxl.VxlSection;
 import org.openra2.assets.vxl.VxlVoxel;
+import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 import org.openra2.core.math.Fixed16;
@@ -410,6 +411,79 @@ final class InspectApplicationTest {
         }
         assertTrue(sawTerrain);
         assertTrue(sawMarker);
+    }
+
+    @Test
+    void rendersSidebarOverSimulationSnapshot() throws IOException {
+        Path output = tempDirectory.resolve("sidebar.png");
+        InspectApplication app = new InspectApplication();
+        StringWriter out = new StringWriter();
+        int code =
+                app.run(
+                        new String[] {
+                            "sidebar-png",
+                            output.toString(),
+                            "--scenario",
+                            "produce",
+                            "--width",
+                            "320",
+                            "--height",
+                            "240"
+                        },
+                        new PrintWriter(out, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        assertTrue(out.toString().contains("sidebar=true"));
+        assertTrue(Files.size(output) > 0);
+        BufferedImage image = ImageIO.read(output.toFile());
+        boolean sawPanel = false;
+        for (int y = 8; y < image.getHeight() - 8; y++) {
+            int pixel = image.getRGB(image.getWidth() - 20, y);
+            if (pixel == SyntheticUiAssets.PANEL_ARGB) {
+                sawPanel = true;
+                break;
+            }
+        }
+        assertTrue(sawPanel);
+    }
+
+    @Test
+    void saveRoundtripCommandMatchesControlChecksum() throws IOException {
+        Path output = tempDirectory.resolve("game.or2s");
+        InspectApplication app = new InspectApplication();
+        StringWriter out = new StringWriter();
+        int code =
+                app.run(
+                        new String[] {
+                            "save-roundtrip",
+                            output.toString(),
+                            "--scenario",
+                            "move",
+                            "--ticks",
+                            "20",
+                            "--continue-ticks",
+                            "15"
+                        },
+                        new PrintWriter(out, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        assertTrue(out.toString().contains("tick=35"));
+        assertTrue(Files.size(output) > 8);
+    }
+
+    @Test
+    void audioCuesCommandListsAttackHints() {
+        InspectApplication app = new InspectApplication();
+        StringWriter out = new StringWriter();
+        int code =
+                app.run(
+                        new String[] {"audio-cues", "--scenario", "attack", "--ticks", "80"},
+                        new PrintWriter(out, true),
+                        new PrintWriter(new StringWriter(), true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code);
+        String text = out.toString();
+        assertTrue(text.contains("FIRE"));
+        assertTrue(text.contains("DEATH"));
     }
 
     private static PalFile solidPalette(int red, int green, int blue) {

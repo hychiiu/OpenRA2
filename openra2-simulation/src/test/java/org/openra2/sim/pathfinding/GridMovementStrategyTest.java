@@ -65,6 +65,11 @@ final class GridMovementStrategyTest {
         }
 
         @Override
+        public int maxHealth() {
+            return 10;
+        }
+
+        @Override
         public boolean isAlive() {
             return true;
         }

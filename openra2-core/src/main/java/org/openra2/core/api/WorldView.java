@@ -82,4 +82,13 @@ public interface WorldView {
      * @throws IllegalArgumentException 若玩家标识越界
      */
     PlayerEconomyView economy(int playerId);
+
+    /**
+     * 返回指定玩家的生产队列视图。
+     *
+     * @param playerId 玩家标识，必须位于 {@code [0, playerCount())}
+     * @return 队列视图，永不为 {@code null}
+     * @throws IllegalArgumentException 若玩家标识越界
+     */
+    ProductionQueueView production(int playerId);
 }

@@ -43,7 +43,10 @@ import org.openra2.renderer.api.RenderException;
  *   inspect aud-info &lt;aud文件&gt;
  *   inspect scene-png &lt;输出png&gt; [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]
  *   inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]
- *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]
+ *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]
+ *   inspect sidebar-png &lt;输出png&gt; [与 sim-png 相同的可选参数]
+ *   inspect save-roundtrip &lt;输出文件&gt; [--scenario move|path|attack|produce] [--ticks 帧数] [--continue-ticks 续步帧数]
+ *   inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]
  *
  * 示例:
  *   ./gradlew :openra2-tools:run --args="list fixtures/demo.mix --names fixtures/names.txt"
@@ -119,6 +122,9 @@ public final class InspectApplication {
                 case "scene-png" -> new IsoSceneCommand().runPng(args, out);
                 case "scene-window" -> new IsoSceneCommand().runWindow(args, out);
                 case "sim-png" -> new SimPngCommand().run(args, out);
+                case "sidebar-png" -> new SimPngCommand().run(withSidebarFlag(args), out);
+                case "save-roundtrip" -> new SaveRoundtripCommand().run(args, out);
+                case "audio-cues" -> new AudioCuesCommand().run(args, out);
                 case "help", "-h", "--help" -> {
                     printUsage(out);
                     yield EXIT_SUCCESS;
@@ -129,7 +135,10 @@ public final class InspectApplication {
                     yield EXIT_USAGE;
                 }
             };
-        } catch (IllegalArgumentException | AssetFormatException | RenderException exception) {
+        } catch (IllegalArgumentException
+                | IllegalStateException
+                | AssetFormatException
+                | RenderException exception) {
             error.println(exception.getMessage());
             return EXIT_FAILURE;
         } catch (IOException exception) {
@@ -586,6 +595,21 @@ public final class InspectApplication {
      *
      * @param writer 输出
      */
+
+    /**
+     * 把 sidebar-png 改写为带 {@code --sidebar} 的 sim-png 参数。
+     *
+     * @param args 原始参数
+     * @return 改写后的参数
+     */
+    private static String[] withSidebarFlag(String[] args) {
+        String[] rewritten = new String[args.length + 1];
+        rewritten[0] = "sim-png";
+        System.arraycopy(args, 1, rewritten, 1, args.length - 1);
+        rewritten[args.length] = "--sidebar";
+        return rewritten;
+    }
+
     private static void printUsage(PrintWriter writer) {
         writer.println("OpenRA2 资源查看器");
         writer.println("用法:");
@@ -603,11 +627,16 @@ public final class InspectApplication {
                 "  inspect scene-png <输出png> [--backend software|vulkan] [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println("  inspect scene-window [--width 宽] [--height 高] [--zoom 缩放]");
         writer.println(
-                "  inspect sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放]");
+                "  inspect sim-png <输出png> [--scenario move|path|attack|produce] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar]");
+        writer.println("  inspect sidebar-png <输出png> [与 sim-png 相同的可选参数]");
+        writer.println(
+                "  inspect save-roundtrip <输出文件> [--scenario move|path|attack|produce] [--ticks 帧数] [--continue-ticks 续步帧数]");
+        writer.println("  inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]");
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
         writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
         writer.println(
-                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce）并把快照渲成 PNG。");
+                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。");
+        writer.println("save-roundtrip 写出再读回二进制存档并校验校验和；audio-cues 用记录式引擎列出声音提示，不打开声卡。");
     }
 
     /**

@@ -7,6 +7,8 @@ import org.openra2.core.api.EntityView;
 import org.openra2.core.api.FogView;
 import org.openra2.core.api.MapView;
 import org.openra2.core.api.PlayerEconomyView;
+import org.openra2.core.api.ProductionJobView;
+import org.openra2.core.api.ProductionQueueView;
 import org.openra2.core.api.ProjectileView;
 import org.openra2.core.api.WorldView;
 import org.openra2.core.math.Angle;
@@ -99,6 +101,26 @@ final class WorldViewIsoSceneTest {
         }
 
         @Override
+        public ProductionQueueView production(int playerId) {
+            return new ProductionQueueView() {
+                @Override
+                public int playerId() {
+                    return 0;
+                }
+
+                @Override
+                public int size() {
+                    return 0;
+                }
+
+                @Override
+                public ProductionJobView job(int index) {
+                    throw new IllegalArgumentException("生产任务下标越界: " + index);
+                }
+            };
+        }
+
+        @Override
         public PlayerEconomyView economy(int playerId) {
             return new PlayerEconomyView() {
                 @Override
@@ -177,6 +199,11 @@ final class WorldViewIsoSceneTest {
         @Override
         public int health() {
             return alive ? 10 : 0;
+        }
+
+        @Override
+        public int maxHealth() {
+            return 10;
         }
 
         @Override

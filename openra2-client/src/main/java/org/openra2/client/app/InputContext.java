@@ -42,9 +42,35 @@ public interface InputContext {
      */
     int hoveredCellY();
 
+    /**
+     * 返回本地当前选中的实体标识；未选中时为 {@link #NO_TARGET}。
+     *
+     * <p>选中是客户端本地状态，不会写入 {@code WorldView}。
+     *
+     * @return 实体标识，或 {@link #NO_TARGET}
+     */
+    int selectedEntityId();
+
+    /**
+     * 判断当前是否按住攻击修饰键，用于把一次点击解释为攻击或攻击移动。
+     *
+     * @return 若攻击修饰键处于按下状态返回 {@code true}
+     */
+    boolean attackModifier();
+
+    /**
+     * 返回生产快捷键将要排队的单位类型；未配置时为 {@link #NO_TYPE}。
+     *
+     * @return 类型标识，或 {@link #NO_TYPE}
+     */
+    int produceTypeId();
+
     /** 表示指针下没有实体。 */
     int NO_TARGET = -1;
 
     /** 表示指针下没有单元格。 */
     int NO_CELL = Integer.MIN_VALUE;
+
+    /** 表示没有配置生产类型。 */
+    int NO_TYPE = -1;
 }

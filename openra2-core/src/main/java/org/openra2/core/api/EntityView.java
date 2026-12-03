@@ -60,6 +60,13 @@ public interface EntityView {
     int health();
 
     /**
+     * 返回生命值上限。
+     *
+     * @return 上限，必须为正
+     */
+    int maxHealth();
+
+    /**
      * 判断该实体是否仍被视为存活。
      *
      * @return 若存活返回 {@code true}
