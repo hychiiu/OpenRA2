@@ -86,6 +86,29 @@ public final class WorldState implements SimulationContext {
      * @throws IllegalArgumentException 若规格与规则无法组成合法对局
      */
     public WorldState(SyntheticWorldSpec spec, Rules rules) {
+        this(
+                spec,
+                rules,
+                GridGameMap.checkerboardWithBlocked(
+                        Objects.requireNonNull(spec, "spec").mapId(),
+                        spec.width(),
+                        spec.height(),
+                        spec.blockedXs(),
+                        spec.blockedYs()));
+    }
+
+    /**
+     * 按合成规格、规则表和调用方提供的网格地图构造初始世界，并在起始格生成单位。
+     *
+     * <p>网格地图通常来自工具层解码的零售地形：本类仍然不解析原版地图文件，只使用已经准备好的通行性数据。
+     *
+     * @param spec 合成世界规格，不得为 {@code null}
+     * @param rules 规则表，不得为 {@code null}
+     * @param map 网格地图，尺寸必须与规格一致，不得为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若规格、地图与规则无法组成合法对局
+     */
+    public WorldState(SyntheticWorldSpec spec, Rules rules, GridGameMap map) {
         this.spec = Objects.requireNonNull(spec, "spec");
         this.rules = Objects.requireNonNull(rules, "rules");
         int[] unitTypes = rules.unitTypeIds();
@@ -108,13 +131,20 @@ public final class WorldState implements SimulationContext {
         this.clock = new GameClock();
         this.rng = new DeterministicRng(spec.randomSeed());
         this.playerCount = spec.playerCount();
-        this.map =
-                GridGameMap.checkerboardWithBlocked(
-                        spec.mapId(),
-                        spec.width(),
-                        spec.height(),
-                        spec.blockedXs(),
-                        spec.blockedYs());
+        Objects.requireNonNull(map, "map");
+        if (map.width() != spec.width() || map.height() != spec.height()) {
+            throw new IllegalArgumentException(
+                    "地图尺寸 "
+                            + map.width()
+                            + "x"
+                            + map.height()
+                            + " 与规格 "
+                            + spec.width()
+                            + "x"
+                            + spec.height()
+                            + " 不一致");
+        }
+        this.map = map;
         this.occupancy = new CellOccupancy(spec.width(), spec.height());
         this.passability = new GridPassability(map, occupancy, rules);
         this.pathfinder = new GridPathfinder(map, passability);

@@ -24,6 +24,7 @@ import org.openra2.sim.systems.SimulationSystem;
 import org.openra2.sim.systems.SystemOrder;
 import org.openra2.sim.systems.SystemPhase;
 import org.openra2.sim.systems.TriggerSystem;
+import org.openra2.sim.world.GridGameMap;
 
 /**
  * 本节点的确定性模拟实现。
@@ -36,7 +37,8 @@ import org.openra2.sim.systems.TriggerSystem;
  * ATTACK_MOVE}、预扣费用的 {@code PRODUCE} 与 {@code CANCEL_PRODUCTION}，以及建筑 {@code
  * PLACE}。绑定任务时，触发器阶段会判定胜负。
  *
- * <p>本节点只加载 {@link SyntheticWorldSpec} 描述的合成地图，不解析原版地图文件。
+ * <p>本实现加载 {@link SyntheticWorldSpec}。原版地图文件不在本模块解析；调用方可以把已经解码的 {@link GridGameMap} 一并传入 {@link
+ * #load(SyntheticWorldSpec, Rules, GridGameMap)}。
  */
 public final class DeterministicSimulation implements Simulation {
 
@@ -56,7 +58,32 @@ public final class DeterministicSimulation implements Simulation {
             throw new IllegalArgumentException(
                     "本节点只加载 SyntheticWorldSpec，收到: " + spec.getClass().getName());
         }
-        this.world = new WorldState(synthetic, rules);
+        bindWorld(new WorldState(synthetic, rules));
+    }
+
+    /**
+     * 加载合成规格，并使用调用方提供的网格地图作为地形与通行性来源。
+     *
+     * @param spec 合成世界规格，不得为 {@code null}
+     * @param rules 规则表，不得为 {@code null}
+     * @param map 网格地图，不得为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若规格、地图与规则无法组成合法对局
+     */
+    public void load(SyntheticWorldSpec spec, Rules rules, GridGameMap map) {
+        Objects.requireNonNull(spec, "spec");
+        Objects.requireNonNull(rules, "rules");
+        Objects.requireNonNull(map, "map");
+        bindWorld(new WorldState(spec, rules, map));
+    }
+
+    /**
+     * 绑定世界并发布第 0 帧快照。
+     *
+     * @param world 世界状态
+     */
+    private void bindWorld(WorldState world) {
+        this.world = world;
         this.systems = createSystems(world);
         this.snapshots =
                 new SnapshotBuffer<>(new SnapshotSlot(), new SnapshotSlot(), new SnapshotSlot());

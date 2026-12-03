@@ -21,7 +21,6 @@ import org.openra2.core.api.AssetId;
 import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
-import org.openra2.core.api.Simulation;
 import org.openra2.core.api.UnitRules;
 import org.openra2.core.api.WorldView;
 import org.openra2.mod.yr.ini.ImportedYrContent;
@@ -91,7 +90,7 @@ public final class SimPngCommand {
      * 运行合成模拟并写出 PNG。
      *
      * <p>用法：{@code sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数]
-     * [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录]}
+     * [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录] [--map 地图名]}
      *
      * @param args 完整命令行，第一项为 {@code sim-png}
      * @param out 标准输出，不得为 {@code null}
@@ -123,8 +122,28 @@ public final class SimPngCommand {
             }
             retailBundle = RetailSceneAssets.load(library);
         }
-        Simulation simulation = new DeterministicSimulation();
-        simulation.load(options.spec, options.rules);
+        DeterministicSimulation simulation = new DeterministicSimulation();
+        RetailOfficialMapSupport.Session officialMap = null;
+        MemorySceneAssets officialWorldAssets = null;
+        if (options.retail) {
+            Path directory =
+                    options.retailDir == null
+                            ? RetailPaths.require()
+                            : RetailPaths.require(options.retailDir);
+            MemorySceneAssets.Builder mapAssets =
+                    Objects.requireNonNull(retailBundle, "retailBundle").assets().toBuilder();
+            officialMap =
+                    RetailOfficialMapSupport.load(
+                            Objects.requireNonNull(library, "library"),
+                            directory,
+                            options.mapName,
+                            options.spec,
+                            mapAssets);
+            officialWorldAssets = mapAssets.build();
+            simulation.load(options.spec, options.rules, officialMap.map());
+        } else {
+            simulation.load(options.spec, options.rules);
+        }
         WorldView initial = simulation.view();
         if (initial.entityIds().length == 0) {
             throw new IllegalStateException("合成对局没有可绘制的单位");
@@ -142,7 +161,8 @@ public final class SimPngCommand {
         if (options.retail) {
             RetailSceneAssets.Bundle bundle = Objects.requireNonNull(retailBundle);
             retailEntries = bundle.entries();
-            MemorySceneAssets worldAssets = bundle.assets();
+            MemorySceneAssets worldAssets =
+                    officialWorldAssets == null ? bundle.assets() : officialWorldAssets;
             if (options.sidebar) {
                 try {
                     uiBundle =
@@ -160,6 +180,8 @@ public final class SimPngCommand {
             } else {
                 assets = worldAssets;
             }
+            org.openra2.renderer.scene.CellTerrainAppearance terrain =
+                    officialMap == null ? null : officialMap.appearance();
             if (imported != null) {
                 ImportedYrRules importedRules = imported.rules();
                 scene =
@@ -168,9 +190,10 @@ public final class SimPngCommand {
                                 bundle.bindingFor(
                                         importedRules.unitTypeIds()[0],
                                         importedRules.unit("GAPOWR").typeId(),
-                                        importedRules.unit("GAPILE").typeId()));
+                                        importedRules.unit("GAPILE").typeId()),
+                                terrain);
             } else {
-                scene = WorldViewIsoScene.from(world, bundle.binding());
+                scene = WorldViewIsoScene.from(world, bundle.binding(), terrain);
             }
         } else {
             assets =
@@ -260,6 +283,11 @@ public final class SimPngCommand {
                 entries.append(retailEntries.get(i).summary());
             }
             out.println("retail-entries=" + entries);
+            if (officialMap != null) {
+                out.println(officialMap.summary());
+                out.println(
+                        "retail-map-templates=" + String.join(",", officialMap.loadedTemplates()));
+            }
             if (retailBundle != null) {
                 out.println(
                         "retail-buildings="
@@ -401,7 +429,7 @@ public final class SimPngCommand {
     private static Options parse(String[] args) {
         if (args.length < 2 || args[1].startsWith("--")) {
             throw new IllegalArgumentException(
-                    "用法: sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录]");
+                    "用法: sim-png <输出png> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录] [--map 地图名]");
         }
         Path output = Path.of(args[1]);
         String scenario = "move";
@@ -412,6 +440,7 @@ public final class SimPngCommand {
         boolean sidebar = false;
         boolean retail = false;
         Path retailDir = null;
+        String mapName = null;
         int index = 2;
         while (index < args.length) {
             String option = args[index];
@@ -440,12 +469,28 @@ public final class SimPngCommand {
                 retail = true;
                 retailDir = Path.of(args[index + 1]);
                 index += 2;
+            } else if ("--map".equals(option) && index + 1 < args.length) {
+                retail = true;
+                mapName = args[index + 1];
+                if (mapName.isBlank()) {
+                    throw new IllegalArgumentException("地图名称不能为空白");
+                }
+                index += 2;
             } else {
                 throw new IllegalArgumentException("无法识别的参数: " + option);
             }
         }
         return Options.create(
-                output, scenario, ticksOverride, width, height, zoom, sidebar, retail, retailDir);
+                output,
+                scenario,
+                ticksOverride,
+                width,
+                height,
+                zoom,
+                sidebar,
+                retail,
+                retailDir,
+                mapName);
     }
 
     /**
@@ -553,6 +598,7 @@ public final class SimPngCommand {
             boolean sidebar,
             boolean retail,
             Path retailDir,
+            String mapName,
             SyntheticWorldSpec spec,
             Rules rules,
             boolean explicitTicks,
@@ -570,6 +616,7 @@ public final class SimPngCommand {
          * @param sidebar 是否叠画侧边栏
          * @param retail 是否加载原版资源
          * @param retailDir 显式零售目录；未指定时为 {@code null}
+         * @param mapName 官方地图名；未指定时为 {@code null}，由默认候选填充
          * @return 选项
          */
         private static Options create(
@@ -581,7 +628,8 @@ public final class SimPngCommand {
                 float zoom,
                 boolean sidebar,
                 boolean retail,
-                Path retailDir) {
+                Path retailDir,
+                String mapName) {
             SyntheticWorldSpec spec;
             Rules rules;
             int defaultTicks;
@@ -619,6 +667,7 @@ public final class SimPngCommand {
                     sidebar,
                     retail,
                     retailDir,
+                    mapName,
                     spec,
                     rules,
                     ticksOverride != null,
@@ -650,6 +699,7 @@ public final class SimPngCommand {
                     sidebar,
                     retail,
                     retailDir,
+                    mapName,
                     SyntheticWorldSpec.placement(resources),
                     importedRules,
                     explicitTicks,

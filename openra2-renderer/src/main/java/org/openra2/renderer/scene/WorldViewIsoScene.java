@@ -1,6 +1,7 @@
 package org.openra2.renderer.scene;
 
 import java.util.Objects;
+import java.util.Optional;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.MapView;
@@ -44,24 +45,27 @@ public final class WorldViewIsoScene {
      * @throws NullPointerException 若任一参数为 {@code null}
      */
     public static IsoScene from(WorldView world, IsoSceneBinding binding) {
+        return from(world, binding, null);
+    }
+
+    /**
+     * 用绑定中的单位精灵和可选的逐格地形外观装配场景。
+     *
+     * <p>当 {@code terrain} 为 {@code null} 时，地形仍按 {@link MapView#terrainId(int, int)}
+     * 映射到绑定中的默认模板列。否则使用调用方提供的模板与子图块，以便铺上从零售地图解码出的原版 TMP。
+     *
+     * @param world 只读快照，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @param terrain 逐格地形外观；为 {@code null} 时回退到绑定中的默认模板
+     * @return 场景，永不为 {@code null}
+     * @throws NullPointerException 若 {@code world} 或 {@code binding} 为 {@code null}
+     */
+    public static IsoScene from(
+            WorldView world, IsoSceneBinding binding, CellTerrainAppearance terrain) {
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(binding, "binding");
         IsoScene.Builder builder = IsoScene.builder();
-        MapView map = world.map();
-        for (int cellY = 0; cellY < map.height(); cellY++) {
-            for (int cellX = 0; cellX < map.width(); cellX++) {
-                int tileColumn = binding.tileColumn(map.terrainId(cellX, cellY));
-                builder.addCell(
-                        new CellPlacement(
-                                cellX,
-                                cellY,
-                                binding.tileset(),
-                                tileColumn,
-                                0,
-                                0,
-                                binding.terrainPalette()));
-            }
-        }
+        addTerrainCells(builder, world.map(), binding, terrain);
         int[] entityIds = world.entityIds();
         for (int i = 0; i < entityIds.length; i++) {
             EntityView entity = world.entity(entityIds[i]);
@@ -84,6 +88,42 @@ public final class WorldViewIsoScene {
                             projectileChoice.palette()));
         }
         return builder.build();
+    }
+
+    /**
+     * 按绑定或逐格外观写入地形单元格。
+     *
+     * @param builder 场景构建器
+     * @param map 地图视图
+     * @param binding 资源绑定
+     * @param terrain 可选的逐格外观
+     */
+    private static void addTerrainCells(
+            IsoScene.Builder builder,
+            MapView map,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain) {
+        for (int cellY = 0; cellY < map.height(); cellY++) {
+            for (int cellX = 0; cellX < map.width(); cellX++) {
+                if (terrain != null) {
+                    Optional<CellPlacement> placement = terrain.placement(cellX, cellY);
+                    if (placement.isPresent()) {
+                        builder.addCell(placement.get());
+                    }
+                    continue;
+                }
+                int tileColumn = binding.tileColumn(map.terrainId(cellX, cellY));
+                builder.addCell(
+                        new CellPlacement(
+                                cellX,
+                                cellY,
+                                binding.tileset(),
+                                tileColumn,
+                                0,
+                                0,
+                                binding.terrainPalette()));
+            }
+        }
     }
 
     /**

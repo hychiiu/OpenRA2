@@ -576,6 +576,34 @@ final class InspectApplicationTest {
     }
 
     @Test
+    void retailPngFailsClearlyWhenNamedOfficialMapIsMissing() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过缺失地图名校验");
+        Path output = tempDirectory.resolve("missing-map.png");
+        StringWriter error = new StringWriter();
+        int code =
+                new InspectApplication()
+                        .run(
+                                new String[] {
+                                    "retail-png",
+                                    output.toString(),
+                                    "--retail-dir",
+                                    RetailPaths.require().toString(),
+                                    "--map",
+                                    "NoSuchOfficialMap"
+                                },
+                                new PrintWriter(new StringWriter(), true),
+                                new PrintWriter(error, true));
+        assertEquals(InspectApplication.EXIT_FAILURE, code, error.toString());
+        assertTrue(error.toString().contains("NoSuchOfficialMap"), error.toString());
+        assertTrue(
+                error.toString().contains("找不到") || error.toString().contains("未在零售目录"),
+                error.toString());
+        assertTrue(Files.notExists(output));
+    }
+
+    @Test
     void retailPngRendersOriginalArtWhenRetailDirectoryIsPresent() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
@@ -598,6 +626,16 @@ final class InspectApplicationTest {
         assertTrue(out.toString().contains("retail=true"));
         assertTrue(out.toString().contains("cache.mix::unittem.pal"));
         assertTrue(out.toString().contains("isotemp.mix::clear01.tem"));
+        assertTrue(
+                out.toString().contains("retail-map=IsleLand")
+                        || out.toString().contains("retail-map=Unrepent")
+                        || out.toString().contains("retail-map=RiverRam")
+                        || out.toString().contains("retail-map=EB2"),
+                out.toString());
+        assertTrue(out.toString().contains("theater=TEMPERATE"), out.toString());
+        assertTrue(
+                out.toString().contains("green01.tem") || out.toString().contains("water01.tem"),
+                out.toString());
         assertTrue(out.toString().contains("conquer.mix::gi.shp"));
         assertTrue(out.toString().contains("generic.mix::ggpowr.shp"));
         assertTrue(out.toString().contains("generic.mix::ggpile.shp"));
