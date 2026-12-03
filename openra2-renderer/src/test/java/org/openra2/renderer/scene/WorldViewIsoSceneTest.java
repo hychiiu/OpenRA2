@@ -2,6 +2,7 @@ package org.openra2.renderer.scene;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.FogView;
@@ -76,6 +77,33 @@ final class WorldViewIsoSceneTest {
         assertEquals(0.5f, scene.sprites().get(0).worldX());
         assertEquals(0.5f, scene.sprites().get(0).worldY());
         assertEquals(SyntheticIsoScenes.SPRITE_ID, scene.sprites().get(0).sprite());
+    }
+
+    @Test
+    void liftsUnitsAndBuildingsWithTheElevationOfTheCellTheyOccupy() {
+        CellTerrainAppearance terrain =
+                (cellX, cellY) ->
+                        Optional.of(
+                                new CellPlacement(
+                                        cellX,
+                                        cellY,
+                                        SyntheticIsoScenes.TILESET_ID,
+                                        0,
+                                        0,
+                                        0,
+                                        SyntheticIsoScenes.PALETTE_ID,
+                                        6));
+        IsoScene scene =
+                WorldViewIsoScene.from(
+                        new StubWorld(),
+                        IsoSceneBinding.uniform(
+                                SyntheticIsoScenes.TILESET_ID,
+                                SyntheticIsoScenes.PALETTE_ID,
+                                SyntheticIsoScenes.SPRITE_ID),
+                        terrain);
+        assertEquals(1, scene.sprites().size());
+        assertEquals(6, scene.sprites().get(0).elevation());
+        assertEquals(6, scene.cells().get(0).elevation());
     }
 
     private static final class StubWorld implements WorldView {

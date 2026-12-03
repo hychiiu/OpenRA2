@@ -13,6 +13,7 @@ import org.openra2.core.api.AssetId;
  * @param tileRow 模板网格行，必须非负
  * @param z 绘制深度
  * @param palette 调色盘标识，不得为 {@code null}
+ * @param elevation 单元格高度等级，按半个图块高度抬升屏幕 Y；平面为 0
  */
 public record CellPlacement(
         int cellX,
@@ -21,7 +22,30 @@ public record CellPlacement(
         int tileColumn,
         int tileRow,
         int z,
-        AssetId palette) {
+        AssetId palette,
+        int elevation) {
+
+    /**
+     * 构造高度为 0 的平面放置。
+     *
+     * @param cellX 地图单元格 X
+     * @param cellY 地图单元格 Y
+     * @param tileset 地形模板标识，不得为 {@code null}
+     * @param tileColumn 模板网格列，必须非负
+     * @param tileRow 模板网格行，必须非负
+     * @param z 绘制深度
+     * @param palette 调色盘标识，不得为 {@code null}
+     */
+    public CellPlacement(
+            int cellX,
+            int cellY,
+            AssetId tileset,
+            int tileColumn,
+            int tileRow,
+            int z,
+            AssetId palette) {
+        this(cellX, cellY, tileset, tileColumn, tileRow, z, palette, 0);
+    }
 
     /**
      * 校验放置。

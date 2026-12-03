@@ -10,12 +10,20 @@ import org.openra2.core.api.AssetId;
  * @param column 模板网格中的列下标，必须非负
  * @param row 模板网格中的行下标，必须非负
  * @param screenX 位图左上角的屏幕 X 坐标
- * @param screenY 位图左上角的屏幕 Y 坐标
+ * @param screenY 位图左上角的屏幕 Y 坐标（已计入高度抬升）
  * @param z 绘制深度，值更大的项后画
  * @param palette 调色盘资源标识，不得为 {@code null}
+ * @param sortY 用于遮挡排序的屏幕 Y，不计高度抬升，以免高地格子因上移而画到更靠前的格子前面
  */
 public record TerrainDraw(
-        AssetId tile, int column, int row, float screenX, float screenY, int z, AssetId palette) {
+        AssetId tile,
+        int column,
+        int row,
+        float screenX,
+        float screenY,
+        int z,
+        AssetId palette,
+        float sortY) {
 
     /**
      * 校验绘制项。
@@ -32,6 +40,28 @@ public record TerrainDraw(
     }
 
     /**
+     * 构造使用指定模板格、并以绘制 Y 作为排序 Y 的项。
+     *
+     * @param tile 地形模板资源标识，不得为 {@code null}
+     * @param column 模板网格中的列下标，必须非负
+     * @param row 模板网格中的行下标，必须非负
+     * @param screenX 位图左上角的屏幕 X 坐标
+     * @param screenY 位图左上角的屏幕 Y 坐标
+     * @param z 绘制深度
+     * @param palette 调色盘资源标识，不得为 {@code null}
+     */
+    public TerrainDraw(
+            AssetId tile,
+            int column,
+            int row,
+            float screenX,
+            float screenY,
+            int z,
+            AssetId palette) {
+        this(tile, column, row, screenX, screenY, z, palette, screenY);
+    }
+
+    /**
      * 构造使用模板左上角图块（列 0、行 0）的绘制项。
      *
      * @param tile 地形模板资源标识，不得为 {@code null}
@@ -42,6 +72,6 @@ public record TerrainDraw(
      * @throws NullPointerException 若图块或调色盘标识为 {@code null}
      */
     public TerrainDraw(AssetId tile, float screenX, float screenY, int z, AssetId palette) {
-        this(tile, 0, 0, screenX, screenY, z, palette);
+        this(tile, 0, 0, screenX, screenY, z, palette, screenY);
     }
 }

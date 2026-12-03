@@ -211,7 +211,7 @@ public final class RetailOfficialMapSupport {
         Map<String, TmpFile> templates = new HashMap<>();
         List<String> loaded = registerTemplates(library, assets, usedTemplates, profile, templates);
         registerShadowPalette(assets);
-        ObjectPalette objects = loadMapObjects(library, assets, document, profile);
+        ObjectPalette objects = loadMapObjects(library, assets, document, profile, grid);
         CellPlacement[][] placements = new CellPlacement[grid.height()][grid.width()];
         int[] terrainIds = new int[grid.width() * grid.height()];
         int waterCells = 0;
@@ -251,10 +251,11 @@ public final class RetailOfficialMapSupport {
                                 column,
                                 row,
                                 0,
-                                RetailSceneAssets.TERRAIN_PALETTE_ID);
+                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                visual.height);
             }
         }
-        holeFill(placements, templates, profile);
+        holeFill(placements, templates, profile, grid);
         AssetId mapId = AssetId.of(AssetKind.TMP, located.logicalName());
         GridGameMap map = new GridGameMap(mapId, grid.width(), grid.height(), terrainIds);
         CellTerrainAppearance appearance =
@@ -373,10 +374,10 @@ public final class RetailOfficialMapSupport {
     private static CellVisual resolveVisual(TheaterTilesets tilesets, IsoMapCell record) {
         Optional<TheaterTilesets.ResolvedTile> resolved = tilesets.resolve(record.tileNumber());
         if (resolved.isEmpty()) {
-            return CellVisual.MISSING;
+            return CellVisual.missing(record.height());
         }
         TheaterTilesets.ResolvedTile tile = resolved.get();
-        return new CellVisual(tile.entryName(), record.subTile(), tile.blocked());
+        return new CellVisual(tile.entryName(), record.subTile(), tile.blocked(), record.height());
     }
 
     /**
@@ -606,13 +607,15 @@ public final class RetailOfficialMapSupport {
      * @param assets 资源构建器
      * @param document 地图
      * @param profile 剧场
+     * @param grid 全图栅格，用于给覆层和地形物件附上所在格高度
      * @return 物件集合
      */
     private static ObjectPalette loadMapObjects(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
             YrMapDocument document,
-            TheaterProfile profile)
+            TheaterProfile profile,
+            TerrainGrid grid)
             throws IOException {
         IniDocument rules = loadMergedIni(library, "rules.ini", "rulesmd.ini");
         IniDocument art = loadMergedIni(library, "art.ini", "artmd.ini");
@@ -675,12 +678,15 @@ public final class RetailOfficialMapSupport {
                         continue;
                     }
                     overlayCells++;
+                    float worldX = IsoCoordinates.worldX(rx, ry, document.size());
+                    float worldY = IsoCoordinates.worldY(rx, ry, document.size());
                     addObjectSprites(
                             placements,
-                            IsoCoordinates.worldX(rx, ry, document.size()),
-                            IsoCoordinates.worldY(rx, ry, document.size()),
+                            worldX,
+                            worldY,
                             sprite,
-                            frame);
+                            frame,
+                            elevationAt(grid, worldX, worldY));
                 }
             }
         }
@@ -721,12 +727,10 @@ public final class RetailOfficialMapSupport {
                     continue;
                 }
                 terrainObjects++;
+                float worldX = IsoCoordinates.worldX(isoX, isoY, document.size());
+                float worldY = IsoCoordinates.worldY(isoX, isoY, document.size());
                 addObjectSprites(
-                        placements,
-                        IsoCoordinates.worldX(isoX, isoY, document.size()),
-                        IsoCoordinates.worldY(isoX, isoY, document.size()),
-                        sprite,
-                        0);
+                        placements, worldX, worldY, sprite, 0, elevationAt(grid, worldX, worldY));
             }
         }
         int shadows = 0;
@@ -826,13 +830,15 @@ public final class RetailOfficialMapSupport {
      * @param worldY 世界 Y
      * @param sprite 精灵
      * @param frame 主体帧；越界时回退到 0
+     * @param elevation 所在格的高度等级
      */
     private static void addObjectSprites(
             List<SpritePlacement> placements,
             float worldX,
             float worldY,
             ResolvedSprite sprite,
-            int frame) {
+            int frame,
+            int elevation) {
         ShpFile shp = sprite.file;
         int body = frame;
         if (body < 0 || body >= shp.frameCount()) {
@@ -848,7 +854,13 @@ public final class RetailOfficialMapSupport {
         if (shadow >= 0) {
             placements.add(
                     new SpritePlacement(
-                            worldX, worldY, shp.id(), shadow, SHADOW_Z, SHADOW_PALETTE_ID));
+                            worldX,
+                            worldY,
+                            shp.id(),
+                            shadow,
+                            SHADOW_Z,
+                            SHADOW_PALETTE_ID,
+                            elevation));
         }
         placements.add(
                 new SpritePlacement(
@@ -857,7 +869,8 @@ public final class RetailOfficialMapSupport {
                         shp.id(),
                         body,
                         OBJECT_Z,
-                        RetailSceneAssets.TERRAIN_PALETTE_ID));
+                        RetailSceneAssets.TERRAIN_PALETTE_ID,
+                        elevation));
     }
 
     /**
@@ -1024,9 +1037,13 @@ public final class RetailOfficialMapSupport {
      * @param placements 单元格阵列
      * @param templates 已注册模板
      * @param profile 剧场
+     * @param grid 全图栅格，用于保留该格原有高度
      */
     private static void holeFill(
-            CellPlacement[][] placements, Map<String, TmpFile> templates, TheaterProfile profile) {
+            CellPlacement[][] placements,
+            Map<String, TmpFile> templates,
+            TheaterProfile profile,
+            TerrainGrid grid) {
         String clearName = "clear01" + profile.tileSuffix();
         TmpFile clear = templates.get(clearName);
         if (clear == null || clear.tileAt(0, 0).isEmpty()) {
@@ -1040,7 +1057,14 @@ public final class RetailOfficialMapSupport {
                 }
                 placements[y][x] =
                         new CellPlacement(
-                                x, y, clearId, 0, 0, 0, RetailSceneAssets.TERRAIN_PALETTE_ID);
+                                x,
+                                y,
+                                clearId,
+                                0,
+                                0,
+                                0,
+                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                grid.visual(x, y).height);
             }
         }
     }
@@ -1080,18 +1104,41 @@ public final class RetailOfficialMapSupport {
      */
     private record Window(int originX, int originY) {}
 
-    /** 一格的视觉与通行性。 */
+    /** 一格的视觉、通行性与高度。 */
     private static final class CellVisual {
-        private static final CellVisual MISSING = new CellVisual(null, 0, true);
+        private static final CellVisual MISSING = missing(0);
 
         private final String entryName;
         private final int subTile;
         private final boolean blocked;
+        private final int height;
 
-        private CellVisual(String entryName, int subTile, boolean blocked) {
+        private static CellVisual missing(int height) {
+            return new CellVisual(null, 0, true, height);
+        }
+
+        private CellVisual(String entryName, int subTile, boolean blocked, int height) {
             this.entryName = entryName;
             this.subTile = subTile;
             this.blocked = blocked;
+            this.height = height;
         }
+    }
+
+    /**
+     * 读取世界坐标所在格的高度；越界时为 0。半格位置取最近的整数格。
+     *
+     * @param grid 全图栅格
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @return 高度等级
+     */
+    private static int elevationAt(TerrainGrid grid, float worldX, float worldY) {
+        int cellX = Math.round(worldX);
+        int cellY = Math.round(worldY);
+        if (!grid.contains(cellX, cellY)) {
+            return 0;
+        }
+        return grid.visual(cellX, cellY).height;
     }
 }

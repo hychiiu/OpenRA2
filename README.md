@@ -6,13 +6,17 @@ OpenRA2 是一个用 Java 21 写的即时战略引擎，目标是完整重现《
 
 ## 预览
 
-本机有《尤里的复仇》安装目录时，可以从里面读取官方地图、单位图和侧边栏，画出完整地图。仓库只收录这些预览 PNG，不收录 MIX、地图文件或解出的 SHP、TMP、PAL、INI、FNT。
+本机有《尤里的复仇》安装目录时，可以从里面读取官方地图、单位图和侧边栏。仓库只收录这些预览 PNG，不收录 MIX、地图文件或解出的 SHP、TMP、PAL、INI、FNT。
 
-第一张是温带官方图 *IsleLand*（89×88）上的放置场景，能看到树木和阴影，右侧是按原版布局对齐的盟军侧边栏。第二张是另一张更小的官方图 *RiverRam*（52×61）上的绕障移动。视口比地图大时，地图居中，周围用背景色铺满，不会拉伸或把地块重复拼接。
+游戏里按原版一比一取景：瓦片仍是 60×30 像素，镜头平移，不会随窗口大小改变世界缩放。窗口比地图小时，只画视口里的部分；窗口比地图大时，地图居中，周围用背景色铺满，不会拉伸或把地块重复拼接。完整地图导出用的是同一比例，画布会按包围盒放大，用来验收整张图，不是把地图缩小塞进窗口。
 
-![在完整的 IsleLand 上放置盟军发电厂与兵营，可见树木与阴影，右侧为盟军侧边栏](docs/previews/openra2-retail-place.png)
+下面前两张是完整导出：第一张是温带官方图 *IsleLand*（89×88）上的放置场景，能看到树木、阴影和高地抬升，右侧是按原版布局对齐的盟军侧边栏。第二张是另一张更小的官方图 *RiverRam*（52×61）上的绕障移动，岩壁和高地有明显高差。第三张是 1280×800 的游戏窗口视角，镜头对准 IsleLand 上的放置位置，侧边栏和单位都是真实像素大小。
 
-![在完整的 RiverRam 上绕障移动，右侧为盟军侧边栏](docs/previews/openra2-retail-path.png)
+![在完整的 IsleLand 上放置盟军发电厂与兵营，可见树木、阴影和高地抬升，右侧为盟军侧边栏](docs/previews/openra2-retail-place.png)
+
+![在完整的 RiverRam 上绕障移动，可见岩壁高差，右侧为盟军侧边栏](docs/previews/openra2-retail-path.png)
+
+![在 1280×800 的固定比例窗口里对准 IsleLand 的放置位置，侧边栏和单位为真实像素大小](docs/previews/openra2-retail-window.png)
 
 ## 特性
 
@@ -44,14 +48,17 @@ OpenRA2 是一个用 Java 21 写的即时战略引擎，目标是完整重现《
 
 本机有《尤里的复仇》安装目录时，可以从里面读取地图、单位图和侧边栏。查找顺序为：环境变量 `OPENRA2_RETAIL`、系统属性 `openra2.retail`、被 git 忽略的 `openra2-local.properties` 中的 `retail.dir`，以及默认路径 `/workspace/yr-retail`。找不到目录或指定地图时，命令会失败并说明原因，不会退回合成棋盘格或合成文字侧边栏。
 
-未指定 `--width` / `--height` 时，画布按完整地图的包围盒自动放大。若指定的窗口比地图大，地图居中，周围用现有背景色铺满，不拉伸地形，也不把地块重复拼接。侧边栏始终贴在窗口右缘。`:openra2-tools:run` 的工作目录是仓库根，因此下面的相对路径会写到 `docs/previews/`。
+未指定 `--width` / `--height` 时，画布按完整地图的包围盒自动放大，比例仍是一比一，不会为了塞进默认窗口而去缩放。若指定的窗口比地图大，地图居中，周围用现有背景色铺满，不拉伸地形，也不把地块重复拼接。若指定的窗口比地图小，镜头平移到当前场景发生的位置，只画视口内的部分，世界缩放保持 1。侧边栏始终贴在窗口右缘。`:openra2-tools:run` 的工作目录是仓库根，因此下面的相对路径会写到 `docs/previews/`。
 
 ```bash
-# 默认加载温带官方图 IsleLand，画出完整地图并叠画盟军侧边栏
+# 默认加载温带官方图 IsleLand，按一比一导出完整地图并叠画盟军侧边栏
 ./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-place.png"
 
 # 另一张更小的官方图 RiverRam，走绕障寻路
 ./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-path.png --map RiverRam --scenario path"
+
+# 固定 1:1 比例的游戏窗口视角，镜头对准放置发生的位置，不把整张地图缩小塞进窗口
+./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-window.png --width 1280 --height 800"
 
 # 指定地图名（逻辑名，或 maps/ 下的 .yro / .mmx 文件名）
 ./gradlew :openra2-tools:run --args="retail-png /tmp/openra2-map.png --map IsleLand"
@@ -79,7 +86,7 @@ OpenRA2 是一个用 Java 21 写的即时战略引擎，目标是完整重现《
 OpenRA2 还不是可游玩的完整游戏，下列能力尚未实现或仅部分可用：
 
 - 没有与原版对等的战役、遭遇战流程，也没有音乐、视频或完整的音效编排。
-- 单元格高度还没有用来做立体抬升，悬崖系统也未展开。
+- 单元格高度已按等距约定抬升地表、覆层、阴影、单位和建筑；完整的悬崖连接与坡道系统尚未展开。
 - 规则导入覆盖造价、占地、电力和部分图像绑定，并未与全部原版 INI 对齐。
 - 锁步只在同一进程内对账，没有互联网多人传输。
 - 部分剧场（例如新城市、沙漠、月球）在不完整的安装目录中可能缺少对应 INI 或等距 MIX；本仓库用来出图的默认图是温带 *IsleLand*，第二张预览是 *RiverRam*。

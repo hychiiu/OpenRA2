@@ -28,10 +28,12 @@ import org.openra2.mod.yr.ini.ImportedYrRules;
 import org.openra2.mod.yr.ini.YrArtEntry;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
+import org.openra2.renderer.api.FixedConversions;
 import org.openra2.renderer.api.RenderException;
 import org.openra2.renderer.scene.ArgbImage;
 import org.openra2.renderer.scene.ArgbPng;
 import org.openra2.renderer.scene.CellPlacement;
+import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoScene;
 import org.openra2.renderer.scene.IsoSceneBuilder;
@@ -75,6 +77,12 @@ public final class SimPngCommand {
 
     /** 自动铺满完整地图时，在包围盒外侧留出的像素边距。 */
     public static final int FULL_MAP_PADDING = 16;
+
+    /** 固定一比一游戏窗口预览的默认宽度。 */
+    public static final int DEFAULT_GAME_WINDOW_WIDTH = 1280;
+
+    /** 固定一比一游戏窗口预览的默认高度。 */
+    public static final int DEFAULT_GAME_WINDOW_HEIGHT = 800;
 
     /** 默认移动目标单元格 X。 */
     public static final int DEFAULT_DEST_X = 3;
@@ -232,9 +240,8 @@ public final class SimPngCommand {
         int width = options.width;
         int height = options.height;
         int sidebarWidth = options.sidebar ? RetailUiAssets.SIDEBAR_WIDTH : 0;
+        IsoSceneBuilder.ScreenBounds bounds = IsoSceneBuilder.measure(options.zoom, scene, assets);
         if (options.retail && !options.explicitSize) {
-            IsoSceneBuilder.ScreenBounds bounds =
-                    IsoSceneBuilder.measure(options.zoom, scene, assets);
             int worldWidth = Math.max(1, (int) Math.ceil(bounds.width()) + FULL_MAP_PADDING * 2);
             int worldHeight = Math.max(1, (int) Math.ceil(bounds.height()) + FULL_MAP_PADDING * 2);
             width = worldWidth + sidebarWidth;
@@ -245,7 +252,25 @@ public final class SimPngCommand {
         }
         int worldViewportWidth = width - sidebarWidth;
         Camera camera = SyntheticIsoScenes.camera(worldViewportWidth, height, options.zoom);
-        DrawPlan plan = IsoSceneBuilder.buildCentered(camera, scene, assets);
+        boolean mapFitsViewport = bounds.width() <= worldViewportWidth && bounds.height() <= height;
+        String view;
+        float focusX = 0.0f;
+        float focusY = 0.0f;
+        int focusElevation = 0;
+        DrawPlan plan;
+        if (mapFitsViewport) {
+            plan = IsoSceneBuilder.buildCentered(camera, scene, assets);
+            view = options.explicitSize ? "centered" : "full-map";
+        } else {
+            Focus focus = focusPoint(world, officialMap == null ? null : officialMap.appearance());
+            focusX = focus.worldX();
+            focusY = focus.worldY();
+            focusElevation = focus.elevation();
+            plan =
+                    IsoSceneBuilder.buildLookingAt(
+                            camera, scene, assets, focusX, focusY, focusElevation);
+            view = "window";
+        }
         IsoRenderRequest request =
                 new IsoRenderRequest(
                         plan,
@@ -300,6 +325,16 @@ public final class SimPngCommand {
                         + image.width()
                         + "x"
                         + image.height()
+                        + " zoom="
+                        + options.zoom
+                        + " view="
+                        + view
+                        + " focus="
+                        + focusX
+                        + ","
+                        + focusY
+                        + "@"
+                        + focusElevation
                         + " sidebar="
                         + options.sidebar
                         + " retail="
@@ -430,6 +465,58 @@ public final class SimPngCommand {
         }
         return List.copyOf(bindings);
     }
+
+    /**
+     * 选取游戏窗口镜头应对准的世界坐标：存活单位与建筑的几何中心，高度取该点所在格。
+     *
+     * @param world 快照
+     * @param terrain 可空的逐格外观，用于读取高度
+     * @return 镜头焦点，永不为 {@code null}
+     */
+    private static Focus focusPoint(WorldView world, CellTerrainAppearance terrain) {
+        float sumX = 0.0f;
+        float sumY = 0.0f;
+        int count = 0;
+        int[] ids = world.entityIds();
+        for (int i = 0; i < ids.length; i++) {
+            EntityView entity = world.entity(ids[i]);
+            if (!entity.isAlive()) {
+                continue;
+            }
+            int width = entity.footprintWidth();
+            int height = entity.footprintHeight();
+            if (width == 1 && height == 1) {
+                sumX += FixedConversions.toFloat(entity.x());
+                sumY += FixedConversions.toFloat(entity.y());
+            } else {
+                sumX += entity.occupiedCellX() + (width - 1) * 0.5f;
+                sumY += entity.occupiedCellY() + (height - 1) * 0.5f;
+            }
+            count++;
+        }
+        if (count == 0) {
+            throw new IllegalStateException("合成对局没有可对准的单位");
+        }
+        float worldX = sumX / count;
+        float worldY = sumY / count;
+        int elevation = 0;
+        if (terrain != null) {
+            elevation =
+                    terrain.placement(Math.round(worldX), Math.round(worldY))
+                            .map(CellPlacement::elevation)
+                            .orElse(0);
+        }
+        return new Focus(worldX, worldY, elevation);
+    }
+
+    /**
+     * 游戏窗口镜头对准的世界点。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param elevation 高度等级
+     */
+    private record Focus(float worldX, float worldY, int elevation) {}
 
     private static int firstLivingId(WorldView world) {
         int[] ids = world.entityIds();

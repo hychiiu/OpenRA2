@@ -72,20 +72,23 @@ public final class WorldViewIsoScene {
             if (!entity.isAlive()) {
                 continue;
             }
-            addEntitySprites(builder, entity, binding);
+            addEntitySprites(builder, entity, binding, terrain);
         }
         int[] projectileIds = world.projectileIds();
         IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
         for (int i = 0; i < projectileIds.length; i++) {
             ProjectileView projectile = world.projectile(projectileIds[i]);
+            float worldX = FixedConversions.toFloat(projectile.x());
+            float worldY = FixedConversions.toFloat(projectile.y());
             builder.addSprite(
                     new SpritePlacement(
-                            FixedConversions.toFloat(projectile.x()),
-                            FixedConversions.toFloat(projectile.y()),
+                            worldX,
+                            worldY,
                             projectileChoice.sprite(),
                             projectileChoice.frame(),
                             1,
-                            projectileChoice.palette()));
+                            projectileChoice.palette(),
+                            elevationAt(terrain, worldX, worldY)));
         }
         return builder.build();
     }
@@ -132,9 +135,13 @@ public final class WorldViewIsoScene {
      * @param builder 场景构建器
      * @param entity 实体
      * @param binding 资源绑定
+     * @param terrain 可选的逐格外观，用于读取所在格高度
      */
     private static void addEntitySprites(
-            IsoScene.Builder builder, EntityView entity, IsoSceneBinding binding) {
+            IsoScene.Builder builder,
+            EntityView entity,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain) {
         IsoSceneBinding.SpriteChoice choice = binding.choiceFor(entity);
         int width = entity.footprintWidth();
         int height = entity.footprintHeight();
@@ -143,7 +150,8 @@ public final class WorldViewIsoScene {
                     builder,
                     FixedConversions.toFloat(entity.x()),
                     FixedConversions.toFloat(entity.y()),
-                    choice);
+                    choice,
+                    terrain);
             return;
         }
         int originX = entity.occupiedCellX();
@@ -151,12 +159,12 @@ public final class WorldViewIsoScene {
         if (binding.singleSpriteBuildings()) {
             float worldX = originX + (width - 1) * 0.5f;
             float worldY = originY + (height - 1) * 0.5f;
-            addChoice(builder, worldX, worldY, choice);
+            addChoice(builder, worldX, worldY, choice, terrain);
             return;
         }
         for (int cellY = originY; cellY < originY + height; cellY++) {
             for (int cellX = originX; cellX < originX + width; cellX++) {
-                addChoice(builder, (float) cellX, (float) cellY, choice);
+                addChoice(builder, (float) cellX, (float) cellY, choice, terrain);
             }
         }
     }
@@ -168,15 +176,24 @@ public final class WorldViewIsoScene {
      * @param worldX 世界 X
      * @param worldY 世界 Y
      * @param choice 精灵选择
+     * @param terrain 可选的逐格外观，用于读取所在格高度
      */
     private static void addChoice(
             IsoScene.Builder builder,
             float worldX,
             float worldY,
-            IsoSceneBinding.SpriteChoice choice) {
+            IsoSceneBinding.SpriteChoice choice,
+            CellTerrainAppearance terrain) {
+        int elevation = elevationAt(terrain, worldX, worldY);
         builder.addSprite(
                 new SpritePlacement(
-                        worldX, worldY, choice.sprite(), choice.frame(), 1, choice.palette()));
+                        worldX,
+                        worldY,
+                        choice.sprite(),
+                        choice.frame(),
+                        1,
+                        choice.palette(),
+                        elevation));
         if (choice.hasOverlay()) {
             builder.addSprite(
                     new SpritePlacement(
@@ -185,7 +202,27 @@ public final class WorldViewIsoScene {
                             choice.overlay(),
                             choice.overlayFrame(),
                             1,
-                            choice.palette()));
+                            choice.palette(),
+                            elevation));
         }
+    }
+
+    /**
+     * 读取世界坐标所在格的高度；没有逐格外观或该格没有放置时为 0。
+     *
+     * <p>半格位置取最近的整数格。
+     *
+     * @param terrain 可空的逐格外观
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @return 高度等级，缺省为 0
+     */
+    private static int elevationAt(CellTerrainAppearance terrain, float worldX, float worldY) {
+        if (terrain == null) {
+            return 0;
+        }
+        return terrain.placement(Math.round(worldX), Math.round(worldY))
+                .map(CellPlacement::elevation)
+                .orElse(0);
     }
 }

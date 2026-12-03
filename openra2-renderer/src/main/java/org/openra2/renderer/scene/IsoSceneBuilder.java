@@ -14,7 +14,8 @@ import org.openra2.renderer.api.TerrainDraw;
 /**
  * 根据摄像机和资源，把 {@link IsoScene} 转成已经投影的 {@link DrawPlan}。
  *
- * <p>地形图块的屏幕坐标是单元格菱形顶点再向左偏移半个图块宽度后的位图左上角。精灵将其底部中心对齐到所在世界坐标投影点：该点取单元格坐标的菱形中心，即顶点下移半个图块高度。
+ * <p>地形图块的屏幕坐标是单元格菱形顶点再向左偏移半个图块宽度后的位图左上角。精灵将其底部中心对齐到所在世界坐标投影点：该点取单元格坐标的菱形中心，即顶点下移半个图块高度。单元格高度按半个图块高度抬升屏幕
+ * Y，地表、覆层、阴影、单位和建筑都使用所在格的高度；遮挡顺序仍按未抬升的深度 Y，以免高地格子仅仅因为上移就画到更靠前的格子前面。
  */
 public final class IsoSceneBuilder {
 
@@ -43,6 +44,42 @@ public final class IsoSceneBuilder {
         collectTerrain(camera, scene, assets, null, bounds);
         collectSprites(camera, scene, assets, null, bounds);
         camera.centerScreenBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
+        DrawPlan.Builder plan = DrawPlan.builder();
+        collectTerrain(camera, scene, assets, plan, null);
+        collectSprites(camera, scene, assets, plan, null);
+        return plan.build();
+    }
+
+    /**
+     * 生成绘制计划，并把摄像机原点调整到让指定世界坐标（含高度）的菱形中心位于视口中心。
+     *
+     * <p>不改变缩放，也不把整张地图缩小后塞进窗口。窗口比场景小时，只画出落在视口内的部分。
+     *
+     * @param camera 摄像机，不得为 {@code null}；本方法会改写其原点
+     * @param scene 场景，不得为 {@code null}
+     * @param assets 资源表，不得为 {@code null}
+     * @param worldX 镜头对准的世界 X
+     * @param worldY 镜头对准的世界 Y
+     * @param elevation 该点的高度等级
+     * @return 绘制计划，永不为 {@code null}
+     * @throws NullPointerException 若摄像机、场景或资源为 {@code null}
+     * @throws IllegalArgumentException 若场景中没有任何绘制项
+     * @throws RenderException 若引用的资源或图块不存在
+     */
+    public static DrawPlan buildLookingAt(
+            Camera camera,
+            IsoScene scene,
+            SceneAssets assets,
+            float worldX,
+            float worldY,
+            int elevation) {
+        Objects.requireNonNull(camera, "camera");
+        Objects.requireNonNull(scene, "scene");
+        Objects.requireNonNull(assets, "assets");
+        if (scene.cells().isEmpty() && scene.sprites().isEmpty()) {
+            throw new IllegalArgumentException("不能为空白场景生成绘制计划");
+        }
+        camera.lookAt(worldX, worldY, elevation);
         DrawPlan.Builder plan = DrawPlan.builder();
         collectTerrain(camera, scene, assets, plan, null);
         collectSprites(camera, scene, assets, plan, null);
@@ -110,9 +147,12 @@ public final class IsoSceneBuilder {
                                                             + ","
                                                             + cell.tileRow()
                                                             + " 没有图块"));
-            ScreenPoint top = camera.worldToScreen((float) cell.cellX(), (float) cell.cellY());
+            ScreenPoint top =
+                    camera.worldToScreen(
+                            (float) cell.cellX(), (float) cell.cellY(), cell.elevation());
             float screenX = top.x() - (tile.width() * zoom) / 2.0f;
             float screenY = top.y();
+            float sortY = screenY + camera.elevationOffset(cell.elevation());
             if (plan != null) {
                 plan.addTerrain(
                         new TerrainDraw(
@@ -122,7 +162,8 @@ public final class IsoSceneBuilder {
                                 screenX,
                                 screenY,
                                 cell.z(),
-                                cell.palette()));
+                                cell.palette(),
+                                sortY));
             }
             if (bounds != null) {
                 IndexedBitmap bitmap = IndexedBitmap.fromTile(tile, cell.tileset());
@@ -156,9 +197,12 @@ public final class IsoSceneBuilder {
             ShpSprite sprite = assets.sprite(placement.sprite());
             int width = sprite.width(placement.frame());
             int height = sprite.height(placement.frame());
-            ScreenPoint top = camera.worldToScreen(placement.worldX(), placement.worldY());
+            ScreenPoint top =
+                    camera.worldToScreen(
+                            placement.worldX(), placement.worldY(), placement.elevation());
             float anchorX = top.x() - (width * zoom) / 2.0f;
             float anchorY = top.y() + halfTileHeight - height * zoom;
+            float sortY = anchorY + camera.elevationOffset(placement.elevation());
             if (plan != null) {
                 plan.addSprite(
                         new SpriteDraw(
@@ -168,7 +212,8 @@ public final class IsoSceneBuilder {
                                 anchorY,
                                 placement.z(),
                                 placement.palette(),
-                                SpriteDraw.NO_FACTION_COLOR));
+                                SpriteDraw.NO_FACTION_COLOR,
+                                sortY));
             }
             if (bounds != null) {
                 bounds.include(anchorX, anchorY, width * zoom, height * zoom);

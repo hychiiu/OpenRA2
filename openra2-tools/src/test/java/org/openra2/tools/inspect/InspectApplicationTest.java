@@ -2,6 +2,7 @@ package org.openra2.tools.inspect;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -749,6 +750,50 @@ final class InspectApplicationTest {
         assertEquals(background, image.getRGB(sidebarLeft - 1 - inset, height - 1 - inset));
         assertFalse(isUniformArgb(image, background));
         assertFalse(isMostlySyntheticSidebar(image, sidebarLeft));
+    }
+
+    @Test
+    void retailPngRendersAFixedScaleGameWindowFocusedOnTheAction() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版游戏目录（例如 GitHub CI 无 /workspace/yr-retail），跳过固定比例游戏窗口校验");
+        Path output = tempDirectory.resolve("openra2-retail-window.png");
+        StringWriter out = new StringWriter();
+        StringWriter error = new StringWriter();
+        int width = SimPngCommand.DEFAULT_GAME_WINDOW_WIDTH;
+        int height = SimPngCommand.DEFAULT_GAME_WINDOW_HEIGHT;
+        int code =
+                new InspectApplication()
+                        .run(
+                                new String[] {
+                                    "retail-png",
+                                    output.toString(),
+                                    "--retail-dir",
+                                    RetailPaths.require().toString(),
+                                    "--width",
+                                    Integer.toString(width),
+                                    "--height",
+                                    Integer.toString(height)
+                                },
+                                new PrintWriter(out, true),
+                                new PrintWriter(error, true));
+        assertEquals(InspectApplication.EXIT_SUCCESS, code, error.toString());
+        assertTrue(out.toString().contains("zoom=1.0"), out.toString());
+        assertTrue(out.toString().contains("view=window"), out.toString());
+        assertTrue(out.toString().contains("retail-map=IsleLand"), out.toString());
+        assertFalse(out.toString().contains("size=5510x"), out.toString());
+        BufferedImage image = ImageIO.read(output.toFile());
+        assertEquals(width, image.getWidth());
+        assertEquals(height, image.getHeight());
+        int sidebarLeft = image.getWidth() - RetailUiAssets.SIDEBAR_WIDTH;
+        assertFalse(isMostlySyntheticSidebar(image, sidebarLeft));
+        assertTrue(uniqueColors(image, sidebarLeft) > 16);
+        assertFalse(isUniformArgb(image, SyntheticIsoScenes.DEFAULT_BACKGROUND));
+        // 镜头应对准放置位置，世界区中心不应是铺满的背景色。
+        int centerX = sidebarLeft / 2;
+        int centerY = height / 2;
+        assertNotEquals(SyntheticIsoScenes.DEFAULT_BACKGROUND, image.getRGB(centerX, centerY));
+        assertTrue(out.toString().contains("focus="), out.toString());
     }
 
     private static boolean isUniformArgb(BufferedImage image, int argb) {

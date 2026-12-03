@@ -10,11 +10,12 @@ import org.openra2.core.math.Fixed16;
  *
  * <pre>
  * screenX = (worldX - worldY) * (tileWidth / 2) * zoom - originX
- * screenY = (worldX + worldY) * (tileHeight / 2) * zoom - originY
+ * screenY = (worldX + worldY - elevation) * (tileHeight / 2) * zoom - originY
  * </pre>
  *
  * <p>经典 RA2 单元格使用 {@link #CLASSIC_TILE_WIDTH}×{@link #CLASSIC_TILE_HEIGHT}，在缩放为 1、原点为 0 时退化为 {@code
- * px = (x - y) * 30}、{@code py = (x + y) * 15}。该点是单元格菱形的顶点（顶部），把 60×30 的图块位图贴到屏幕时，应再向左偏移半个图块宽度。
+ * px = (x - y) * 30}、{@code py = (x + y - elevation) * 15}。高度等级来自地图单元格，每个等级抬升半个图块高度（60×30 约定下为 15
+ * 像素），使高地和悬崖在屏幕上向上升起。该点是单元格菱形的顶点（顶部），把 60×30 的图块位图贴到屏幕时，应再向左偏移半个图块宽度。未指定高度时按 0 处理，以保持平面投影。
  *
  * <p>本类型不是线程安全的，由客户端主线程持有。位置和缩放可以使用浮点，因为它们只服务于视觉插值，不写回模拟。
  */
@@ -92,6 +93,27 @@ public final class Camera {
      */
     public int tileHeight() {
         return tileHeight;
+    }
+
+    /**
+     * 返回一个高度等级在缩放为 1 时对应的屏幕 Y 偏移（像素）。
+     *
+     * <p>按 60×30 等距约定，该值等于半个图块高度。
+     *
+     * @return 每级像素数，恒为正
+     */
+    public int pixelsPerHeightLevel() {
+        return tileHeight / 2;
+    }
+
+    /**
+     * 返回指定高度等级在当前缩放下应从屏幕 Y 中减去的偏移。
+     *
+     * @param elevation 单元格高度等级
+     * @return 屏幕 Y 偏移，单位为像素
+     */
+    public float elevationOffset(int elevation) {
+        return elevation * (tileHeight / 2.0f) * zoom;
     }
 
     /**
@@ -204,8 +226,22 @@ public final class Camera {
      * @return 屏幕坐标，永不为 {@code null}
      */
     public ScreenPoint worldToScreen(float worldX, float worldY) {
+        return worldToScreen(worldX, worldY, 0);
+    }
+
+    /**
+     * 把浮点世界坐标和单元格高度投影到屏幕。
+     *
+     * <p>高度每升高一级，屏幕 Y 减去半个图块高度乘以缩放，使高地在画面上向上抬升。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param elevation 单元格高度等级
+     * @return 屏幕坐标，永不为 {@code null}
+     */
+    public ScreenPoint worldToScreen(float worldX, float worldY, int elevation) {
         float screenX = (worldX - worldY) * (tileWidth / 2.0f) * zoom - originX;
-        float screenY = (worldX + worldY) * (tileHeight / 2.0f) * zoom - originY;
+        float screenY = (worldX + worldY - elevation) * (tileHeight / 2.0f) * zoom - originY;
         return new ScreenPoint(screenX, screenY);
     }
 
@@ -237,9 +273,47 @@ public final class Camera {
      * @return 未平移的屏幕坐标，永不为 {@code null}
      */
     public ScreenPoint projectUntranslated(float worldX, float worldY) {
+        return projectUntranslated(worldX, worldY, 0);
+    }
+
+    /**
+     * 把世界坐标和单元格高度投影到屏幕，但忽略当前原点偏移。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param elevation 单元格高度等级
+     * @return 未平移的屏幕坐标，永不为 {@code null}
+     */
+    public ScreenPoint projectUntranslated(float worldX, float worldY, int elevation) {
         float screenX = (worldX - worldY) * (tileWidth / 2.0f) * zoom;
-        float screenY = (worldX + worldY) * (tileHeight / 2.0f) * zoom;
+        float screenY = (worldX + worldY - elevation) * (tileHeight / 2.0f) * zoom;
         return new ScreenPoint(screenX, screenY);
+    }
+
+    /**
+     * 把指定世界坐标处的单元格菱形中心对准视口中心，不改变缩放。
+     *
+     * <p>用于固定一比一比例的游戏窗口取景：镜头只做平移，不会把整张地图缩小后塞进窗口。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     */
+    public void lookAt(float worldX, float worldY) {
+        lookAt(worldX, worldY, 0);
+    }
+
+    /**
+     * 把指定世界坐标和高度处的单元格菱形中心对准视口中心，不改变缩放。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param elevation 单元格高度等级
+     */
+    public void lookAt(float worldX, float worldY, int elevation) {
+        ScreenPoint top = projectUntranslated(worldX, worldY, elevation);
+        float midY = top.y() + (tileHeight / 2.0f) * zoom;
+        this.originX = top.x() - viewportWidth / 2.0f;
+        this.originY = midY - viewportHeight / 2.0f;
     }
 
     /**

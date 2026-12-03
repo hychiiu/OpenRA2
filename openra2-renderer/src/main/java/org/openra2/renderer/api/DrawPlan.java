@@ -9,7 +9,7 @@ import java.util.Objects;
 /**
  * 一帧已经完成排序的不可变绘制计划。
  *
- * <p>地形图块先于精灵提交；同类内部按 {@code z}、再按屏幕 Y、再按屏幕 X 升序排列，以保证稳定的画家算法顺序。本类型只保存绘制数据，不接触 GPU。
+ * <p>地形图块先于精灵提交；同类内部按 {@code z}、再按排序用的深度 Y（不计高度抬升）、再按屏幕 X 升序排列，以保证稳定的画家算法顺序。本类型只保存绘制数据，不接触 GPU。
  *
  * @param terrain 已排序的地形绘制项，不得为 {@code null}
  * @param sprites 已排序的精灵绘制项，不得为 {@code null}
@@ -18,12 +18,12 @@ public record DrawPlan(List<TerrainDraw> terrain, List<SpriteDraw> sprites) {
 
     private static final Comparator<TerrainDraw> TERRAIN_ORDER =
             Comparator.comparingInt(TerrainDraw::z)
-                    .thenComparing(TerrainDraw::screenY)
+                    .thenComparing(TerrainDraw::sortY)
                     .thenComparing(TerrainDraw::screenX);
 
     private static final Comparator<SpriteDraw> SPRITE_ORDER =
             Comparator.comparingInt(SpriteDraw::z)
-                    .thenComparing(SpriteDraw::screenY)
+                    .thenComparing(SpriteDraw::sortY)
                     .thenComparing(SpriteDraw::screenX);
 
     /**

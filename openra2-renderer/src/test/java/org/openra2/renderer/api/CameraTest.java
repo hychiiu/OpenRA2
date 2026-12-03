@@ -66,6 +66,32 @@ final class CameraTest {
     }
 
     @Test
+    void lookAtPlacesTheDiamondCenterAtTheViewportCenterWithoutChangingZoom() {
+        Camera camera = Camera.classicRa2(200, 100);
+        camera.setZoom(1.0f);
+        camera.lookAt(3.0f, 1.0f, 4);
+        assertEquals(1.0f, camera.zoom());
+        ScreenPoint top = camera.worldToScreen(3.0f, 1.0f, 4);
+        assertEquals(100.0f, top.x(), 0.0001f);
+        assertEquals(50.0f - camera.pixelsPerHeightLevel(), top.y(), 0.0001f);
+    }
+
+    @Test
+    void worldToScreenSubtractsHalfTileHeightPerElevationLevel() {
+        Camera camera = Camera.classicRa2(800, 600);
+        camera.setZoom(1.0f);
+        assertEquals(15, camera.pixelsPerHeightLevel());
+        ScreenPoint flat = camera.worldToScreen(3.0f, 1.0f);
+        ScreenPoint high = camera.worldToScreen(3.0f, 1.0f, 4);
+        assertEquals(flat.x(), high.x());
+        assertEquals(flat.y() - 4 * 15.0f, high.y());
+        camera.setZoom(2.0f);
+        assertEquals(4 * 15.0f * 2.0f, camera.elevationOffset(4));
+        ScreenPoint zoomed = camera.worldToScreen(3.0f, 1.0f, 4);
+        assertEquals(camera.worldToScreen(3.0f, 1.0f).y() - 4 * 15.0f * 2.0f, zoomed.y());
+    }
+
+    @Test
     void rejectsInvalidDimensionsAndZoom() {
         assertThrows(IllegalArgumentException.class, () -> new Camera(0, 32, 100, 100));
         assertThrows(IllegalArgumentException.class, () -> new Camera(32, 32, -1, 100));
