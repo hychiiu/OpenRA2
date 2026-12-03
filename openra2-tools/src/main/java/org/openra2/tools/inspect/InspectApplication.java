@@ -49,7 +49,7 @@ import org.openra2.renderer.api.RenderException;
  *   inspect sim-png &lt;输出png&gt; [--scenario move|path|attack|produce|place] [--ticks 帧数] [--width 宽] [--height 高] [--zoom 缩放] [--sidebar] [--retail] [--retail-dir 目录]
  *   inspect sidebar-png &lt;输出png&gt; [与 sim-png 相同的可选参数]
  *   inspect place-png &lt;输出png&gt; [与 sim-png 相同的可选参数，默认场景 place 并叠画侧边栏]
- *   inspect retail-png &lt;输出png&gt; [与 sim-png 相同的可选参数，默认场景 place、叠画侧边栏并加载本机原版 TMP/SHP/PAL]
+ *   inspect retail-png &lt;输出png&gt; [与 sim-png 相同的可选参数，默认场景 place、叠画原版侧边栏并加载本机原版 TMP/SHP/PAL]
  *   inspect save-roundtrip &lt;输出文件&gt; [--scenario move|path|attack|produce|place] [--ticks 帧数] [--continue-ticks 续步帧数]
  *   inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]
  *   inspect mission-png &lt;输出png&gt; [--mission first-strike|recon] [--ticks 帧数] [--width 宽] [--height 高]
@@ -733,7 +733,7 @@ public final class InspectApplication {
         writer.println("  inspect sidebar-png <输出png> [与 sim-png 相同的可选参数]");
         writer.println("  inspect place-png <输出png> [与 sim-png 相同的可选参数，默认场景 place 并叠画侧边栏]");
         writer.println(
-                "  inspect retail-png <输出png> [与 sim-png 相同的可选参数，默认场景 place、叠画侧边栏并用本机原版 TMP/SHP/PAL]");
+                "  inspect retail-png <输出png> [与 sim-png 相同的可选参数，默认场景 place、叠画原版侧边栏并用本机原版 TMP/SHP/PAL]");
         writer.println(
                 "  inspect save-roundtrip <输出文件> [--scenario move|path|attack|produce|place] [--ticks 帧数] [--continue-ticks 续步帧数]");
         writer.println("  inspect audio-cues [--scenario attack|produce|move] [--ticks 帧数]");
@@ -743,7 +743,7 @@ public final class InspectApplication {
         writer.println("可把资源参数写成  mix文件::条目名  以读取容器内文件。vxl-png 的调色盘写成 - 时使用 VXL 内嵌调色盘。");
         writer.println("scene-png 默认使用软件渲染导出合成等距小地图；scene-window 需要可用的 Vulkan 设备和显示服务器。");
         writer.println(
-                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce/place）并把快照渲成 PNG。--sidebar 或 sidebar-png 会叠画由快照生成的侧边栏。place-png 默认跑放置场景并叠画侧边栏。retail-png 或 sim-png --retail 会从本机原版资源读取温带 TMP、单位/建筑 SHP、调色盘，并在 place 场景运行时导入 rules.ini / art.ini / rulesmd.ini；缺少零售目录时失败，不会退回合成绿格子。资源目录由 OPENRA2_RETAIL、openra2.retail、openra2-local.properties 或 /workspace/yr-retail 决定。");
+                "sim-png 在合成地图上跑模拟（默认 move：把单位从 (1,1) 移到 (3,3)；也可用 path/attack/produce/place）并把快照渲成 PNG。--sidebar 或 sidebar-png 在没有原版资源时叠画合成侧边栏。place-png 默认跑放置场景并叠画侧边栏。retail-png 或 sim-png --retail 会从本机原版资源读取温带 TMP、单位/建筑 SHP、调色盘；叠加侧边栏时加载盟军原版界面与生产图标，不会退回合成黄字。place 场景还会运行时导入 rules.ini / art.ini / rulesmd.ini。缺少零售目录或原版界面条目时失败，不会退回合成绿格子。资源目录由 OPENRA2_RETAIL、openra2.retail、openra2-local.properties 或 /workspace/yr-retail 决定。");
         writer.println("save-roundtrip 写出再读回二进制存档并校验校验和；audio-cues 用记录式引擎列出声音提示，不打开声卡。");
         writer.println("mission-png 跑完一条合成任务并报告胜负；lockstep-png 用两个独立模拟做进程内锁步对账后导出画面。");
     }

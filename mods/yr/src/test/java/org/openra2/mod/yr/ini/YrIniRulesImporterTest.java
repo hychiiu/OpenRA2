@@ -50,6 +50,7 @@ final class YrIniRulesImporterTest {
                 Image=GAPLANT
                 Buildup=GAPLANTMK
                 ActiveAnim=GAPLANT_A
+                Cameo=POWRICON
                 [HALL]
                 Foundation=3x2
                 NewTheater=yes
@@ -96,6 +97,11 @@ final class YrIniRulesImporterTest {
         assertEquals("gtplantmk.shp", plantArt.temperateBuildupNames().get(0));
         assertEquals("gtplant_a.shp", plantArt.temperateActiveAnimNames().get(0));
         assertFalse(plantArt.temperateIdleNames().contains("gaplant.shp"));
+        assertEquals("POWRICON", plantArt.cameo());
+        assertEquals("powricon.shp", plantArt.cameoFileName());
+        assertEquals("", plantArt.altCameo());
+        assertEquals("", content.art("HALL").cameoFileName());
+        assertEquals("", content.art("SCOUT").cameoFileName());
     }
 
     @Test

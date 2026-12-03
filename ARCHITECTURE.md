@@ -97,7 +97,7 @@ graph TD
 - `RetailPaths` / `RetailMixLibrary` / `RetailSceneAssets`（在本机定位零售目录，按文件名哈希读取内嵌 MIX，把原版 TMP/SHP/PAL 装配进软件等距场景；不把零售文件写入仓库）
 - `InspectApplication`（列出与提取 MIX 条目，把 SHP/TMP/PAL/VXL 写成 PNG，把 AUD 写成 WAV，把合成或原版等距场景、模拟快照写成 PNG，叠画侧边栏，做存档往返，或列出声音提示）
 - `DeterministicSimulation`（合成地图占格、沿路径的 MOVE/STOP、ATTACK/ATTACK_MOVE、预扣费用的 PRODUCE/CANCEL_PRODUCTION、建筑 PLACE 与多格占地、弹道与死亡结算、完整二进制存档恢复、三缓冲只读快照；TRIGGERS 阶段会为绑定的合成任务判定胜负）
-- `SnapshotUserInterface`、`RecordingAudioEngine`、`SoftwareGameApplication`（只读快照上的侧边栏、由快照差决定的声音提示、无窗口软件入口）
+- `SnapshotUserInterface`、`RecordingAudioEngine`、`SoftwareGameApplication`（只读快照上的侧边栏，有零售资源时用原版铬件与图标，否则用合成皮肤；由快照差决定的声音提示；无窗口软件入口）
 - `BinarySaveFormat`（显式小端 `OR2S`/`OR2E` 第 2 版布局，见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)）
 - 合成建筑放置规则（见 [docs/PLACEMENT.md](docs/PLACEMENT.md)）
 - `InProcessLockstepSession` 与 `LockstepMatch`（进程内锁步：同一帧交换指令并以校验和对账，不回滚、不跳帧；帧布局见 [docs/LOCKSTEP_FORMAT.md](docs/LOCKSTEP_FORMAT.md)）
@@ -117,3 +117,4 @@ graph TD
 7. 建筑放置。（本步已实现 `CommandType.PLACE`：建筑生产完成后进入待放置队列，按多格占地检查边界、地形、空闲与邻接后落成；电力由存活单位规则合计。互联网锁步传输与原版 INI 仍不属于本步。）
 8. 原版资源预览。（本步已把本机尤里的复仇 MIX 接到软件等距渲染：里程碑预览与相关验证在检测到零售目录时必须使用原版 TMP/SHP/PAL，没有目录时用 `assumeTrue` 跳过。查找约定见 [docs/RETAIL.md](docs/RETAIL.md)。）
 9. 运行时导入原版规则并绑定建筑完成图。（本步已实现 `mods/yr` 的 INI 解析与绑定：从零售 MIX 读取 `rules.ini` / `art.ini` / `rulesmd.ini`，用于图像名、占地、电力和造价；温带完成态优先 `gt*`，本 Incomplete 包回退到 `generic.mix` 的 `ggpowr.shp` / `ggpile.shp` 并叠画 `ActiveAnim`，不用雪地 `ga*` 冒充温带图。互联网锁步传输仍不属于本步。）
+10. 原版侧边栏与生产图标。（本步已实现：从 `sidec01.mix`、`language.mix`/`cameo.mix` 和 `cache.mix` 运行时加载盟军侧边栏铬件、`cameo.pal` 生产图标、`sidebar.pal` 与 `grad6fnt` 资金数字；`SnapshotUserInterface` 委托 `RetailSidebarSkin`。没有零售目录或界面条目时命令失败或测试跳过，不会把合成黄字当作原版验收。互联网锁步传输仍不属于本步。）

@@ -29,5 +29,8 @@ public enum AssetKind {
     AUD,
 
     /** 字符串表。 */
-    CSF
+    CSF,
+
+    /** Westwood FONT 点阵字。 */
+    FNT
 }

@@ -44,11 +44,29 @@ OpenRA2 可以在本机读取用户自备的尤里的复仇零售资源，用原
 
 多格建筑只在占地矩形的几何中心放置一个 SHP，不会按格重复盖章。
 
+## 原版侧边栏
+
+`retail-png` 与 `sim-png --retail --sidebar` 会在画面右侧叠画盟军原版界面，而不是合成的深蓝条和 5×7 黄字。条目同样只在运行时按文件名哈希读取，不写入仓库。温带验收使用盟军 `sidec01.mix` 与 `sidebar.pal` / `cameo.pal`，不得用苏联 `sidec02.mix` 或雪地调色盘冒充。
+
+| 条目 | 所在 MIX | 用途 |
+| --- | --- | --- |
+| `side1.shp`、`side2.shp`、`side3.shp` | `ra2.mix` → `sidec01.mix` | 侧边栏顶、底与中段铬件（168 像素宽） |
+| `credits.shp`、`tabs.shp`、`tab01.shp`–`tab03.shp` | `sidec01.mix` | 资金条与页签 |
+| `power.shp`、`powerp.shp` | `sidec01.mix` | 电力标记与电量格 |
+| `radar.shp`、`repair.shp`、`sell.shp`、`optbtn.shp` | `sidec01.mix` | 雷达框、修理/出售/选项按钮 |
+| `sidebar.pal` | `sidec01.mix` | 侧边栏铬件与数字的调色盘 |
+| `cameo.pal` | `cache.mix` | 生产图标调色盘 |
+| `grad6fnt.fnt`、`12metfnt.fnt` | `cache.mix` | 资金数字与说明文字（FONT 第 2 版，每像素一字节） |
+| `powricon.shp`、`brrkicon.shp`、`giicon.shp` 等 | `language.mix` → `cameo.mix` | 生产图标；文件名来自运行时 `art.ini` 的 `Cameo` 字段 |
+
+缺少零售目录或上述必需界面条目时，命令失败并说明原因，不会退回合成文字侧边栏。验收预览图放在 [docs/previews/](previews/)，可用下面的命令重新生成。不要把 `ra2.mix` 或解出的 SHP/TMP/PAL/INI/FNT 提交进仓库。
+
 ## 命令
 
 ```bash
-# 默认跑放置场景、叠画侧边栏，并用原版美术导出 PNG
-./gradlew :openra2-tools:run --args="retail-png /tmp/openra2-retail-place.png"
+# 默认跑放置场景、叠画原版侧边栏，并用原版美术导出 PNG
+./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-place.png"
+./gradlew :openra2-tools:run --args="sim-png docs/previews/openra2-retail-path.png --scenario path --retail --sidebar --width 960 --height 720"
 
 # 在任意 sim-png 场景上启用原版资源
 ./gradlew :openra2-tools:run --args="sim-png /tmp/openra2-retail-path.png --scenario path --retail"

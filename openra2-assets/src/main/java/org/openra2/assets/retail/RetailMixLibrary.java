@@ -15,18 +15,28 @@ import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 
 /**
- * 打开本机 {@code ra2.mix} 及其常见内嵌 MIX，按 RA2 文件名哈希查找条目。
+ * 打开本机 {@code ra2.mix} 及其常见内嵌 MIX，以及并列的扩展包与语言包，按 RA2 文件名哈希查找条目。
  *
  * <p>查找只在运行时进行，不会把条目写到仓库或工作树。内嵌包优先顺序见 {@link #NESTED_ARCHIVES}。
  */
 public final class RetailMixLibrary {
 
-    /** 预览与规则导入需要打开的内嵌 MIX 文件名，按查找优先顺序排列。 */
+    /** 预览、规则导入与侧边栏需要打开的内嵌 MIX 文件名，按查找优先顺序排列。 */
     public static final List<String> NESTED_ARCHIVES =
-            List.of("cache.mix", "isotemp.mix", "conquer.mix", "generic.mix", "local.mix");
+            List.of(
+                    "cache.mix",
+                    "isotemp.mix",
+                    "conquer.mix",
+                    "generic.mix",
+                    "local.mix",
+                    "sidec01.mix");
 
-    /** 零售目录根下、与 {@code ra2.mix} 并列的扩展包，用于读取 {@code rulesmd.ini} 等。 */
-    public static final List<String> SIDE_ARCHIVES = List.of("expandmd01.mix");
+    /** 零售目录根下、与 {@code ra2.mix} 并列的扩展包与语言包。 */
+    public static final List<String> SIDE_ARCHIVES =
+            List.of("expandmd01.mix", "langmd.mix", "language.mix");
+
+    /** 从并列语言包中再解开的图标容器。尤里的复仇 {@code cameomd.mix} 排在原版 {@code cameo.mix} 之前，同名条目以扩展包为准。 */
+    public static final List<String> SIDE_NESTED_ARCHIVES = List.of("cameomd.mix", "cameo.mix");
 
     /** 温带地形与调色盘、单位和建筑精灵的稳定文件名。 */
     public static final List<String> PREVIEW_ENTRIES =
@@ -57,6 +67,33 @@ public final class RetailMixLibrary {
                     "rulesmd.ini",
                     "artmd.ini");
 
+    /** 盟军侧边栏界面、生产图标、字体与对应调色盘的稳定文件名。不包含苏联 {@code sidec02} 或雪地资源。 */
+    public static final List<String> UI_ENTRIES =
+            List.of(
+                    "sidebar.pal",
+                    "cameo.pal",
+                    "side1.shp",
+                    "side2.shp",
+                    "side3.shp",
+                    "credits.shp",
+                    "tabs.shp",
+                    "tab01.shp",
+                    "tab02.shp",
+                    "tab03.shp",
+                    "powerp.shp",
+                    "power.shp",
+                    "radar.shp",
+                    "radar01.shp",
+                    "repair.shp",
+                    "sell.shp",
+                    "optbtn.shp",
+                    "powricon.shp",
+                    "brrkicon.shp",
+                    "giicon.shp",
+                    "giuico.shp",
+                    "12metfnt.fnt",
+                    "grad6fnt.fnt");
+
     private final Path directory;
     private final List<OpenedArchive> archives;
 
@@ -75,6 +112,9 @@ public final class RetailMixLibrary {
         List<String> names = new ArrayList<>();
         names.addAll(NESTED_ARCHIVES);
         names.addAll(PREVIEW_ENTRIES);
+        names.addAll(UI_ENTRIES);
+        names.addAll(SIDE_ARCHIVES);
+        names.addAll(SIDE_NESTED_ARCHIVES);
         Path ra2Path = root.resolve(RetailPaths.PRIMARY_MIX);
         MixFile ra2 =
                 MixFile.parse(
@@ -235,7 +275,22 @@ public final class RetailMixLibrary {
             MixFile mix =
                     MixFile.parse(
                             AssetId.of(AssetKind.MIX, fileName), AssetBytes.read(path), names);
-            archives.add(new OpenedArchive(fileName, mix));
+            boolean extracted = false;
+            for (int j = 0; j < SIDE_NESTED_ARCHIVES.size(); j++) {
+                String nestedName = SIDE_NESTED_ARCHIVES.get(j);
+                Optional<AssetBytes> inner = mix.find(nestedName);
+                if (inner.isEmpty()) {
+                    continue;
+                }
+                String archiveName = fileName + "/" + nestedName;
+                MixFile child =
+                        MixFile.parse(AssetId.of(AssetKind.MIX, archiveName), inner.get(), names);
+                archives.add(new OpenedArchive(archiveName, child));
+                extracted = true;
+            }
+            if (!extracted) {
+                archives.add(new OpenedArchive(fileName, mix));
+            }
         }
     }
 

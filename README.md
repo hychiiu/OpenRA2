@@ -139,14 +139,23 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 
 ## 原版资源预览
 
-若本机有尤里的复仇零售目录（默认 `/workspace/yr-retail`，也可设 `OPENRA2_RETAIL`），可以用原版温带 TMP、单位/建筑完成态 SHP，以及运行时导入的规则导出预览。仓库不包含、也不会提交这些文件或 INI 正文。找不到目录时命令失败并说明原因；不带 `--retail` 的合成命令在 CI 中仍可运行。
+若本机有尤里的复仇零售目录（查找顺序：环境变量 `OPENRA2_RETAIL`、系统属性 `openra2.retail`、被 git 忽略的 `openra2-local.properties` 中的 `retail.dir`、默认 `/workspace/yr-retail`），可以用原版温带 TMP、单位/建筑完成态 SHP、盟军侧边栏与生产图标，以及运行时导入的规则导出预览。仓库不包含原版 MIX，也不会提交解出的 SHP/TMP/PAL/INI/FNT。找不到目录或原版界面条目时命令失败并说明原因，不会退回绿格子或合成黄字侧边栏。不带 `--retail` 的合成命令在 CI 中仍可运行。
+
+当前验收预览如下。这些 PNG 是用本机零售资源渲染后放进 `docs/previews/` 的，可用下面的命令重新生成。
+
+![放置场景：温带完成态建筑与原版侧边栏](docs/previews/openra2-retail-place.png)
+
+![绕障寻路场景与原版侧边栏](docs/previews/openra2-retail-path.png)
 
 ```bash
-# 放置场景 + 侧边栏，使用原版地形与建筑/单位美术
-./gradlew :openra2-tools:run --args="retail-png /tmp/openra2-retail-place.png"
+# 放置场景 + 原版侧边栏（默认写入仓库预览目录）
+./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-place.png"
 
-# 在寻路场景上启用原版资源
-./gradlew :openra2-tools:run --args="sim-png /tmp/openra2-retail-path.png --scenario path --retail --sidebar"
+# 绕障寻路 + 原版侧边栏
+./gradlew :openra2-tools:run --args="sim-png docs/previews/openra2-retail-path.png --scenario path --retail --sidebar --width 960 --height 720"
+
+# 也可以写到仓库外的工作目录，例如 /workspace/openra2-previews/
+./gradlew :openra2-tools:run --args="retail-png /workspace/openra2-previews/openra2-retail-place.png"
 ```
 
 约定与用到的 MIX 条目见 [docs/RETAIL.md](docs/RETAIL.md)。

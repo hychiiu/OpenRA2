@@ -35,6 +35,7 @@ import org.openra2.assets.vxl.HvaTransform;
 import org.openra2.assets.vxl.VxlFile;
 import org.openra2.assets.vxl.VxlSection;
 import org.openra2.assets.vxl.VxlVoxel;
+import org.openra2.client.ui.RetailUiAssets;
 import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
@@ -609,11 +610,18 @@ final class InspectApplicationTest {
         assertTrue(out.toString().contains("ggpowr.shp"));
         assertFalse(out.toString().contains("gapowr.shp"));
         assertTrue(Files.size(output) > 0);
+        assertTrue(out.toString().contains("retail-ui=RetailSidebarSkin"));
+        assertTrue(out.toString().contains("sidec01.mix::side1.shp"));
+        assertTrue(out.toString().contains("language.mix/cameo.mix::powricon.shp"));
+        assertFalse(out.toString().contains("SyntheticSidebarSkin"));
         BufferedImage image = ImageIO.read(output.toFile());
         assertEquals(SimPngCommand.DEFAULT_RETAIL_WIDTH, image.getWidth());
         assertEquals(SimPngCommand.DEFAULT_RETAIL_HEIGHT, image.getHeight());
         assertFalse(isUniformArgb(image, SyntheticIsoScenes.DEFAULT_BACKGROUND));
         assertFalse(isOnlySyntheticDemoColors(image));
+        int sidebarLeft = image.getWidth() - RetailUiAssets.SIDEBAR_WIDTH;
+        assertFalse(isMostlySyntheticSidebar(image, sidebarLeft));
+        assertTrue(uniqueColors(image, sidebarLeft) > 16);
     }
 
     private static boolean isUniformArgb(BufferedImage image, int argb) {
@@ -651,5 +659,34 @@ final class InspectApplicationTest {
         greens[1] = green;
         blues[1] = blue;
         return PalFile.ofRgb(AssetId.of(AssetKind.PAL, "unittem.pal"), reds, greens, blues);
+    }
+
+    private static boolean isMostlySyntheticSidebar(BufferedImage image, int left) {
+        int total = 0;
+        int synthetic = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = left; x < image.getWidth(); x++) {
+                int pixel = image.getRGB(x, y);
+                if ((pixel >>> 24) == 0) {
+                    continue;
+                }
+                total++;
+                int rgb = pixel | 0xFF000000;
+                if (rgb == SyntheticUiAssets.PANEL_ARGB || rgb == 0xFF141624 || rgb == 0xFFF4D03F) {
+                    synthetic++;
+                }
+            }
+        }
+        return total > 0 && synthetic * 5 >= total * 4;
+    }
+
+    private static int uniqueColors(BufferedImage image, int left) {
+        java.util.HashSet<Integer> colors = new java.util.HashSet<>();
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = left; x < image.getWidth(); x++) {
+                colors.add(image.getRGB(x, y));
+            }
+        }
+        return colors.size();
     }
 }

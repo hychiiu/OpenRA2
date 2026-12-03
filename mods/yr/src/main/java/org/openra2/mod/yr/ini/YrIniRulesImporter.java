@@ -341,6 +341,8 @@ public final class YrIniRulesImporter implements IniRulesImporter {
         int height = 1;
         String buildup = "";
         String activeAnim = "";
+        String cameo = "";
+        String altCameo = "";
         if (artSection != null) {
             if (artSection.contains("Image") && artSection.get("Image").isPresent()) {
                 String artImage = artSection.get("Image").orElse(image).strip();
@@ -359,8 +361,11 @@ public final class YrIniRulesImporter implements IniRulesImporter {
             }
             buildup = artSection.get("Buildup").orElse("").strip();
             activeAnim = artSection.get("ActiveAnim").orElse("").strip();
+            cameo = artSection.get("Cameo").orElse("").strip();
+            altCameo = artSection.get("AltCameo").orElse("").strip();
         }
-        return new YrArtEntry(logicalId, image, newTheater, width, height, buildup, activeAnim);
+        return new YrArtEntry(
+                logicalId, image, newTheater, width, height, buildup, activeAnim, cameo, altCameo);
     }
 
     /**

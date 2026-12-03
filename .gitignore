@@ -33,6 +33,7 @@ Thumbs.db
 *.hva
 *.aud
 *.csf
+*.fnt
 /local-assets/
 
 # Local retail path and extracted originals (never commit EA files or pixel dumps)
@@ -42,3 +43,6 @@ local-retail.path
 /extracted-assets/
 *.tem
 *.pal
+
+# README 使用的验收预览图放在 docs/previews/，不要用 *.png 忽略它们。
+# 仓外工作预览（例如 /workspace/openra2-previews/）不在仓库内。

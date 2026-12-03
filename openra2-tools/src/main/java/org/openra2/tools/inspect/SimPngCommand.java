@@ -3,12 +3,20 @@ package org.openra2.tools.inspect;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
+import org.openra2.assets.AssetFormatException;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.retail.RetailPaths;
+import org.openra2.client.ui.RetailUiAssets;
+import org.openra2.client.ui.SidebarSkin;
 import org.openra2.client.ui.SnapshotUserInterface;
+import org.openra2.client.ui.SyntheticSidebarSkin;
 import org.openra2.client.ui.SyntheticUiAssets;
+import org.openra2.core.api.AssetId;
 import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
@@ -43,7 +51,8 @@ import org.openra2.sim.scenario.SyntheticWorldSpec;
  * <p>默认场景 {@code move} 在 5×5 合成地图上把玩家 0 的单位从 (1, 1) 移动到 (3, 3)。{@code path} 展示绕开墙壁的寻路，{@code
  * attack} 展示一次对射，{@code produce} 展示预扣费用后的生产完成，{@code place} 展示建筑生产完成后的放置。渲染只读取 {@link
  * WorldView}，不依赖模拟模块的可变状态。加上 {@code --sidebar} 后，会把由快照生成的侧边栏按缩放 1 叠画到画面右侧。加上 {@code --retail}
- * 后，地形和单位/建筑改用本机原版 TMP/SHP/PAL；{@code place} 场景还会运行时导入原版规则，并绑定温带完成态建筑图。找不到零售目录时直接失败，不会退回绿格子和红色十字。
+ * 后，地形和单位/建筑改用本机原版 TMP/SHP/PAL；叠加侧边栏时还会加载盟军 {@code sidec01} 铬件、生产图标与原版字体，不会退回合成文字界面。{@code place}
+ * 场景还会运行时导入原版规则，并绑定温带完成态建筑图。找不到零售目录或原版界面条目时直接失败，不会退回绿格子、红色十字或合成黄字侧边栏。
  */
 public final class SimPngCommand {
 
@@ -98,15 +107,18 @@ public final class SimPngCommand {
         Options options = parse(args);
         RetailSceneAssets.Bundle retailBundle = null;
         ImportedYrContent imported = null;
+        RetailMixLibrary library = null;
         if (options.retail) {
             Path directory =
                     options.retailDir == null
                             ? RetailPaths.require()
                             : RetailPaths.require(options.retailDir);
-            RetailMixLibrary library = RetailMixLibrary.open(directory);
-            if ("place".equals(options.scenario)) {
+            library = RetailMixLibrary.open(directory);
+            if ("place".equals(options.scenario) || options.sidebar) {
                 imported = RetailIniDocuments.load(library);
-                options = options.withImportedPlace(imported);
+                if ("place".equals(options.scenario)) {
+                    options = options.withImportedPlace(imported);
+                }
             }
             retailBundle = RetailSceneAssets.load(library);
         }
@@ -123,14 +135,29 @@ public final class SimPngCommand {
         SceneAssets assets;
         IsoScene scene;
         List<RetailMixLibrary.LocatedEntry> retailEntries = List.of();
+        RetailUiAssets.Bundle uiBundle = null;
+        SidebarSkin sidebarSkin = SyntheticSidebarSkin.INSTANCE;
+        Map<Integer, AssetId> cameosByType = Map.of();
         if (options.retail) {
             RetailSceneAssets.Bundle bundle = Objects.requireNonNull(retailBundle);
             retailEntries = bundle.entries();
             MemorySceneAssets worldAssets = bundle.assets();
-            assets =
-                    options.sidebar
-                            ? SyntheticUiAssets.addChrome(worldAssets.toBuilder()).build()
-                            : worldAssets;
+            if (options.sidebar) {
+                try {
+                    uiBundle =
+                            RetailUiAssets.load(
+                                    Objects.requireNonNull(library, "library"),
+                                    worldAssets.toBuilder(),
+                                    cameoBindings(imported));
+                } catch (AssetFormatException ex) {
+                    throw new IllegalStateException("原版侧边栏资源缺失，拒绝回退合成文字界面: " + ex.getMessage(), ex);
+                }
+                assets = uiBundle.assets();
+                sidebarSkin = uiBundle.skin();
+                cameosByType = uiBundle.cameosByType();
+            } else {
+                assets = worldAssets;
+            }
             if (imported != null) {
                 ImportedYrRules importedRules = imported.rules();
                 scene =
@@ -171,7 +198,12 @@ public final class SimPngCommand {
             if (options.sidebar) {
                 SnapshotUserInterface ui =
                         new SnapshotUserInterface(
-                                options.width, options.height, 0, firstLivingId(world));
+                                options.width,
+                                options.height,
+                                0,
+                                firstLivingId(world),
+                                sidebarSkin,
+                                cameosByType);
                 DrawPlan.Builder uiBuilder = new DrawPlan.Builder();
                 ui.contribute(world, uiBuilder);
                 renderer.renderOverlay(image, uiBuilder.build(), assets);
@@ -245,6 +277,19 @@ public final class SimPngCommand {
                                         ? ""
                                         : "+" + retailBundle.barracks().overlay().id().name()));
             }
+            if (uiBundle != null) {
+                StringBuilder uiEntries = new StringBuilder();
+                List<RetailMixLibrary.LocatedEntry> loaded = uiBundle.entries();
+                for (int i = 0; i < loaded.size(); i++) {
+                    if (i > 0) {
+                        uiEntries.append(';');
+                    }
+                    uiEntries.append(loaded.get(i).summary());
+                }
+                out.println("retail-ui=" + uiBundle.skin().getClass().getSimpleName());
+                out.println("retail-ui-entries=" + uiEntries);
+                out.println("retail-ui-cameos=" + uiBundle.cameosByType().size());
+            }
             if (imported != null) {
                 out.println(
                         "retail-rules="
@@ -273,6 +318,34 @@ public final class SimPngCommand {
      * @param world 快照
      * @return 实体标识，或 -1
      */
+
+    /**
+     * 根据已导入的艺术表收集类型与生产图标文件名的对应关系。
+     *
+     * @param imported 导入结果；尚未导入时为 {@code null}
+     * @return 绑定列表，永不为 {@code null}
+     */
+    private static List<RetailUiAssets.CameoBinding> cameoBindings(ImportedYrContent imported) {
+        if (imported == null) {
+            return List.of();
+        }
+        List<RetailUiAssets.CameoBinding> bindings = new ArrayList<>();
+        List<YrArtEntry> entries = imported.art().entries();
+        ImportedYrRules rules = imported.rules();
+        for (int i = 0; i < entries.size(); i++) {
+            YrArtEntry art = entries.get(i);
+            if (art.cameoFileName().isEmpty()) {
+                continue;
+            }
+            OptionalInt typeId = rules.typeIdOf(art.logicalId());
+            if (typeId.isEmpty()) {
+                continue;
+            }
+            bindings.add(new RetailUiAssets.CameoBinding(typeId.getAsInt(), art.cameoFileName()));
+        }
+        return List.copyOf(bindings);
+    }
+
     private static int firstLivingId(WorldView world) {
         int[] ids = world.entityIds();
         for (int i = 0; i < ids.length; i++) {

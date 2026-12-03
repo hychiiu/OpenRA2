@@ -1,6 +1,7 @@
 package org.openra2.assets.retail;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -72,7 +73,59 @@ final class RetailMixLibraryTest {
         assertEquals("expandmd01.mix", library.require("rulesmd.ini").archiveName());
         assertTrue(library.find("artmd.ini").isEmpty());
         assertTrue(library.openedArchiveNames().contains("generic.mix"));
+
         assertTrue(library.openedArchiveNames().contains("local.mix"));
+    }
+
+    @Test
+    void loadsAlliedSidebarChromeCameosAndFontsFromOriginalMixes() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版界面 MIX 校验");
+        RetailMixLibrary library = RetailMixLibrary.open(RetailPaths.require());
+        assertTrue(library.openedArchiveNames().contains("sidec01.mix"));
+        assertFalse(library.openedArchiveNames().contains("sidec02.mix"));
+        assertTrue(library.openedArchiveNames().contains("language.mix/cameo.mix"));
+
+        RetailMixLibrary.LocatedEntry palette = library.require("sidebar.pal");
+        assertEquals("sidec01.mix", palette.archiveName());
+        PalFile.parse(AssetId.of(AssetKind.PAL, "sidebar.pal"), palette.bytes());
+        assertEquals(768, palette.size());
+
+        RetailMixLibrary.LocatedEntry cameoPal = library.require("cameo.pal");
+        assertEquals("cache.mix", cameoPal.archiveName());
+        PalFile.parse(AssetId.of(AssetKind.PAL, "cameo.pal"), cameoPal.bytes());
+
+        RetailMixLibrary.LocatedEntry side1 = library.require("side1.shp");
+        assertEquals("sidec01.mix", side1.archiveName());
+        ShpFile chrome = ShpFile.parse(AssetId.of(AssetKind.SHP, "side1.shp"), side1.bytes());
+        assertEquals(168, chrome.canvasWidth());
+        assertTrue(hasOpaqueSprite(chrome, 0));
+        assertEquals(
+                168,
+                ShpFile.parse(
+                                AssetId.of(AssetKind.SHP, "credits.shp"),
+                                library.require("credits.shp").bytes())
+                        .canvasWidth());
+        assertEquals(
+                168,
+                ShpFile.parse(
+                                AssetId.of(AssetKind.SHP, "radar.shp"),
+                                library.require("radar.shp").bytes())
+                        .canvasWidth());
+
+        RetailMixLibrary.LocatedEntry cameo = library.require("powricon.shp");
+        assertEquals("language.mix/cameo.mix", cameo.archiveName());
+        ShpFile icon = ShpFile.parse(AssetId.of(AssetKind.SHP, "powricon.shp"), cameo.bytes());
+        assertEquals(60, icon.canvasWidth());
+        assertEquals(48, icon.canvasHeight());
+        assertTrue(hasOpaqueSprite(icon, 0));
+        assertEquals("language.mix/cameo.mix", library.require("brrkicon.shp").archiveName());
+        assertEquals("language.mix/cameo.mix", library.require("giicon.shp").archiveName());
+        assertTrue(library.find("12metfnt.fnt").isPresent());
+        assertTrue(library.find("grad6fnt.fnt").isPresent());
+        // 温带验收不得误开苏联侧栏或雪地调色盘条目作为默认界面。
+        assertTrue(library.find("unittem.pal").isPresent());
     }
 
     private static int opaqueCount(ShpFile sprite, int frame) {

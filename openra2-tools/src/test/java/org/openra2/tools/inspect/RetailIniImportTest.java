@@ -57,6 +57,9 @@ final class RetailIniImportTest {
         assertTrue(library.find("gtpowr.shp").isEmpty());
         assertTrue(library.find("ggpowr.shp").isPresent());
         assertTrue(library.find("ggpile.shp").isPresent());
+        assertCameoMatches(imported, art, library, "GAPOWR");
+        assertCameoMatches(imported, art, library, "GAPILE");
+        assertCameoMatches(imported, art, library, "E1");
     }
 
     private static void assertUnitMatches(
@@ -109,5 +112,31 @@ final class RetailIniImportTest {
             throws IOException {
         String text = CompositeIniSource.latin1Text(library.require(name).bytes().toByteArray());
         return IniParser.parse(new StringReader(text));
+    }
+
+    private static void assertCameoMatches(
+            ImportedYrContent imported,
+            IniDocument art,
+            RetailMixLibrary library,
+            String logicalId) {
+        YrArtEntry entry = imported.art(logicalId);
+        IniSection section =
+                art.section(entry.image()).or(() -> art.section(logicalId)).orElseThrow();
+        String expected = section.get("Cameo").orElse("").strip();
+        assertEquals(expected, entry.cameo(), logicalId + " cameo");
+        if (!expected.isBlank()) {
+            assertEquals(entry.cameoFileName(), fileName(expected));
+            assertTrue(library.find(entry.cameoFileName()).isPresent(), logicalId + " cameo file");
+        }
+        assertEquals(
+                section.get("AltCameo").orElse("").strip(), entry.altCameo(), logicalId + " alt");
+    }
+
+    private static String fileName(String logical) {
+        String folded = logical.toLowerCase(java.util.Locale.ROOT);
+        if (folded.endsWith(".shp")) {
+            return folded;
+        }
+        return folded + ".shp";
     }
 }

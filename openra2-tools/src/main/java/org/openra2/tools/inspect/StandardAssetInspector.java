@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import org.openra2.assets.aud.AudFile;
 import org.openra2.assets.csf.CsfFile;
+import org.openra2.assets.fnt.FntFile;
 import org.openra2.assets.mix.MixFile;
 import org.openra2.assets.pal.PalFile;
 import org.openra2.assets.shp.ShpFile;
@@ -44,6 +45,7 @@ public final class StandardAssetInspector implements AssetInspector {
             case VXL -> describeVxl(id, bytes);
             case HVA -> describeHva(id, bytes);
             case AUD -> describeAud(id, bytes);
+            case FNT -> describeFnt(id, bytes);
         };
     }
 
@@ -97,6 +99,25 @@ public final class StandardAssetInspector implements AssetInspector {
     private static String describePal(AssetId id, AssetBytes bytes) {
         PalFile pal = PalFile.parse(id, bytes);
         return "PAL " + id.name() + " colors=256 sixBitSource=" + pal.sixBitSource();
+    }
+
+    /**
+     * 描述 FONT 点阵字。
+     *
+     * @param id 标识
+     * @param bytes 字节
+     * @return 说明
+     */
+    private static String describeFnt(AssetId id, AssetBytes bytes) {
+        FntFile font = FntFile.parse(id, bytes);
+        return "FNT "
+                + id.name()
+                + " glyphs="
+                + font.characterCount()
+                + " canvas="
+                + font.maxWidth()
+                + "x"
+                + font.maxHeight();
     }
 
     /**
