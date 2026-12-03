@@ -47,7 +47,7 @@ graph TD
 | 模块 | 职责 | 依赖 |
 |------|------|------|
 | `openra2-core` | 定点数学、RNG、逻辑时钟（默认 30 tick/s）、`Command` / `WorldView` / `Simulation` / `Rules` / `AssetIndex`、快照缓冲、校验和。不含具体玩法 | 无原生库 |
-| `openra2-assets` | MIX、SHP、PAL、TMP、VXL/HVA、AUD、CSF 的 CPU 侧契约，统一 `AssetIndex` | core |
+| `openra2-assets` | MIX、SHP、PAL、TMP、CSF 的解析与写出，VXL/HVA、AUD 的 CPU 侧契约，统一 `AssetIndex` | core |
 | `openra2-simulation` | 地图、占格、战斗、经济、寻路、固定逻辑帧调度、指令队列、系统更新、存档、锁步接口 | core, assets |
 | `openra2-renderer` | 渲染接口、绘制计划与精灵批；Vulkan 实现（唯一允许出现 `vk*` 的地方） | core, assets |
 | `openra2-client` | 桌面入口、GLFW 窗口、输入到 Command、UI、音频 | core, mod, simulation, renderer |
@@ -90,6 +90,8 @@ graph TD
 - `Path`、`PathQuery`、`CellRef`
 - `DrawPlan`、`Camera` 以及相关绘制描述
 - `ModDescriptor`、`ReplayRecord`
+- `MixFile` / `ShpFile` / `PalFile` / `TmpFile` / `CsfFile`（自有或合成夹具上的解析与写出）
+- `InspectApplication`（列出与提取 MIX 条目，把 SHP/TMP/PAL 写成 PNG）
 
 其余能力以完整契约（接口与不可变数据类型）落下。凡是还不能正确写完的部分，都不会提供会返回空值或抛出“未实现”的假实现。
 

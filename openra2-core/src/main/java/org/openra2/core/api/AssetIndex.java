@@ -1,5 +1,6 @@
 package org.openra2.core.api;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -36,4 +37,11 @@ public interface AssetIndex {
      * @throws IllegalArgumentException 若资源不存在
      */
     AssetBytes require(AssetId id);
+
+    /**
+     * 返回索引中全部资源标识，按种类声明顺序再按名称的字典序排列。
+     *
+     * @return 稳定排序的标识列表，永不为 {@code null}；可能为空列表
+     */
+    List<AssetId> ids();
 }

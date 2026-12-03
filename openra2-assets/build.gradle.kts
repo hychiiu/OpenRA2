@@ -2,7 +2,7 @@ plugins {
     id("openra2.java-conventions")
 }
 
-description = "OpenRA2 资源：MIX/SHP/PAL/TMP/VXL/AUD/CSF 等 CPU 侧资源契约与 AssetIndex 入口。"
+description = "OpenRA2 资源：MIX/SHP/PAL/TMP/CSF 解析与写出，以及 VXL/AUD 的 CPU 侧契约。"
 
 dependencies {
     api(project(":openra2-core"))

@@ -1,6 +1,6 @@
 /**
- * SHP 精灵的 CPU 侧契约。
+ * TS/RA2 SHP 精灵的解析与写出。
  *
- * <p>描述调色盘索引帧、尺寸和像素索引，不包含解码实现。
+ * <p>支持裁剪帧、无压缩像素以及按扫描行的 RLE-Zero 压缩。索引 0 表示透明。
  */
 package org.openra2.assets.shp;

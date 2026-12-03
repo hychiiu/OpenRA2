@@ -32,6 +32,8 @@
     </module>
 
     <module name="TreeWalker">
+        <!-- 仅允许在命令行入口用注释关闭 System.out 检查：那是用户输出，不是日志。 -->
+        <module name="SuppressionCommentFilter"/>
         <module name="MissingJavadocType">
             <property name="scope" value="protected"/>
         </module>

@@ -9,12 +9,12 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 | 模块 | 职责 |
 |------|------|
 | `openra2-core` | 定点数学、确定性 RNG、逻辑时钟、指令、快照缓冲、公共接口。不含玩法，零原生库。 |
-| `openra2-assets` | MIX/SHP/PAL/TMP/VXL/AUD/CSF 等 CPU 侧资源契约。 |
+| `openra2-assets` | MIX、SHP、PAL、TMP、CSF 的解析与写出，以及 VXL/AUD 的 CPU 侧契约。 |
 | `openra2-simulation` | 地图、战斗、经济、寻路、系统顺序、存档与锁步契约。 |
 | `openra2-renderer` | 绘制计划与 `RenderBackend`；Vulkan 只能出现在 `vulkan` 包。 |
 | `openra2-client` | 桌面入口、输入到指令的映射、界面与音频契约。 |
 | `openra2-mod` | 内容包契约与加载器接口。 |
-| `openra2-tools` | 资源查看与回放契约。 |
+| `openra2-tools` | 资源查看器与回放契约。 |
 | `mods/yr` | 默认内容包。原版风格 INI 只在这里转换为引擎 `Rules`。 |
 
 更完整的分层与依赖规则见 [ARCHITECTURE.md](ARCHITECTURE.md)。编码规范见 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md)。
@@ -37,6 +37,33 @@ OpenRA2 是一个用 Java 21 编写的通用即时战略引擎骨架。它把确
 ```bash
 ./gradlew spotlessApply
 ```
+
+## 资源查看器
+
+`openra2-tools` 提供命令行查看器，用于检查自有或合成夹具。不要把原版游戏文件提交进仓库。
+
+```bash
+# 列出 MIX 条目（可用 --names 提供候选文件名）
+./gradlew :openra2-tools:run --args="list path/to/file.mix --names names.txt"
+
+# 提取指定条目
+./gradlew :openra2-tools:run --args="extract path/to/file.mix units.shp /tmp/units.shp"
+
+# 将 SHP 与 PAL 渲成逐帧 PNG；也支持 mix文件::条目名
+./gradlew :openra2-tools:run --args="shp-png units.shp unittem.pal /tmp/shp"
+./gradlew :openra2-tools:run --args="shp-png file.mix::units.shp file.mix::unittem.pal /tmp/shp"
+
+# 将 TMP 与 PAL 渲成图块 PNG
+./gradlew :openra2-tools:run --args="tmp-png clear00.tmp isotem.pal /tmp/tmp"
+
+# 将 PAL 渲成 16×16 色板 PNG
+./gradlew :openra2-tools:run --args="pal-png unittem.pal /tmp/palette.png"
+
+# 列出 CSF 字符串
+./gradlew :openra2-tools:run --args="csf-list ra2.csf"
+```
+
+更完整的参数说明见 `InspectApplication` 的 JavaDoc。
 
 ## 许可证
 
