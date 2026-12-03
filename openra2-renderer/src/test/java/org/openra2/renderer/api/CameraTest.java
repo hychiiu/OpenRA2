@@ -1,0 +1,50 @@
+package org.openra2.renderer.api;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import org.junit.jupiter.api.Test;
+import org.openra2.core.math.Fixed16;
+
+final class CameraTest {
+
+    @Test
+    void worldToScreenMatchesDocumentedProjection() {
+        Camera camera = new Camera(64, 32, 800, 600);
+        camera.setOrigin(10.0f, 20.0f);
+        camera.setZoom(2.0f);
+        ScreenPoint point = camera.worldToScreen(1.0f, 0.0f);
+        assertEquals((1.0f - 0.0f) * 32.0f * 2.0f - 10.0f, point.x());
+        assertEquals((1.0f + 0.0f) * 16.0f * 2.0f - 20.0f, point.y());
+    }
+
+    @Test
+    void screenToWorldInvertsWorldToScreen() {
+        Camera camera = new Camera(48, 24, 1024, 768);
+        camera.setOrigin(100.0f, 50.0f);
+        camera.setZoom(1.5f);
+        WorldPoint world = new WorldPoint(3.25f, -2.5f);
+        WorldPoint recovered = camera.screenToWorld(camera.worldToScreen(world.x(), world.y()));
+        assertEquals(world.x(), recovered.x(), 0.0001f);
+        assertEquals(world.y(), recovered.y(), 0.0001f);
+    }
+
+    @Test
+    void fixedPointOverloadMatchesFloatOverload() {
+        Camera camera = new Camera(60, 30, 640, 480);
+        ScreenPoint fromFixed = camera.worldToScreen(Fixed16.fromInt(2), Fixed16.fromRatio(1, 2));
+        ScreenPoint fromFloat = camera.worldToScreen(2.0f, 0.5f);
+        assertEquals(fromFloat.x(), fromFixed.x(), 0.0001f);
+        assertEquals(fromFloat.y(), fromFixed.y(), 0.0001f);
+    }
+
+    @Test
+    void rejectsInvalidDimensionsAndZoom() {
+        assertThrows(IllegalArgumentException.class, () -> new Camera(0, 32, 100, 100));
+        assertThrows(IllegalArgumentException.class, () -> new Camera(32, 32, -1, 100));
+        Camera camera = new Camera(32, 32, 100, 100);
+        assertThrows(IllegalArgumentException.class, () -> camera.setZoom(0.0f));
+        assertThrows(IllegalArgumentException.class, () -> camera.setZoom(Float.NaN));
+        assertThrows(IllegalArgumentException.class, () -> camera.resizeViewport(0, 10));
+    }
+}

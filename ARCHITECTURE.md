@@ -1,0 +1,103 @@
+# OpenRA2 架构
+
+OpenRA2 是通用 RTS 引擎。核心思路是：模拟与渲染分离、逻辑使用定点以保证确定性、锁步联机后置。YR 只是默认内容包。
+
+## 分层
+
+```mermaid
+graph TD
+    subgraph 内容层
+        YR[mods/yr]
+        CUSTOM[mods/...]
+    end
+
+    subgraph 客户端层
+        CLIENT[openra2-client]
+        MOD[openra2-mod]
+    end
+
+    subgraph 逻辑与渲染
+        SIM[openra2-simulation]
+        REND[openra2-renderer]
+    end
+
+    subgraph 基础层
+        CORE[openra2-core]
+        ASSETS[openra2-assets]
+        TOOLS[openra2-tools]
+    end
+
+    YR --> MOD
+    CUSTOM --> MOD
+    CLIENT --> MOD
+    CLIENT --> SIM
+    CLIENT --> REND
+    SIM --> CORE
+    SIM --> ASSETS
+    REND --> CORE
+    REND --> ASSETS
+    MOD --> CORE
+    ASSETS --> CORE
+    TOOLS --> ASSETS
+    TOOLS --> REND
+```
+
+## 模块职责
+
+| 模块 | 职责 | 依赖 |
+|------|------|------|
+| `openra2-core` | 定点数学、RNG、逻辑时钟（默认 30 tick/s）、`Command` / `WorldView` / `Simulation` / `Rules` / `AssetIndex`、快照缓冲、校验和。不含具体玩法 | 无原生库 |
+| `openra2-assets` | MIX、SHP、PAL、TMP、VXL/HVA、AUD、CSF 的 CPU 侧契约，统一 `AssetIndex` | core |
+| `openra2-simulation` | 地图、占格、战斗、经济、寻路、固定逻辑帧调度、指令队列、系统更新、存档、锁步接口 | core, assets |
+| `openra2-renderer` | 渲染接口、绘制计划与精灵批；Vulkan 实现（唯一允许出现 `vk*` 的地方） | core, assets |
+| `openra2-client` | 桌面入口、GLFW 窗口、输入到 Command、UI、音频 | core, mod, simulation, renderer |
+| `openra2-mod` | 内容包契约、发现与加载 | core |
+| `openra2-tools` | 资源查看、回放、黄金帧 | assets, renderer |
+| `mods/yr` | 默认内容包；原版 INI 在这里转成引擎 `Rules` | 只依赖 `openra2-mod` |
+
+## 依赖规则
+
+- 禁止循环依赖。
+- 渲染只读 `WorldView`，不得依赖 `openra2-simulation` 的实现。
+- 内容包只能依赖 `openra2-mod`。
+- 模拟使用定点；`float` / `double` 只允许出现在渲染插值和屏幕坐标。
+- 系统更新顺序由 `org.openra2.sim.systems.SystemOrder` 写死：命令应用 → 移动 → 攻击 → 弹道 → 生产 → 触发器 → 结算。不得用事件总线驱动逻辑。
+- `vk*` 和 LWJGL Vulkan 只能出现在 `org.openra2.renderer.vulkan`。
+- 原版 INI 解析只能出现在 `mods/yr`。
+- `openra2-core` 不得依赖 LWJGL 或其他原生库。
+
+## 运行时线程
+
+- 模拟线程按固定逻辑帧推进，默认 30Hz。超时不得跳帧或追帧，锁步下应让整局变慢。
+- 客户端主线程负责窗口、输入、采集快照、提交绘制和呈现。画面帧率与逻辑帧率独立，可以对快照做视觉插值，但插值结果不得写回模拟。
+- 音频线程只消费已发布快照中可观察的事件。
+
+输入先变成带玩家标识和逻辑帧号的 `Command`，由主线程入队，模拟线程按帧取出后经 `CommandBatch` 的确定性顺序执行。每帧结束发布一份只读 `WorldView`。`SnapshotBuffer` 使用单写单采的三缓冲协议：采集方可以在同一帧内把快照引用交给渲染、界面和音频，但这些使用者必须在下一次采集前结束读取。
+
+## 当前骨架已经完整实现的部分
+
+下列类型已经实现、测试，并且不是占位：
+
+- `Fixed16`（I16F16，半分远离零的乘除法，溢出即失败）
+- `Angle`（65536 等分的确定性角度）
+- `DeterministicRng`（xoroshiro128++）
+- `Checksum` / `Checksums`（FNV-1a 64，小端）
+- `GameClock`
+- `SnapshotBuffer`
+- `Command`、`CommandType`、`CommandBatch`
+- `AssetId`、`AssetKind`、`AssetBytes`
+- `SystemOrder` / `SystemPhase`
+- `Path`、`PathQuery`、`CellRef`
+- `DrawPlan`、`Camera` 以及相关绘制描述
+- `ModDescriptor`、`ReplayRecord`
+
+其余能力以完整契约（接口与不可变数据类型）落下。凡是还不能正确写完的部分，都不会提供会返回空值或抛出“未实现”的假实现。
+
+## 实施顺序
+
+1. 资源解析与查看器，使用自有或合成夹具。
+2. 调色盘精灵批和地形块，画出一小块等距场景。
+3. 最小模拟：占格、一个单位按命令移动，快照能被画出来。
+4. 寻路、攻击、生产。
+5. 侧边栏、音频和存档。
+6. 锁步联机与战役。
