@@ -10,6 +10,8 @@ application {
 }
 
 tasks.named<JavaExec>("run") {
+    // 相对输出路径（如 docs/previews/*.png）按仓库根目录解析，避免写到 openra2-tools/docs/。
+    workingDir = rootProject.projectDir
     standardInput = System.`in`
 }
 

@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -148,7 +149,8 @@ public final class SimPngCommand {
                             RetailUiAssets.load(
                                     Objects.requireNonNull(library, "library"),
                                     worldAssets.toBuilder(),
-                                    cameoBindings(imported));
+                                    cameoBindings(imported),
+                                    productionTicksByType(imported));
                 } catch (AssetFormatException ex) {
                     throw new IllegalStateException("原版侧边栏资源缺失，拒绝回退合成文字界面: " + ex.getMessage(), ex);
                 }
@@ -318,6 +320,25 @@ public final class SimPngCommand {
      * @param world 快照
      * @return 实体标识，或 -1
      */
+
+    /**
+     * 根据已导入的规则收集各类型的生产总逻辑帧，供侧边栏时钟计算进度。
+     *
+     * @param imported 导入结果；尚未导入时为 {@code null}
+     * @return 类型到总帧数的映射，永不为 {@code null}
+     */
+    private static Map<Integer, Integer> productionTicksByType(ImportedYrContent imported) {
+        if (imported == null) {
+            return Map.of();
+        }
+        LinkedHashMap<Integer, Integer> ticks = new LinkedHashMap<>();
+        ImportedYrRules rules = imported.rules();
+        int[] ids = rules.unitTypeIds();
+        for (int i = 0; i < ids.length; i++) {
+            ticks.put(ids[i], rules.unit(ids[i]).productionTicks());
+        }
+        return Map.copyOf(ticks);
+    }
 
     /**
      * 根据已导入的艺术表收集类型与生产图标文件名的对应关系。

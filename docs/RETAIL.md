@@ -50,16 +50,19 @@ OpenRA2 可以在本机读取用户自备的尤里的复仇零售资源，用原
 
 | 条目 | 所在 MIX | 用途 |
 | --- | --- | --- |
-| `side1.shp`、`side2.shp`、`side3.shp` | `ra2.mix` → `sidec01.mix` | 侧边栏顶、底与中段铬件（168 像素宽） |
-| `credits.shp`、`tabs.shp`、`tab01.shp`–`tab03.shp` | `sidec01.mix` | 资金条与页签 |
-| `power.shp`、`powerp.shp` | `sidec01.mix` | 电力标记与电量格 |
-| `radar.shp`、`repair.shp`、`sell.shp`、`optbtn.shp` | `sidec01.mix` | 雷达框、修理/出售/选项按钮 |
+| `credits.shp`、`top.shp`、`diplobtn.shp`、`optbtn.shp` | `ra2.mix` → `sidec01.mix` | 资金条与顶部外交/选项按钮（顶 48 像素） |
+| `radar.shp` | `sidec01.mix` | 雷达框，位于 `Y=48`，高 110，与中段在 `Y=158` 相接 |
+| `side1.shp`、`repair.shp`、`sell.shp`、`tab00.shp`–`tab03.shp` | `sidec01.mix` | 中段面板：修理/出售在上、四个页签在下 |
+| `side2.shp`、`side2b.shp`、`side3.shp`、`addon.shp` | `sidec01.mix` | 图标行底板（占用/空闲）、行末收口与页脚，从 `Y=227` 铺到画面底部，不留空隙 |
+| `r-dn.shp`、`r-up.shp` | `sidec01.mix` | 图标列底缘下方的翻页按钮 |
+| `gclock2.shp` | `sidec01.mix` | 生产进度时钟，60×48、55 帧，叠在进行中的图标上 |
+| `powerp.shp` | `sidec01.mix` | 图标列左侧电力格 |
 | `sidebar.pal` | `sidec01.mix` | 侧边栏铬件与数字的调色盘 |
 | `cameo.pal` | `cache.mix` | 生产图标调色盘 |
 | `grad6fnt.fnt`、`12metfnt.fnt` | `cache.mix` | 资金数字与说明文字（FONT 第 2 版，每像素一字节） |
 | `powricon.shp`、`brrkicon.shp`、`giicon.shp` 等 | `language.mix` → `cameo.mix` | 生产图标；文件名来自运行时 `art.ini` 的 `Cameo` 字段 |
 
-缺少零售目录或上述必需界面条目时，命令失败并说明原因，不会退回合成文字侧边栏。验收预览图放在 [docs/previews/](previews/)，可用下面的命令重新生成。不要把 `ra2.mix` 或解出的 SHP/TMP/PAL/INI/FNT 提交进仓库。
+缺少零售目录或上述必需界面条目时，命令失败并说明原因，不会退回合成文字侧边栏。验收预览图放在 [docs/previews/](previews/)，可用下面的命令重新生成。`:openra2-tools:run` 以仓库根目录为工作目录，因此相对路径会写到该文件夹，而不是模块目录。不要把 `ra2.mix` 或解出的 SHP/TMP/PAL/INI/FNT 提交进仓库。
 
 ## 命令
 
