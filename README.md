@@ -16,33 +16,39 @@
 
 <table>
   <tr>
-    <td align="center" width="50%">
-      <p><strong>温带</strong> · RiverRam</p>
+    <td align="center" valign="top" width="50%">
       <img src="docs/previews/preview-temperate-riverram.png" alt="温带官方图 RiverRam：河谷、悬崖与岸滩" width="100%" />
+      <br />
+      <strong>温带</strong> · RiverRam
     </td>
-    <td align="center" width="50%">
-      <p><strong>城市</strong> · CrctBrd</p>
+    <td align="center" valign="top" width="50%">
       <img src="docs/previews/preview-urban-crctbrd.png" alt="城市官方图 CrctBrd：好莱坞标志、埃菲尔铁塔与运河" width="100%" />
+      <br />
+      <strong>城市</strong> · CrctBrd
     </td>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <p><strong>新城市</strong> · Transylv</p>
+    <td align="center" valign="top" width="50%">
       <img src="docs/previews/preview-newurban-transylv.png" alt="新城市官方图 Transylv：城堡、街区与阵营建筑" width="100%" />
+      <br />
+      <strong>新城市</strong> · Transylv
     </td>
-    <td align="center" width="50%">
-      <p><strong>雪地</strong> · Ice_Age</p>
+    <td align="center" valign="top" width="50%">
       <img src="docs/previews/preview-snow-iceage.png" alt="雪地官方图 Ice_Age：冰湖、悬崖与矿区" width="100%" />
+      <br />
+      <strong>雪地</strong> · Ice_Age
     </td>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <p><strong>沙漠</strong> · SinkSwim</p>
+    <td align="center" valign="top" width="50%">
       <img src="docs/previews/preview-desert-sinkswim.png" alt="沙漠官方图 SinkSwim：公路、棕榈与建筑" width="100%" />
+      <br />
+      <strong>沙漠</strong> · SinkSwim
     </td>
-    <td align="center" width="50%">
-      <p><strong>月球</strong> · MoonPatr</p>
+    <td align="center" valign="top" width="50%">
       <img src="docs/previews/preview-lunar-moonpatr.png" alt="月球官方图 MoonPatr：陨石坑、着陆器与旗帜" width="100%" />
+      <br />
+      <strong>月球</strong> · MoonPatr
     </td>
   </tr>
 </table>
@@ -54,19 +60,22 @@
 ```mermaid
 flowchart TB
     subgraph 表现层
-        CLIENT["openra2-client\n窗口 · 输入 · 界面 · 音频"]
-        REND["openra2-renderer\n等距绘制 · 软件 / Vulkan"]
+        direction LR
+        CLIENT["openra2-client<br/>窗口 · 输入 · 界面 · 音频"]
+        REND["openra2-renderer<br/>等距绘制 · 软件 / Vulkan"]
     end
 
     subgraph 规则层
-        SIM["openra2-simulation\n地图 · 战斗 · 生产 · 锁步"]
-        MOD["openra2-mod\n内容包契约"]
-        YR["mods/yr\n尤里的复仇内容包"]
+        direction LR
+        SIM["openra2-simulation<br/>地图 · 战斗 · 生产 · 锁步"]
+        MOD["openra2-mod<br/>内容包契约"]
+        YR["mods/yr<br/>尤里的复仇内容包"]
     end
 
     subgraph 基础层
-        ASSETS["openra2-assets\nMIX · SHP · PAL · VXL …"]
-        CORE["openra2-core\n定点数学 · 指令 · 快照"]
+        direction LR
+        ASSETS["openra2-assets<br/>MIX · SHP · PAL · VXL …"]
+        CORE["openra2-core<br/>定点数学 · 指令 · 快照"]
     end
 
     YR --> MOD
@@ -89,11 +98,15 @@ flowchart TB
 
 ```mermaid
 flowchart LR
-    IN[输入] --> CMD[指令队列]
-    CMD --> SIM[模拟\n30Hz · 定点]
-    SIM --> VIEW[只读快照\nWorldView]
-    VIEW --> DRAW[渲染与插值]
-    VIEW --> UI[界面与音频]
+    IN[输入]
+    CMD[指令队列]
+    SIM[模拟 30Hz · 定点]
+    VIEW[只读快照 WorldView]
+    DRAW[渲染与插值]
+    UI[界面与音频]
+    IN --> CMD --> SIM --> VIEW
+    VIEW --> DRAW
+    VIEW --> UI
 ```
 
 - **确定性优先**：逻辑使用定点算术，避免浮点误差破坏锁步对账。进程内锁步已经可以交换指令并以校验和对账；互联网传输仍在后面。
