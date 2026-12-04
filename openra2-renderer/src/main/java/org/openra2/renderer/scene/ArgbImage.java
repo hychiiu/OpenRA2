@@ -149,6 +149,23 @@ public final class ArgbImage {
     }
 
     /**
+     * 若坐标位于画布内，把该像素的红、绿、蓝各整除 2，透明度不变。对齐官方阴影叠画 {@code destRGB /= 2}。
+     *
+     * @param x 像素 X
+     * @param y 像素 Y
+     */
+    public void darkenPixelByHalfIfVisible(int x, int y) {
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            return;
+        }
+        int argb = pixels[y * width + x];
+        int red = ((argb >>> 16) & 0xFF) / 2;
+        int green = ((argb >>> 8) & 0xFF) / 2;
+        int blue = (argb & 0xFF) / 2;
+        pixels[y * width + x] = (argb & 0xFF000000) | (red << 16) | (green << 8) | blue;
+    }
+
+    /**
      * 返回像素数组的防御性副本。
      *
      * @return 副本，永不为 {@code null}

@@ -97,4 +97,63 @@ public final class VoxelPlacement {
                         .add(transform.translation(2).multiply(scale));
         return new Point(x, y, z);
     }
+
+    /**
+     * 计算指定体素在给定帧下的世界坐标，HVA 节下标可与 VXL 部件下标不同。
+     *
+     * <p>官方民用载具里偶发 VXL 比配套 HVA 多一个部件（例如 {@code JEEP} 的 {@code GUN01}+{@code BODY}，HVA 只有名为 {@code
+     * BODY} 的一节）。此时应按名字选用 HVA 节；没有对应节时只使用部件尾部变换，而不是放弃整辆车。
+     *
+     * @param model 体素模型，不得为 {@code null}
+     * @param animation 可选的配套动画，不得为 {@code null}；若为空或 {@code hvaSectionIndex} 为负则只应用部件尾部变换
+     * @param frame 动画帧
+     * @param sectionIndex VXL 部件下标
+     * @param hvaSectionIndex HVA 节下标；负数表示不应用动画
+     * @param localX 部件网格 X
+     * @param localY 部件网格 Y
+     * @param localZ 部件网格 Z
+     * @return 世界坐标，永不为 {@code null}
+     */
+    public static Point worldPoint(
+            VxlFile model,
+            Optional<HvaFile> animation,
+            int frame,
+            int sectionIndex,
+            int hvaSectionIndex,
+            int localX,
+            int localY,
+            int localZ) {
+        Objects.requireNonNull(model, "model");
+        Objects.requireNonNull(animation, "animation");
+        VxlSection section = model.section(sectionIndex);
+        Fixed16[] local = section.toLocalSpace(localX, localY, localZ);
+        if (animation.isEmpty() || hvaSectionIndex < 0) {
+            return new Point(local[0], local[1], local[2]);
+        }
+        HvaFile hva = animation.get();
+        HvaTransform transform = hva.transform(hvaSectionIndex, frame);
+        Fixed16 scale = model.section(0).scale();
+        Fixed16 x =
+                transform
+                        .linear(0, 0)
+                        .multiply(local[0])
+                        .add(transform.linear(0, 1).multiply(local[1]))
+                        .add(transform.linear(0, 2).multiply(local[2]))
+                        .add(transform.translation(0).multiply(scale));
+        Fixed16 y =
+                transform
+                        .linear(1, 0)
+                        .multiply(local[0])
+                        .add(transform.linear(1, 1).multiply(local[1]))
+                        .add(transform.linear(1, 2).multiply(local[2]))
+                        .add(transform.translation(1).multiply(scale));
+        Fixed16 z =
+                transform
+                        .linear(2, 0)
+                        .multiply(local[0])
+                        .add(transform.linear(2, 1).multiply(local[1]))
+                        .add(transform.linear(2, 2).multiply(local[2]))
+                        .add(transform.translation(2).multiply(scale));
+        return new Point(x, y, z);
+    }
 }

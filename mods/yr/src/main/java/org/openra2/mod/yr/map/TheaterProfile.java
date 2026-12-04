@@ -1,5 +1,6 @@
 package org.openra2.mod.yr.map;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -93,5 +94,83 @@ public record TheaterProfile(
      */
     public static TheaterProfile require(String theater) {
         return find(theater).orElseThrow(() -> new IllegalArgumentException("不支持的剧场: " + theater));
+    }
+
+    /**
+     * 返回该剧场图块表的候选文件名，优先使用尤里的复仇 {@code *md.ini}，找不到时再回退到原版文件名。
+     *
+     * <p>温带仍把 {@code temperat.ini} 放在前面：它与 {@code temperatmd.ini} 等长，现有官方图已按前者加载。新城市、沙漠、月球只有 {@code
+     * *md.ini}；城市和雪地在尤里的复仇里有扩充后的 md 表。
+     *
+     * @return 候选文件名，至少一个，永不为 {@code null}
+     */
+    public List<String> iniCandidates() {
+        if (theater.equals("NEWURBAN")) {
+            return List.of("urbannmd.ini");
+        }
+        if (theater.equals("LUNAR")) {
+            return List.of("lunarmd.ini");
+        }
+        if (theater.equals("DESERT")) {
+            return List.of("desertmd.ini", "desert.ini");
+        }
+        if (theater.equals("URBAN")) {
+            return List.of("urbanmd.ini", "urban.ini");
+        }
+        if (theater.equals("SNOW")) {
+            return List.of("snowmd.ini", "snow.ini");
+        }
+        return List.of(iniEntry, "temperatmd.ini");
+    }
+
+    /**
+     * 返回 {@code NewTheater=yes} 时替换文件名第二个字母所用的剧院字符，对齐 ccmaps-net {@code NewTheaterChar}。
+     *
+     * <p>温带为 {@code t}，雪地为 {@code a}，城市为 {@code u}，新城市为 {@code n}，沙漠为 {@code d}，月球为 {@code
+     * l}。查找失败时只回退到通用 {@code g}，不能改用其他剧院的字母。
+     *
+     * @return 剧院字符
+     */
+    public char newTheaterChar() {
+        if (theater.equals("SNOW")) {
+            return 'a';
+        }
+        if (theater.equals("URBAN")) {
+            return 'u';
+        }
+        if (theater.equals("NEWURBAN")) {
+            return 'n';
+        }
+        if (theater.equals("DESERT")) {
+            return 'd';
+        }
+        if (theater.equals("LUNAR")) {
+            return 'l';
+        }
+        return 't';
+    }
+
+    /**
+     * 返回该剧场覆层（矿石等）使用的调色盘文件名。
+     *
+     * @return 文件名，永不为 {@code null}
+     */
+    public String overlayPaletteEntry() {
+        if (theater.equals("SNOW")) {
+            return "snow.pal";
+        }
+        if (theater.equals("URBAN")) {
+            return "urban.pal";
+        }
+        if (theater.equals("NEWURBAN")) {
+            return "urbann.pal";
+        }
+        if (theater.equals("DESERT")) {
+            return "desert.pal";
+        }
+        if (theater.equals("LUNAR")) {
+            return "lunar.pal";
+        }
+        return "temperat.pal";
     }
 }

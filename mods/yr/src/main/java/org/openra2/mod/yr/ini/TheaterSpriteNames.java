@@ -8,9 +8,9 @@ import java.util.Objects;
 /**
  * 把艺术节中的逻辑图像名转换成零售 MIX 里的 SHP 文件名。
  *
- * <p>原版 {@code NewTheater=yes} 会替换文件名的第二个字母：温带为 {@code t}，雪地为 {@code a}，城市为 {@code
- * u}。当剧院专用文件缺失时，游戏会回退到 {@code generic.mix} 里第二个字母为 {@code g} 的通用版本。温带预览必须按「先 {@code t}、再 {@code
- * g}」查找，不得把雪地 {@code a} 版本当作温带验收图。
+ * <p>原版 {@code NewTheater=yes} 会替换文件名的第二个字母：温带为 {@code t}，雪地为 {@code a}，城市为 {@code u}，新城市为 {@code
+ * n}，沙漠为 {@code d}，月球为 {@code l}。当剧院专用文件缺失时，游戏会回退到 {@code generic.mix} 里第二个字母为 {@code g}
+ * 的通用版本，而不会改用其他剧院的字母。官方图渲染必须按当前剧场字母查找，不得把温带 {@code t} 版本拿到城市或新城市图上。
  */
 public final class TheaterSpriteNames {
 
@@ -25,6 +25,15 @@ public final class TheaterSpriteNames {
 
     /** 城市剧院字母。 */
     public static final char URBAN = 'u';
+
+    /** 新城市剧院字母。 */
+    public static final char NEWURBAN = 'n';
+
+    /** 沙漠剧院字母。 */
+    public static final char DESERT = 'd';
+
+    /** 月球剧院字母。 */
+    public static final char LUNAR = 'l';
 
     /** 禁止实例化。 */
     private TheaterSpriteNames() {}
@@ -96,6 +105,25 @@ public final class TheaterSpriteNames {
      */
     public static List<String> temperateObjectCandidates(
             String image, boolean newTheater, String theaterSuffix) {
+        return objectCandidates(image, newTheater, TEMPERATE, theaterSuffix);
+    }
+
+    /**
+     * 给出当前剧场地形物件或覆层的查找顺序。
+     *
+     * <p>对齐 ccmaps-net {@code ApplyNewTheater}：先把第二个字母换成当前剧场字符，缺失时再试通用 {@code
+     * g}，不会跨剧院回退。剧场后缀变体附在后面，以免漏掉只存在于剧场包中的文件。
+     *
+     * @param image 逻辑图像名，不得为 {@code null}
+     * @param newTheater 是否启用 {@code NewTheater}
+     * @param theater 剧院字母，例如温带 {@code t}、城市 {@code u}、新城市 {@code n}
+     * @param theaterSuffix 剧场后缀，例如 {@code .ubn}，不得为 {@code null} 或空白
+     * @return 按优先顺序排列的文件名，永不为 {@code null} 或空
+     * @throws NullPointerException 若 {@code image} 或 {@code theaterSuffix} 为 {@code null}
+     * @throws IllegalArgumentException 若名称为空白
+     */
+    public static List<String> objectCandidates(
+            String image, boolean newTheater, char theater, String theaterSuffix) {
         Objects.requireNonNull(theaterSuffix, "theaterSuffix");
         String suffix = theaterSuffix.strip().toLowerCase(Locale.ROOT);
         if (suffix.isEmpty()) {
@@ -104,15 +132,16 @@ public final class TheaterSpriteNames {
         if (suffix.charAt(0) != '.') {
             suffix = "." + suffix;
         }
+        char letter = Character.toLowerCase(theater);
         List<String> names = new ArrayList<>();
         if (newTheater) {
-            addUnique(names, applyTheater(image, TEMPERATE));
+            addUnique(names, applyTheater(image, letter));
             addUnique(names, applyTheater(image, GENERIC));
             String stem = stemOf(image);
             if (stem.length() >= 2) {
                 addUnique(
                         names,
-                        stem.charAt(0) + String.valueOf(TEMPERATE) + stem.substring(2) + suffix);
+                        stem.charAt(0) + String.valueOf(letter) + stem.substring(2) + suffix);
                 addUnique(
                         names,
                         stem.charAt(0) + String.valueOf(GENERIC) + stem.substring(2) + suffix);

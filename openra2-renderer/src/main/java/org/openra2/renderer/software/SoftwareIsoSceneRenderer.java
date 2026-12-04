@@ -13,7 +13,8 @@ import org.openra2.renderer.scene.SpriteInstance;
 /**
  * 使用最近邻采样的纯 CPU 等距场景渲染器。
  *
- * <p>它消费与 GPU 路径相同的 {@link SpriteBatch}，以便在没有 Vulkan 设备时仍能验收绘制计划、批打包和调色盘查找。索引 0 保持透明，不覆盖已经画上的像素。
+ * <p>它消费与 GPU 路径相同的 {@link SpriteBatch}，以便在没有 Vulkan 设备时仍能验收绘制计划、批打包和调色盘查找。索引 0 保持透明，不覆盖已经画上的像素。使用
+ * {@link org.openra2.renderer.scene.OfficialShadowPalette} 的精灵按 ccmaps-net 的阴影叠画把目标像素 RGB 各整除 2。
  */
 public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
 
@@ -134,6 +135,11 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
                         atlas[(instance.atlasY() + srcY) * atlasWidth + (instance.atlasX() + srcX)]
                                 & 0xFF;
                 if (index == 0) {
+                    continue;
+                }
+                if (instance.darkenDestination()) {
+                    // 对齐 VoxelDrawable.BlitVoxelToSurface / ShpRenderer.DrawShadow：目标通道整除 2。
+                    image.darkenPixelByHalfIfVisible(destX + x, destY + y);
                     continue;
                 }
                 int base = (paletteRow * 256 + index) * 4;

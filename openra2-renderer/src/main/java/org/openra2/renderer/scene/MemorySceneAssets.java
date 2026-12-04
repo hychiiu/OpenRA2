@@ -133,6 +133,18 @@ public final class MemorySceneAssets implements SceneAssets {
         }
 
         /**
+         * 判断该标识是否已经登记为精灵。官方地图物件可能与预览包里已经装入的通用建筑图重名，登记前要先查询。
+         *
+         * @param id 精灵标识，不得为 {@code null}
+         * @return 若已登记返回 {@code true}
+         * @throws NullPointerException 若 {@code id} 为 {@code null}
+         */
+        public boolean hasSprite(AssetId id) {
+            Objects.requireNonNull(id, "id");
+            return sprites.containsKey(id);
+        }
+
+        /**
          * 注册一个地形模板，以其自身标识为键。
          *
          * @param tileset 模板，不得为 {@code null}

@@ -103,7 +103,8 @@ public final class SpriteBatch {
                             draw.screenX(),
                             draw.screenY(),
                             zoom,
-                            paletteTable.rowOf(draw.palette())));
+                            paletteTable.rowOf(draw.palette()),
+                            false));
         }
         for (SpriteDraw draw : plan.sprites()) {
             instances.add(
@@ -112,7 +113,8 @@ public final class SpriteBatch {
                             draw.screenX(),
                             draw.screenY(),
                             zoom,
-                            paletteTable.rowOf(draw.palette())));
+                            paletteTable.rowOf(draw.palette()),
+                            OfficialShadowPalette.ID.equals(draw.palette())));
         }
         return new SpriteBatch(atlas, paletteTable, Collections.unmodifiableList(instances));
     }
@@ -155,7 +157,7 @@ public final class SpriteBatch {
 
     /**
      * 把实例数据按顶点布局写成小端字节：{@code dest(vec4)}、{@code uv(vec4)}、{@code paletteRow(uint)}、{@code
-     * padding(uint)}。
+     * darkenDestination(uint)}。后一项为 1 时软件路径按官方阴影把目标 RGB 整除 2。
      *
      * <p>UV 使用图集归一化坐标，覆盖子矩形的左上到右下边缘，由光栅化在像素中心取样。
      *
@@ -177,7 +179,7 @@ public final class SpriteBatch {
             buffer.putFloat((instance.atlasX() + instance.atlasWidth()) / atlasWidth);
             buffer.putFloat((instance.atlasY() + instance.atlasHeight()) / atlasHeight);
             buffer.putInt(instance.paletteRow());
-            buffer.putInt(0);
+            buffer.putInt(instance.darkenDestination() ? 1 : 0);
         }
         buffer.flip();
         return buffer;
@@ -206,10 +208,16 @@ public final class SpriteBatch {
      * @param screenY 锚点 Y
      * @param zoom 缩放
      * @param paletteRow 调色盘行
+     * @param darkenDestination 是否按官方阴影把目标 RGB 整除 2
      * @return 实例
      */
     private static SpriteInstance instance(
-            AtlasRegion region, float screenX, float screenY, float zoom, int paletteRow) {
+            AtlasRegion region,
+            float screenX,
+            float screenY,
+            float zoom,
+            int paletteRow,
+            boolean darkenDestination) {
         return new SpriteInstance(
                 screenX + region.originX() * zoom,
                 screenY + region.originY() * zoom,
@@ -219,6 +227,7 @@ public final class SpriteBatch {
                 region.atlasY(),
                 region.width(),
                 region.height(),
-                paletteRow);
+                paletteRow,
+                darkenDestination);
     }
 }

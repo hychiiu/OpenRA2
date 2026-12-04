@@ -10,14 +10,18 @@ import java.util.Optional;
 import org.openra2.assets.AssetFormatException;
 import org.openra2.assets.mix.MixEntry;
 import org.openra2.assets.mix.MixFile;
+import org.openra2.assets.mix.MixNameHash;
 import org.openra2.core.api.AssetBytes;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 
 /**
- * 打开本机 {@code ra2.mix} 及其常见内嵌 MIX，以及并列的扩展包与语言包，按 RA2 文件名哈希查找条目。
+ * 打开本机 {@code ra2.mix} 及其常见内嵌 MIX、并列的扩展包与语言包，以及尤里的复仇 {@code ra2md.mix} 中的剧场包，按 RA2 文件名哈希查找条目。
  *
- * <p>查找只在运行时进行，不会把条目写到仓库或工作树。内嵌包优先顺序见 {@link #NESTED_ARCHIVES}。
+ * <p>查找只在运行时进行，不会把条目写到仓库或工作树。查找优先顺序为：{@link #NESTED_ARCHIVES}、{@link
+ * #THEATER_NESTED_ARCHIVES}、{@link #SIDE_ARCHIVES}（含语言包中的图标容器），最后是 {@code ra2md.mix} 内的 {@link
+ * #YR_NESTED_ARCHIVES}。把尤里的复仇包放在 {@code expandmd01.mix} 之后，以免未打补丁的 {@code localmd.mix} 盖住扩展包里的
+ * {@code rulesmd.ini}。
  */
 public final class RetailMixLibrary {
 
@@ -29,8 +33,53 @@ public final class RetailMixLibrary {
                     "temperat.mix",
                     "conquer.mix",
                     "generic.mix",
+                    "isogen.mix",
                     "local.mix",
                     "sidec01.mix");
+
+    /** {@code ra2.mix} 中其余剧场等距包与物件包。温带包已在 {@link #NESTED_ARCHIVES} 里；此处补上雪地、城市以及对应的物件 MIX。 */
+    public static final List<String> THEATER_NESTED_ARCHIVES =
+            List.of(
+                    "isosnow.mix",
+                    "isourb.mix",
+                    "snow.mix",
+                    "urban.mix",
+                    "tem.mix",
+                    "sno.mix",
+                    "urb.mix");
+
+    /** 与 {@code ra2.mix} 并列的尤里的复仇主包，内含新城市、沙漠、月球等剧场资源。 */
+    public static final String YR_PRIMARY_MIX = "ra2md.mix";
+
+    /**
+     * {@code ra2md.mix} 中需要打开的内嵌 MIX。包含剧场图块表（{@code localmd.mix} 里的 {@code urbannmd.ini}
+     * 等）、剧场调色盘、YR 物件包（{@code conqmd.mix} / {@code genermd.mix} / {@code isogenmd.mix}，其中有 {@code
+     * NewTheater} 的通用 {@code cg*} 建筑图），以及 {@code isoubn.mix} / {@code isodes.mix} / {@code
+     * isolun.mix} 和它们的 {@code *md} 补丁包。
+     */
+    public static final List<String> YR_NESTED_ARCHIVES =
+            List.of(
+                    "cachemd.mix",
+                    "localmd.mix",
+                    "conqmd.mix",
+                    "genermd.mix",
+                    "isogenmd.mix",
+                    "isotemmd.mix",
+                    "isosnomd.mix",
+                    "isourbmd.mix",
+                    "isoubn.mix",
+                    "isoubnmd.mix",
+                    "isodes.mix",
+                    "isodesmd.mix",
+                    "isolun.mix",
+                    "isolunmd.mix",
+                    "desert.mix",
+                    "des.mix",
+                    "lunar.mix",
+                    "lun.mix",
+                    "urbann.mix",
+                    "ubn.mix",
+                    "snowmd.mix");
 
     /** 零售目录根下、与 {@code ra2.mix} 并列的扩展包与语言包。 */
     public static final List<String> SIDE_ARCHIVES =
@@ -121,6 +170,9 @@ public final class RetailMixLibrary {
         Path root = RetailPaths.require(directory);
         List<String> names = new ArrayList<>();
         names.addAll(NESTED_ARCHIVES);
+        names.addAll(THEATER_NESTED_ARCHIVES);
+        names.addAll(YR_NESTED_ARCHIVES);
+        names.add(YR_PRIMARY_MIX);
         names.addAll(PREVIEW_ENTRIES);
         names.addAll(UI_ENTRIES);
         names.addAll(SIDE_ARCHIVES);
@@ -132,17 +184,10 @@ public final class RetailMixLibrary {
                         AssetBytes.read(ra2Path),
                         names);
         List<OpenedArchive> archives = new ArrayList<>();
-        for (int i = 0; i < NESTED_ARCHIVES.size(); i++) {
-            String nestedName = NESTED_ARCHIVES.get(i);
-            Optional<AssetBytes> inner = ra2.find(nestedName);
-            if (inner.isEmpty()) {
-                continue;
-            }
-            MixFile child =
-                    MixFile.parse(AssetId.of(AssetKind.MIX, nestedName), inner.get(), names);
-            archives.add(new OpenedArchive(nestedName, child));
-        }
+        openNestedArchives(ra2, NESTED_ARCHIVES, names, archives);
+        openNestedArchives(ra2, THEATER_NESTED_ARCHIVES, names, archives);
         openSideArchives(root, names, archives);
+        openYrArchives(root, names, archives);
         if (archives.isEmpty()) {
             throw new AssetFormatException("在 " + RetailPaths.PRIMARY_MIX + " 中找不到预览所需的内嵌 MIX");
         }
@@ -191,9 +236,10 @@ public final class RetailMixLibrary {
      */
     public Optional<LocatedEntry> find(String entryName) {
         Objects.requireNonNull(entryName, "entryName");
+        // 零售 MIX 的条目标识是 TS/RA2 CRC-32。不能再回退到 TD/RA1 循环哈希，否则会把无关条目当成命中。
         for (int i = 0; i < archives.size(); i++) {
             OpenedArchive archive = archives.get(i);
-            Optional<AssetBytes> bytes = archive.mix.find(entryName);
+            Optional<AssetBytes> bytes = archive.mix.find(entryName, MixNameHash.CRC32);
             if (bytes.isEmpty()) {
                 continue;
             }
@@ -267,6 +313,51 @@ public final class RetailMixLibrary {
     }
 
     /**
+     * 从已打开的父 MIX 中解开指定的内嵌包。某一项不存在时跳过，以便在只有原版 {@code ra2.mix}、没有尤里的复仇主包的目录里仍能加载温带资源。
+     *
+     * @param parent 父档案
+     * @param nestedNames 要解开的内嵌文件名
+     * @param names 需要解析的文件名，传给子档案
+     * @param archives 已打开档案列表
+     */
+    private static void openNestedArchives(
+            MixFile parent,
+            List<String> nestedNames,
+            List<String> names,
+            List<OpenedArchive> archives) {
+        for (int i = 0; i < nestedNames.size(); i++) {
+            String nestedName = nestedNames.get(i);
+            Optional<AssetBytes> inner = parent.find(nestedName, MixNameHash.CRC32);
+            if (inner.isEmpty()) {
+                continue;
+            }
+            MixFile child =
+                    MixFile.parse(AssetId.of(AssetKind.MIX, nestedName), inner.get(), names);
+            archives.add(new OpenedArchive(nestedName, child));
+        }
+    }
+
+    /**
+     * 打开并列的 {@code ra2md.mix} 并解开其中的剧场包。目录里没有该文件时保持静默，不把缺失当成错误。
+     *
+     * @param root 零售目录
+     * @param names 需要解析的文件名
+     * @param archives 已打开档案列表
+     * @throws IOException 若读取失败
+     */
+    private static void openYrArchives(Path root, List<String> names, List<OpenedArchive> archives)
+            throws IOException {
+        Path path = root.resolve(YR_PRIMARY_MIX);
+        if (!Files.isRegularFile(path) || !Files.isReadable(path)) {
+            return;
+        }
+        MixFile yr =
+                MixFile.parse(
+                        AssetId.of(AssetKind.MIX, YR_PRIMARY_MIX), AssetBytes.read(path), names);
+        openNestedArchives(yr, YR_NESTED_ARCHIVES, names, archives);
+    }
+
+    /**
      * 打开与 {@code ra2.mix} 并列的扩展包。
      *
      * @param root 零售目录
@@ -288,7 +379,7 @@ public final class RetailMixLibrary {
             boolean extracted = false;
             for (int j = 0; j < SIDE_NESTED_ARCHIVES.size(); j++) {
                 String nestedName = SIDE_NESTED_ARCHIVES.get(j);
-                Optional<AssetBytes> inner = mix.find(nestedName);
+                Optional<AssetBytes> inner = mix.find(nestedName, MixNameHash.CRC32);
                 if (inner.isEmpty()) {
                     continue;
                 }
@@ -312,10 +403,11 @@ public final class RetailMixLibrary {
      * @return 十六进制标识
      */
     private static String hexId(MixFile mix, String entryName) {
+        long crc = MixNameHash.CRC32.hash(entryName);
         List<MixEntry> entries = mix.entries();
         for (int i = 0; i < entries.size(); i++) {
             MixEntry entry = entries.get(i);
-            if (entryName.equals(entry.directoryName())) {
+            if (entry.id() == crc) {
                 return MixEntry.hexId(entry.id());
             }
         }

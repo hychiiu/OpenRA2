@@ -60,10 +60,7 @@ final class RetailOfficialMapJoinTest {
                 }
             }
         }
-        assertEquals(
-                0,
-                stacked,
-                "半格立面不得在同一显示槽再叠一张高度差 4 的错位副本，实际 " + stacked);
+        assertEquals(0, stacked, "半格立面不得在同一显示槽再叠一张高度差 4 的错位副本，实际 " + stacked);
     }
 
     @Test
@@ -371,7 +368,8 @@ final class RetailOfficialMapJoinTest {
         for (int i = 0; i < session.mapObjects().size(); i++) {
             SpritePlacement sprite = session.mapObjects().get(i);
             String name = sprite.sprite().name();
-            if (!name.contains("tibtre") || sprite.z() != RetailOfficialMapSupport.TERRAIN_OBJECT_Z) {
+            if (!name.contains("tibtre")
+                    || sprite.z() != RetailOfficialMapSupport.TERRAIN_OBJECT_Z) {
                 continue;
             }
             trees++;
@@ -459,6 +457,263 @@ final class RetailOfficialMapJoinTest {
         assumeTrue(session != null, "本机游戏目录里暂未找到带 CAOILD 的官方图");
         int derricks = countSprites(session, "caoild", "ctoild", "cuoild");
         assertTrue(derricks > 0, used + " 的 [Structures] 油井应当按建筑 SHP 画出，实际可见 " + derricks);
+    }
+
+    @Test
+    void irvineCaDrawsNewUrbanWallsWithUnitPalette() throws IOException {
+        RetailOfficialMapSupport.Session session = load("IrvineCa");
+        int nnwall = countAnySprites(session, "nnwall");
+        int ntwall = countAnySprites(session, "ntwall");
+        int nuwall = countAnySprites(session, "nuwall");
+        assertTrue(nnwall > 0, "IrvineCa 的 NAWALL 在新城市剧场应使用 nnwall.shp，实际 " + nnwall);
+        assertEquals(0, ntwall, "不得再把温带 ntwall.shp 画到新城市墙上，实际 " + ntwall);
+        assertEquals(0, nuwall, "新城市墙不得回退到城市 nuwall.shp，实际 " + nuwall);
+        assertEquals(
+                RetailSceneAssets.UNIT_PALETTE_ID,
+                firstPalette(session, "nnwall.shp"),
+                "Wall=yes 覆层应使用单位调色盘");
+    }
+
+    @Test
+    void eb1DrawsUrbanFencesAndDamagedBuildingFrames() throws IOException {
+        RetailOfficialMapSupport.Session session = load("EB1");
+        int urbanFence = countAnySprites(session, "cufncp", "cufncb", "cukrmw");
+        int temperateFence = countAnySprites(session, "ctfncp", "ctfncb", "ctkrmw");
+        assertTrue(urbanFence > 0, "EB1 的城市栅栏/铁丝网应使用 cu* 剧院图，实际 " + urbanFence);
+        assertEquals(0, temperateFence, "不得再把温带 ctfncp/ctfncb/ctkrmw 画到城市图上，实际 " + temperateFence);
+        assertEquals(
+                RetailSceneAssets.UNIT_PALETTE_ID,
+                firstPalette(session, "cufncp.shp", "cufncb.shp", "cukrmw.shp"),
+                "城市栅栏作为 Wall 覆层应使用单位调色盘");
+        // CATEXS06 Health=0：废墟走 (frameCount/2-1) 和剧场地表调色盘。
+        SpritePlacement rubble = firstBodySprite(session, "cutexs06.shp");
+        assertTrue(rubble != null, "EB1 的 CATEXS06 废墟应画出 cutexs06.shp");
+        assertTrue(rubble.frame() > 0, "Health=0 的废墟不得再画完好帧 0，实际帧 " + rubble.frame());
+        assertEquals(
+                "isourb.pal",
+                rubble.palette().name(),
+                "废墟应改用剧场地表调色盘，实际 " + rubble.palette().name());
+        // 至少有一座 Health<=128 的城市建筑主体使用损坏帧 1。
+        int damagedBodies = 0;
+        List<SpritePlacement> objects = session.mapObjects();
+        for (int i = 0; i < objects.size(); i++) {
+            SpritePlacement sprite = objects.get(i);
+            if (sprite.z() != RetailOfficialMapSupport.STRUCTURE_Z) {
+                continue;
+            }
+            if (sprite.frame() == 1
+                    && (sprite.palette().equals(RetailSceneAssets.UNIT_PALETTE_ID)
+                            || sprite.palette().name().startsWith("openra2-house:"))) {
+                damagedBodies++;
+            }
+        }
+        assertTrue(
+                damagedBodies > 0,
+                "EB1 中 Health 低于 ConditionYellow 的建筑应画出损坏帧 1，实际 " + damagedBodies);
+    }
+
+    @Test
+    void transylvLoadsNewUrbanCivilianBuildingsNotTemperateVariants() throws IOException {
+        RetailOfficialMapSupport.Session session = load("Transylv");
+        int newUrban = countAnySprites(session, "cntran", "cnfncb", "cnfncp", "cnwash");
+        int temperate = countAnySprites(session, "cttran", "ctfncb", "ctfncp", "ctwash");
+        assertTrue(newUrban > 0, "Transylv 的新城市建筑/栅栏应使用 cn* 图像，实际 " + newUrban);
+        assertEquals(0, temperate, "不得再把温带 cttran/ctfncb 画到新城市图上，实际 " + temperate);
+    }
+
+    @Test
+    void crctBrdDrawsGenericTheaterPyramidsFromIsogenmd() throws IOException {
+        RetailOfficialMapSupport.Session session = load("CrctBrd");
+        assertTrue(
+                session.loadedSprites().contains("cgegyp01.shp"),
+                "CAEGYP01 在城市图上应回退到 isogenmd 的 cgegyp01.shp，已加载 " + session.loadedSprites());
+        assertTrue(
+                session.loadedSprites().contains("cgegyp04.shp"),
+                "CAEGYP04 应加载通用剧院图 cgegyp04.shp，已加载 " + session.loadedSprites());
+        assertFalse(
+                session.loadedSprites().contains("caegyp01.shp"),
+                "不得再回退到 isosnomd 里带 Front 占位网格的 caegyp01.shp");
+        assertTrue(countAnySprites(session, "cgegyp01") > 0, "公园第一座金字塔主体应画出");
+        assertTrue(countAnySprites(session, "cgegyp04") > 0, "公园第二座金字塔主体应画出");
+    }
+
+    @Test
+    void officialMapStructuresUseNeutralHouseRemapPalette() throws IOException {
+        RetailOfficialMapSupport.Session session = load("Transylv");
+        int remapped = 0;
+        List<SpritePlacement> objects = session.mapObjects();
+        for (int i = 0; i < objects.size(); i++) {
+            SpritePlacement sprite = objects.get(i);
+            if (sprite.z() != RetailOfficialMapSupport.STRUCTURE_Z) {
+                continue;
+            }
+            if (sprite.palette().name().equals("openra2-house:neutral.pal")) {
+                remapped++;
+            }
+        }
+        assertTrue(remapped > 0, "Transylv 的中立建筑应使用 LightGrey 阵营盘，实际 " + remapped);
+    }
+
+    @Test
+    void eb1PlacesDamageFireAnimsOnDamagedBuildings() throws IOException {
+        RetailOfficialMapSupport.Session session = load("EB1");
+        int fires = 0;
+        List<SpritePlacement> objects = session.mapObjects();
+        for (int i = 0; i < objects.size(); i++) {
+            SpritePlacement sprite = objects.get(i);
+            if (sprite.z() != RetailOfficialMapSupport.DAMAGE_FIRE_Z) {
+                continue;
+            }
+            String name = sprite.sprite().name().toLowerCase(Locale.ROOT);
+            if (name.contains("fire01") || name.contains("fire02") || name.contains("fire03")) {
+                fires++;
+                assertEquals(
+                        RetailOfficialMapSupport.ANIM_PALETTE_ID,
+                        sprite.palette(),
+                        "火焰默认应使用 anim.pal，实际 " + sprite.palette().name());
+            }
+        }
+        assertTrue(fires > 0, "EB1 的损坏建筑应按 DamageFireOffset 叠画 FIRE0x，实际 " + fires);
+    }
+
+    @Test
+    void structureHealthHelpersMatchOfficialYellowRedAndRubbleRules() {
+
+        assertEquals(
+                256, RetailOfficialMapSupport.parseStructureHealth(new String[] {"N", "CAHSE01"}));
+        assertEquals(
+                64,
+                RetailOfficialMapSupport.parseStructureHealth(
+                        new String[] {"Neutral", "CAIND01", "64", "1", "2"}));
+        assertFalse(RetailOfficialMapSupport.isStructureDamaged(256, 128, 64, false, 1));
+        assertTrue(RetailOfficialMapSupport.isStructureDamaged(128, 128, 64, false, 1));
+        assertTrue(RetailOfficialMapSupport.isStructureDamaged(64, 128, 64, false, 1));
+        // 可占领且 TechLevel<1 的建筑在黄线和红线之间保持完好外观。
+        assertFalse(RetailOfficialMapSupport.isStructureDamaged(100, 128, 64, true, 0));
+        assertTrue(RetailOfficialMapSupport.isStructureDamaged(64, 128, 64, true, 0));
+        assertTrue(RetailOfficialMapSupport.isStructureRubble(0));
+        assertEquals(0, RetailOfficialMapSupport.structureBodyFrame(8, false));
+        assertEquals(1, RetailOfficialMapSupport.structureBodyFrame(8, true));
+        assertEquals(3, RetailOfficialMapSupport.structureRubbleFrame(8));
+        assertEquals(7, RetailOfficialMapSupport.structureRubbleFrame(16));
+    }
+
+    /**
+     * 统计任意深度中文件名包含关键字的精灵数。
+     *
+     * @param session 会话
+     * @param needles 小写关键字
+     * @return 命中次数
+     */
+    private static int countAnySprites(
+            RetailOfficialMapSupport.Session session, String... needles) {
+        int count = 0;
+        List<SpritePlacement> objects = session.mapObjects();
+        for (int i = 0; i < objects.size(); i++) {
+            String name = objects.get(i).sprite().name().toLowerCase(Locale.ROOT);
+            for (int n = 0; n < needles.length; n++) {
+                if (name.contains(needles[n])) {
+                    count++;
+                    break;
+                }
+            }
+        }
+        return count;
+    }
+
+    /**
+     * 返回第一个匹配文件名的非阴影主体放置，找不到时为 {@code null}。
+     *
+     * @param session 会话
+     * @param names 精确文件名
+     * @return 放置
+     */
+    private static SpritePlacement firstBodySprite(
+            RetailOfficialMapSupport.Session session, String... names) {
+        List<SpritePlacement> objects = session.mapObjects();
+        for (int i = 0; i < objects.size(); i++) {
+            SpritePlacement sprite = objects.get(i);
+            if (sprite.z() == RetailOfficialMapSupport.SHADOW_Z) {
+                continue;
+            }
+            String name = sprite.sprite().name().toLowerCase(Locale.ROOT);
+            for (int n = 0; n < names.length; n++) {
+                if (name.equals(names[n].toLowerCase(Locale.ROOT))) {
+                    return sprite;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 返回第一个匹配精灵的调色盘；找不到时抛错。
+     *
+     * @param session 会话
+     * @param names 精确文件名
+     * @return 调色盘
+     */
+    private static org.openra2.core.api.AssetId firstPalette(
+            RetailOfficialMapSupport.Session session, String... names) {
+        SpritePlacement sprite = firstBodySprite(session, names);
+        org.junit.jupiter.api.Assertions.assertNotNull(
+                sprite, "找不到用于校验调色盘的精灵 " + java.util.Arrays.toString(names));
+        return sprite.palette();
+    }
+
+    @Test
+    void irvineCaDrawsMapPlacedCivilianVehiclesFromUnits() throws IOException {
+        RetailOfficialMapSupport.Session session = load("IrvineCa");
+        int cars =
+                countAnySprites(
+                        session,
+                        "openra2-unit:car:",
+                        "openra2-unit:bus:",
+                        "openra2-unit:euroc:",
+                        "openra2-unit:stang:");
+        assertTrue(cars > 0, "IrvineCa 的 [Units] 民用车应画出来，实际 " + cars);
+        // 地图里有 10 辆 CAR、18 辆 BUS；每辆至少有主体，可能还有阴影帧。
+        int carBodies = countUnitBodies(session, "openra2-unit:car:");
+        int busBodies = countUnitBodies(session, "openra2-unit:bus:");
+        assertEquals(10, carBodies, "IrvineCa 应画出 10 辆 CAR，实际 " + carBodies);
+        assertEquals(18, busBodies, "IrvineCa 应画出 18 辆 BUS，实际 " + busBodies);
+    }
+
+    @Test
+    void unitLineHelpersReadDirectionAndOnBridge() {
+        String[] line = "Neutral,BUS,256,33,145,64,Guard,None,0,-1,0,-1,1,1".split(",", -1);
+        assertEquals(64, RetailOfficialMapSupport.parseUnitDirection(line));
+        assertFalse(RetailOfficialMapSupport.unitOnBridge(line));
+        String[] onBridge = "Neutral,CAR,256,1,2,192,Guard,None,0,-1,1,-1,1,1".split(",", -1);
+        assertEquals(192, RetailOfficialMapSupport.parseUnitDirection(onBridge));
+        assertTrue(RetailOfficialMapSupport.unitOnBridge(onBridge));
+        assertEquals(0, RetailOfficialMapSupport.shpVehicleFrame(Optional.empty(), 64, 32));
+        assertEquals(15, RetailOfficialMapSupport.UNIT_SCREEN_OFFSET_Y);
+    }
+
+    /**
+     * 统计体素载具主体帧（第 0 帧、非阴影深度）的数量。
+     *
+     * @param session 会话
+     * @param prefix 精灵名前缀
+     * @return 主体数
+     */
+    private static int countUnitBodies(RetailOfficialMapSupport.Session session, String prefix) {
+        int count = 0;
+        List<SpritePlacement> objects = session.mapObjects();
+        for (int i = 0; i < objects.size(); i++) {
+            SpritePlacement sprite = objects.get(i);
+            if (sprite.z() == RetailOfficialMapSupport.SHADOW_Z) {
+                continue;
+            }
+            if (sprite.frame() != 0) {
+                continue;
+            }
+            if (sprite.sprite().name().startsWith(prefix)) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static RetailOfficialMapSupport.Session load(String map) throws IOException {

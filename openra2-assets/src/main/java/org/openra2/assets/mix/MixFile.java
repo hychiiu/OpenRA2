@@ -303,6 +303,27 @@ public final class MixFile implements MixArchive {
     }
 
     /**
+     * 只用指定哈希查找条目，不回退到另一种算法，也不走已绑定的逻辑名。
+     *
+     * <p>RA2/YR 目录里的标识是 CRC-32。若再拿 TD/RA1 的循环哈希去对同一目录，两个不同文件名可能撞到同一标识，从而把错误的条目当成命中。零售库查找只走本方法并传入
+     * {@link MixNameHash#CRC32}。
+     *
+     * @param name 逻辑文件名，不得为 {@code null}
+     * @param hash 哈希算法，不得为 {@code null}
+     * @return 命中的字节；找不到时为空
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public Optional<AssetBytes> find(String name, MixNameHash hash) {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(hash, "hash");
+        MixEntry entry = lookupByHash(hash, name);
+        if (entry == null) {
+            return Optional.empty();
+        }
+        return Optional.of(entry.bytes());
+    }
+
+    /**
      * 按指定哈希查找条目；若名称不是合法 MIX 文件名则视为未命中。
      *
      * @param hash 哈希算法
@@ -669,12 +690,24 @@ public final class MixFile implements MixArchive {
     private static Map<Long, String> resolveNames(
             List<RawEntry> entries, List<String> candidateNames) {
         Map<Long, String> names = new LinkedHashMap<>();
+        // 先按 RA2/YR 的 CRC-32 绑定；只有仍未命名的条目才允许 TD/RA1 循环哈希命中。
+        // 否则「名字的 CLASSIC 值恰好等于另一文件的 CRC-32 标识」会把错误文件标成该名字。
         for (String candidate : candidateNames) {
             Objects.requireNonNull(candidate, "candidateName");
             long crc = MixNameHash.CRC32.hash(candidate);
-            long classic = MixNameHash.CLASSIC.hash(candidate);
             for (RawEntry entry : entries) {
-                if (entry.id == crc || entry.id == classic) {
+                if (entry.id == crc) {
+                    names.putIfAbsent(entry.id, candidate);
+                }
+            }
+        }
+        for (String candidate : candidateNames) {
+            long classic = MixNameHash.CLASSIC.hash(candidate);
+            if (names.containsValue(candidate)) {
+                continue;
+            }
+            for (RawEntry entry : entries) {
+                if (entry.id == classic) {
                     names.putIfAbsent(entry.id, candidate);
                 }
             }

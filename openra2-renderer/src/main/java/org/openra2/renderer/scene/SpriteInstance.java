@@ -12,6 +12,7 @@ package org.openra2.renderer.scene;
  * @param atlasWidth 图集子矩形宽度，必须为正
  * @param atlasHeight 图集子矩形高度，必须为正
  * @param paletteRow 调色盘表中的行下标，必须非负
+ * @param darkenDestination 为真时按官方阴影把目标像素 RGB 各整除 2，而不是用调色盘颜色覆盖
  */
 public record SpriteInstance(
         float destX,
@@ -22,7 +23,8 @@ public record SpriteInstance(
         int atlasY,
         int atlasWidth,
         int atlasHeight,
-        int paletteRow) {
+        int paletteRow,
+        boolean darkenDestination) {
 
     /**
      * 校验实例。
@@ -51,7 +53,7 @@ public record SpriteInstance(
     }
 
     /**
-     * 返回单位实例数据的字节数：8 个 float 与 2 个 int 按 4 字节对齐，共 40 字节。
+     * 返回单位实例数据的字节数：8 个 float 与 paletteRow、darkenDestination 两个 int，按 4 字节对齐，共 40 字节。
      *
      * @return 40
      */

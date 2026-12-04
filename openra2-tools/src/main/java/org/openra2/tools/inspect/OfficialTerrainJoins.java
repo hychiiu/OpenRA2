@@ -20,7 +20,6 @@ import org.openra2.mod.yr.map.TheaterProfile;
 import org.openra2.mod.yr.map.TheaterTilesets;
 import org.openra2.mod.yr.map.TileVariantLattice;
 import org.openra2.renderer.scene.CellPlacement;
-import org.openra2.renderer.scene.RetailSceneAssets;
 
 /** 在不改写地图文件的前提下，为官方图补上 LAT 过渡、空洞邻接回填所需的模板，以及高度落差处的悬崖立面。 */
 final class OfficialTerrainJoins {
@@ -428,6 +427,7 @@ final class OfficialTerrainJoins {
      * @param heightLevel 高度栅格
      * @param templates 已登记模板
      * @param size 地图尺寸
+     * @param palette 地形调色盘标识
      * @return 额外立面放置
      */
     static List<CellPlacement> cliffFaces(
@@ -437,7 +437,8 @@ final class OfficialTerrainJoins {
             int[][] subTile,
             int[][] heightLevel,
             Map<String, TmpFile> templates,
-            MapSize size) {
+            MapSize size,
+            AssetId palette) {
         int width = size.width();
         int height = size.height();
         boolean[][] covered = new boolean[height][width];
@@ -459,7 +460,8 @@ final class OfficialTerrainJoins {
                 covered,
                 occupied,
                 rawHeights,
-                extras);
+                extras,
+                palette);
         // 悬崖立面以图块自带的附加图形为主，不再在低格普遍加贴 1×1 侧面。
         return List.copyOf(extras);
     }
@@ -497,8 +499,8 @@ final class OfficialTerrainJoins {
     /**
      * 补全已放置的多格悬崖或坡道模板中，落在较低邻格上的立面子图块。
      *
-     * <p>显示网格里的半格（{@code Dx}/{@code Dy} 同为奇数）是合法落点，高度应取该半格已有地形的 elevation；只有真正越出
-     * {@link IsoCoordinates#rawInRange} 的虚空才按「高格高度 − 4」估一层并只画附加图形。旧逻辑把所有非整数矩形格都当成虚空，会在同一半格上再叠一张低 4
+     * <p>显示网格里的半格（{@code Dx}/{@code Dy} 同为奇数）是合法落点，高度应取该半格已有地形的 elevation；只有真正越出 {@link
+     * IsoCoordinates#rawInRange} 的虚空才按「高格高度 − 4」估一层并只画附加图形。旧逻辑把所有非整数矩形格都当成虚空，会在同一半格上再叠一张低 4
      * 级的立面，悬崖脚与地面错位、出现台阶缝。
      *
      * @param entryName 条目名
@@ -520,7 +522,8 @@ final class OfficialTerrainJoins {
             boolean[][] covered,
             Set<Long> occupied,
             Map<Long, Integer> rawHeights,
-            List<CellPlacement> extras) {
+            List<CellPlacement> extras,
+            AssetId palette) {
         int width = size.width();
         int height = size.height();
         for (int y = 0; y < height; y++) {
@@ -599,7 +602,7 @@ final class OfficialTerrainJoins {
                                     tile.column(),
                                     tile.row(),
                                     FACE_Z,
-                                    RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                    palette,
                                     elev,
                                     extraOnly));
                     occupied.add(rawKey);
@@ -746,6 +749,7 @@ final class OfficialTerrainJoins {
      * @param tilesets 图块表
      * @param profile 剧场
      * @param size 地图尺寸
+     * @param palette 地形调色盘标识
      * @return 垫底放置
      */
     static List<CellPlacement> underlays(
@@ -754,7 +758,8 @@ final class OfficialTerrainJoins {
             Map<String, TmpFile> templates,
             TheaterTilesets tilesets,
             TheaterProfile profile,
-            MapSize size) {
+            MapSize size,
+            AssetId palette) {
         int rawWidth = IsoCoordinates.rawWidth(size);
         int rawHeight = IsoCoordinates.rawHeight(size);
         CellPlacement[][] fine = new CellPlacement[rawHeight][rawWidth];
@@ -820,7 +825,7 @@ final class OfficialTerrainJoins {
                             0,
                             0,
                             UNDERLAY_Z,
-                            RetailSceneAssets.TERRAIN_PALETTE_ID,
+                            palette,
                             cell.elevation()));
         }
         for (int i = 0; i < all.size(); i++) {
@@ -866,7 +871,7 @@ final class OfficialTerrainJoins {
                                 0,
                                 0,
                                 UNDERLAY_Z,
-                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                palette,
                                 high));
             }
         }

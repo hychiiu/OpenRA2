@@ -23,6 +23,8 @@ import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.shp.ShpFile;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.assets.tmp.TmpTile;
+import org.openra2.assets.vxl.HvaFile;
+import org.openra2.assets.vxl.VxlFile;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 import org.openra2.mod.yr.ini.IniDocument;
@@ -40,6 +42,7 @@ import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.MemorySceneAssets;
+import org.openra2.renderer.scene.OfficialShadowPalette;
 import org.openra2.renderer.scene.RetailSceneAssets;
 import org.openra2.renderer.scene.SpritePlacement;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
@@ -59,19 +62,18 @@ public final class RetailOfficialMapSupport {
     /**
      * 地形物件（树木、矿树等）主体的绘制深度，位于覆层之上。
      *
-     * <p>原版和 ccmaps-net 先走覆层通道再画 {@code TerrainClass}：平坦覆层（桥面）z 抬升为 1，站立的地形物件为
-     * 12。若与覆层共用 {@link #OBJECT_Z}，画家算法会按画布锚点的 {@code sortY} 把更大的覆层画布画到树木前面。阴影仍走
-     * {@link #SHADOW_Z}，铺在地面。
+     * <p>原版和 ccmaps-net 先走覆层通道再画 {@code TerrainClass}：平坦覆层（桥面）z 抬升为 1，站立的地形物件为 12。若与覆层共用 {@link
+     * #OBJECT_Z}，画家算法会按画布锚点的 {@code sortY} 把更大的覆层画布画到树木前面。阴影仍走 {@link #SHADOW_Z}，铺在地面。
      */
     public static final int TERRAIN_OBJECT_Z = 2;
 
     /**
      * 建筑主体的绘制深度，位于覆层之上。
      *
-     * <p>原版和 ccmaps-net 在覆层与 {@code TerrainClass} 之后再画建筑（techno 通道的 BLDG）。IsleLand 低桥桥头的沙箱是
-     * {@code [Structures]} 里的 {@code CABHUT}（艺术图 {@code ctbhut.shp}），不是低桥端帽、也不是 {@code [Terrain]}
-     * 物件。若与覆层共用 {@link #OBJECT_Z}，180×120 桥面的画布锚点 {@code sortY} 大于小屋，会把最后几块木板盖到沙箱上。与
-     * {@link #TERRAIN_OBJECT_Z} 同层，树木与建筑之间仍按 {@code sortY} 排序；阴影仍走 {@link #SHADOW_Z}。
+     * <p>原版和 ccmaps-net 在覆层与 {@code TerrainClass} 之后再画建筑（techno 通道的 BLDG）。IsleLand 低桥桥头的沙箱是 {@code
+     * [Structures]} 里的 {@code CABHUT}（艺术图 {@code ctbhut.shp}），不是低桥端帽、也不是 {@code [Terrain]}
+     * 物件。若与覆层共用 {@link #OBJECT_Z}，180×120 桥面的画布锚点 {@code sortY} 大于小屋，会把最后几块木板盖到沙箱上。与 {@link
+     * #TERRAIN_OBJECT_Z} 同层，树木与建筑之间仍按 {@code sortY} 排序；阴影仍走 {@link #SHADOW_Z}。
      */
     public static final int STRUCTURE_Z = TERRAIN_OBJECT_Z;
 
@@ -84,24 +86,59 @@ public final class RetailOfficialMapSupport {
     /**
      * 矿树（{@code SpawnsTiberium}）相对单元格菱形顶点再向上平移的屏幕像素。
      *
-     * <p>游戏 {@code TerrainClass::Draw_It} 把绘制点上移固定的 16 个 lepton（{@code drawpoint -= (0,16)}）。
-     * 在 30 像素高的 RA2 格子上，16 lepton 约为 1 屏幕像素（ccmaps-net 注明：TS 24 像素格为 4 像素，RA2 30
-     * 像素格为 1 像素）。这里的精灵锚点已经是菱形顶点，因此取 {@code -1}，而不是把 16 误当成屏幕像素。取 -16
-     * 时，RiverRam 西侧宝石田里的矿树会比官方高出约半格（官方顶边约 181，我们约 167）。
+     * <p>游戏 {@code TerrainClass::Draw_It} 把绘制点上移固定的 16 个 lepton（{@code drawpoint -= (0,16)}）。 在 30
+     * 像素高的 RA2 格子上，16 lepton 约为 1 屏幕像素（ccmaps-net 注明：TS 24 像素格为 4 像素，RA2 30 像素格为 1
+     * 像素）。这里的精灵锚点已经是菱形顶点，因此取 {@code -1}，而不是把 16 误当成屏幕像素。取 -16 时，RiverRam 西侧宝石田里的矿树会比官方高出约半格（官方顶边约
+     * 181，我们约 167）。
      */
     static final int SPAWNS_TIBERIUM_SCREEN_OFFSET_Y = -1;
 
     /**
      * 路面覆层相对单元格菱形再向下平移的屏幕像素，等于经典单元格高度的一半。
      *
-     * <p>原版和 ccmaps-net 在规则 {@code Land=Road} 时把绘制点 {@code Offset.Y} 加上 {@code
-     * TileHeight/2}（{@link Camera#CLASSIC_TILE_HEIGHT} 为 30，因此是 15）。低桥 {@code LOBRDG*} 都标了 {@code
-     * Land=Road}。缺少这 15 像素时，桥头沙箱画在着陆件画布上沿，会被邻格大画布的桥面板端盖住。
+     * <p>原版和 ccmaps-net 在规则 {@code Land=Road} 时把绘制点 {@code Offset.Y} 加上 {@code TileHeight/2}（{@link
+     * Camera#CLASSIC_TILE_HEIGHT} 为 30，因此是 15）。低桥 {@code LOBRDG*} 都标了 {@code Land=Road}。缺少这 15
+     * 像素时，桥头沙箱画在着陆件画布上沿，会被邻格大画布的桥面板端盖住。
      */
     static final int ROAD_OVERLAY_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
 
+    /**
+     * 墙体覆层相对单元格再向下平移的屏幕像素。
+     *
+     * <p>对齐 ccmaps-net {@code Drawable.LoadFromRules}：规则 {@code Wall=yes} 的 RA2/YR 覆层把 {@code
+     * Offset.Y} 再加 3，并改用单位调色盘。城市砖墙、铁丝网和栅栏都标了 {@code Wall}，用剧场地表调色盘会把砖墙画成木色。
+     */
+    static final int WALL_SCREEN_OFFSET_Y = 3;
+
+    /**
+     * 载具相对单元格菱形顶点再向下平移的屏幕像素，等于经典单元格高度的一半。
+     *
+     * <p>ccmaps-net 给载具 {@code Offset} 为 {@code (TileWidth/2, TileHeight/2)}，建筑只有 {@code
+     * (TileWidth/2, 0)}。我们的精灵画布已经以单元格顶点为中心，因此只需再下移 {@link
+     * Camera#CLASSIC_TILE_HEIGHT}/2，把体素缓冲的中心对到单元格中心。
+     */
+    static final int UNIT_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
+
+    /** 位于桥上的载具再向上抬升的屏幕像素，对齐 {@code UnitDrawable}：{@code -4 * TileHeight / 2}。 */
+    static final int UNIT_ON_BRIDGE_SCREEN_OFFSET_Y = -4 * (Camera.CLASSIC_TILE_HEIGHT / 2);
+
+    /** 地图 {@code [Units]} 与建筑同属原版 techno 通道，深度与 {@link #STRUCTURE_Z} 相同，彼此仍按 {@code sortY} 排序。 */
+    public static final int UNIT_Z = STRUCTURE_Z;
+
+    /** 损坏建筑火焰相对主体再抬一层，等价于原版把火焰 {@code ZAdjust} 调到主体前面，避免大画布按 {@code sortY} 盖住屋顶火。 */
+    public static final int DAMAGE_FIRE_Z = STRUCTURE_Z + 1;
+
+    /** 火焰等动画使用的 {@code anim.pal}。 */
+    public static final AssetId ANIM_PALETTE_ID = AssetId.of(AssetKind.PAL, "anim.pal");
+
+    /** 建筑 Health 达到损坏外观的缺省阈值，对齐未写 {@code ConditionYellow} 时的 128/256。 */
+    static final int DEFAULT_CONDITION_YELLOW = 128;
+
+    /** 建筑起火与可占领建筑损坏判定用的缺省红色阈值，对齐未写 {@code ConditionRed} 时的 64/256。 */
+    static final int DEFAULT_CONDITION_RED = 64;
+
     /** 阴影帧使用的调色盘：把原版阴影索引画成深色，避免误用剧场调色盘里的亮色。 */
-    public static final AssetId SHADOW_PALETTE_ID = AssetId.of(AssetKind.PAL, "openra2-shadow.pal");
+    public static final AssetId SHADOW_PALETTE_ID = OfficialShadowPalette.ID;
 
     /** 禁止实例化。 */
     private RetailOfficialMapSupport() {}
@@ -239,6 +276,7 @@ public final class RetailOfficialMapSupport {
         List<IsoMapCell> packCells = decodeIsoMapPack5(document);
         TheaterProfile profile = document.theaterProfile();
         TheaterTilesets tilesets = loadTilesets(library, profile);
+        AssetId terrainPalette = registerTheaterPalettes(library, assets, profile);
         TerrainGrid grid = rasterize(document, tilesets, packCells);
         Window pad = choosePad(grid, document.localSize(), spec);
         List<HalfCell> halfCells = collectHalfCells(document, tilesets, packCells);
@@ -263,7 +301,8 @@ public final class RetailOfficialMapSupport {
         List<String> loaded =
                 registerTemplates(library, assets, usedTemplates, profile, tilesets, templates);
         registerShadowPalette(assets);
-        ObjectPalette objects = loadMapObjects(library, assets, document, profile, grid, templates);
+        ObjectPalette objects =
+                loadMapObjects(library, assets, document, profile, grid, templates, terrainPalette);
         CellPlacement[][] placements = new CellPlacement[grid.height()][grid.width()];
         int[] terrainIds = new int[grid.width() * grid.height()];
         int waterCells = 0;
@@ -303,7 +342,7 @@ public final class RetailOfficialMapSupport {
                                 column,
                                 row,
                                 0,
-                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                terrainPalette,
                                 visual.height);
             }
         }
@@ -320,7 +359,7 @@ public final class RetailOfficialMapSupport {
                 heightLevel[y][x] = visual.height;
             }
         }
-        holeFill(placements, setIndex, entryName, templates, tilesets, grid);
+        holeFill(placements, setIndex, entryName, templates, tilesets, grid, terrainPalette);
         OfficialTerrainJoins.LatCell[][] fine =
                 buildFineLayer(
                         document.size(),
@@ -342,7 +381,8 @@ public final class RetailOfficialMapSupport {
                         setIndex,
                         entryName,
                         subTiles,
-                        heightLevel);
+                        heightLevel,
+                        terrainPalette);
         List<CellPlacement> joinFaces =
                 OfficialTerrainJoins.cliffFaces(
                         placements,
@@ -351,10 +391,17 @@ public final class RetailOfficialMapSupport {
                         subTiles,
                         heightLevel,
                         templates,
-                        document.size());
+                        document.size(),
+                        terrainPalette);
         List<CellPlacement> underlays =
                 OfficialTerrainJoins.underlays(
-                        placements, halfPlacements, templates, tilesets, profile, document.size());
+                        placements,
+                        halfPlacements,
+                        templates,
+                        tilesets,
+                        profile,
+                        document.size(),
+                        terrainPalette);
         List<CellPlacement> extras = new ArrayList<>(underlays);
         extras.addAll(halfPlacements);
         extras.addAll(joinFaces);
@@ -390,14 +437,88 @@ public final class RetailOfficialMapSupport {
      * @param profile 剧场
      * @return 图块表
      */
+    /**
+     * 把当前剧场的地形和覆层调色盘登记到场景资源表。温带的 {@code isotem.pal} / {@code temperat.pal} 已由 {@link
+     * RetailSceneAssets} 预加载，不可重复登记。
+     *
+     * @param library 库
+     * @param assets 资源构建器
+     * @param profile 剧场
+     * @return 地形调色盘标识
+     */
+    private static AssetId registerTheaterPalettes(
+            RetailMixLibrary library, MemorySceneAssets.Builder assets, TheaterProfile profile) {
+        AssetId terrain = terrainPaletteId(profile);
+        addPaletteIfNew(library, assets, profile.paletteEntry(), terrain);
+        addPaletteIfNew(library, assets, profile.overlayPaletteEntry(), overlayPaletteId(profile));
+        addPaletteIfNew(library, assets, "anim.pal", ANIM_PALETTE_ID);
+        return terrain;
+    }
+
+    /**
+     * 若该调色盘尚未登记则从库中读取并加入资源表。
+     *
+     * @param library 库
+     * @param assets 资源构建器
+     * @param entryName MIX 内文件名
+     * @param id 逻辑标识
+     */
+    private static void addPaletteIfNew(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            String entryName,
+            AssetId id) {
+        if (id.equals(RetailSceneAssets.TERRAIN_PALETTE_ID)
+                || id.equals(RetailSceneAssets.OVERLAY_PALETTE_ID)
+                || id.equals(RetailSceneAssets.UNIT_PALETTE_ID)) {
+            return;
+        }
+        RetailMixLibrary.LocatedEntry entry = library.require(entryName);
+        assets.addPalette(PalFile.parse(id, entry.bytes()));
+    }
+
+    /**
+     * 返回剧场地表调色盘标识，与 {@link TheaterProfile#paletteEntry()} 对应。
+     *
+     * @param profile 剧场
+     * @return 标识，永不为 {@code null}
+     */
+    static AssetId terrainPaletteId(TheaterProfile profile) {
+        return AssetId.of(AssetKind.PAL, profile.paletteEntry());
+    }
+
+    /**
+     * 返回剧场覆层调色盘标识，与 {@link TheaterProfile#overlayPaletteEntry()} 对应。
+     *
+     * @param profile 剧场
+     * @return 标识，永不为 {@code null}
+     */
+    static AssetId overlayPaletteId(TheaterProfile profile) {
+        return AssetId.of(AssetKind.PAL, profile.overlayPaletteEntry());
+    }
+
     private static TheaterTilesets loadTilesets(RetailMixLibrary library, TheaterProfile profile)
             throws IOException {
-        RetailMixLibrary.LocatedEntry entry;
-        try {
-            entry = library.require(profile.iniEntry());
-        } catch (AssetFormatException ex) {
+        RetailMixLibrary.LocatedEntry entry = null;
+        List<String> candidates = profile.iniCandidates();
+        AssetFormatException last = null;
+        for (int i = 0; i < candidates.size(); i++) {
+            try {
+                entry = library.require(candidates.get(i));
+                last = null;
+                break;
+            } catch (AssetFormatException ex) {
+                last = ex;
+            }
+        }
+        if (entry == null) {
             throw new IllegalStateException(
-                    "找不到剧场图块表 " + profile.iniEntry() + "，无法加载 " + profile.theater() + " 地图", ex);
+                    "找不到剧场图块表 "
+                            + String.join(" / ", candidates)
+                            + "，无法加载 "
+                            + profile.theater()
+                            + " 地图",
+                    last);
         }
         IniDocument document =
                 IniParser.parse(
@@ -776,6 +897,7 @@ public final class RetailOfficialMapSupport {
      * @param profile 剧场
      * @param grid 全图栅格，用于给覆层和地形物件附上所在格高度
      * @param templates 已登记的 TMP，用于读取单元格 {@code RampType}/{@code slopeType} 供矿石坡面池挑选
+     * @param terrainPalette 剧场地表调色盘
      * @return 物件集合
      */
     private static ObjectPalette loadMapObjects(
@@ -784,7 +906,8 @@ public final class RetailOfficialMapSupport {
             YrMapDocument document,
             TheaterProfile profile,
             TerrainGrid grid,
-            Map<String, TmpFile> templates)
+            Map<String, TmpFile> templates,
+            AssetId terrainPalette)
             throws IOException {
         IniDocument rules = loadMergedIni(library, "rules.ini", "rulesmd.ini");
         IniDocument art = loadMergedIni(library, "art.ini", "artmd.ini");
@@ -834,9 +957,7 @@ public final class RetailOfficialMapSupport {
                     }
                     boolean tiberium = isEngineTiberium(type, typeName, rules);
                     int rampType =
-                            tiberium
-                                    ? slopeTypeAt(grid, templates, document.size(), rx, ry)
-                                    : 0;
+                            tiberium ? slopeTypeAt(grid, templates, document.size(), rx, ry) : 0;
                     String imageName =
                             tiberium
                                     ? tiberiumPoolImage(type, typeName, rules, rx, ry, rampType)
@@ -873,6 +994,10 @@ public final class RetailOfficialMapSupport {
                             shadowSprite = stored;
                         }
                     }
+                    if (!tiberium && overlayFlag(rules, typeName, "IsRubble")) {
+                        // 原版 Overlay 规则 IsRubble 的覆层在游戏里不画（InvisibleInGame）。
+                        continue;
+                    }
                     overlayCells++;
                     float worldX = IsoCoordinates.worldX(rx, ry, document.size());
                     float worldY = IsoCoordinates.worldY(rx, ry, document.size());
@@ -884,11 +1009,17 @@ public final class RetailOfficialMapSupport {
                     } else if (!tiberium && isLowWoodenBridge(typeName)) {
                         frame = lowBridgeOverlayFrame(sprite.file, frame);
                     }
-                    AssetId palette = RetailSceneAssets.TERRAIN_PALETTE_ID;
+                    AssetId palette = terrainPalette;
                     int screenOffsetY = 0;
                     if (tiberium) {
-                        palette = RetailSceneAssets.OVERLAY_PALETTE_ID;
+                        palette = overlayPaletteId(profile);
                         screenOffsetY = TIBERIUM_SCREEN_OFFSET_Y;
+                    } else if (overlayFlag(rules, typeName, "Wall")) {
+                        // Wall=yes 走单位调色盘，并下移 3 像素，对齐 Drawable.LoadFromRules。
+                        palette = RetailSceneAssets.UNIT_PALETTE_ID;
+                        screenOffsetY = WALL_SCREEN_OFFSET_Y;
+                    } else if (overlayFlag(rules, typeName, "Gate")) {
+                        palette = RetailSceneAssets.UNIT_PALETTE_ID;
                     } else {
                         screenOffsetY = overlayLandScreenOffsetY(rules, typeName);
                     }
@@ -945,7 +1076,7 @@ public final class RetailOfficialMapSupport {
                 terrainObjects++;
                 float worldX = IsoCoordinates.worldX(isoX, isoY, document.size());
                 float worldY = IsoCoordinates.worldY(isoX, isoY, document.size());
-                AssetId palette = RetailSceneAssets.TERRAIN_PALETTE_ID;
+                AssetId palette = terrainPalette;
                 int screenOffsetY = 0;
                 if (isSpawnsTiberium(rules, typeName)) {
                     // 矿树走单位调色盘，并把落点按 16 lepton（RA2 上为 1 像素）上移，与游戏 TerrainClass::Draw_It 一致。
@@ -964,6 +1095,10 @@ public final class RetailOfficialMapSupport {
                         TERRAIN_OBJECT_Z);
             }
         }
+        PalFile unitPalette =
+                PalFile.parse(
+                        RetailSceneAssets.UNIT_PALETTE_ID, library.require("unittem.pal").bytes());
+        Map<String, AssetId> housePalettes = new HashMap<>();
         loadStructures(
                 library,
                 assets,
@@ -972,9 +1107,41 @@ public final class RetailOfficialMapSupport {
                 grid,
                 rules,
                 art,
+                terrainPalette,
+                unitPalette,
+                housePalettes,
                 sprites,
                 loadedNames,
                 placements);
+        Optional<OfficialVplFile> voxelLighting = loadVoxelLighting(library);
+        loadUnits(
+                library,
+                assets,
+                document,
+                profile,
+                grid,
+                rules,
+                art,
+                unitPalette,
+                housePalettes,
+                sprites,
+                loadedNames,
+                placements,
+                voxelLighting);
+        loadAircraft(
+                library,
+                assets,
+                document,
+                profile,
+                grid,
+                rules,
+                art,
+                unitPalette,
+                housePalettes,
+                sprites,
+                loadedNames,
+                placements,
+                voxelLighting);
         int shadows = 0;
         for (int i = 0; i < placements.size(); i++) {
             if (placements.get(i).z() == SHADOW_Z) {
@@ -1040,8 +1207,8 @@ public final class RetailOfficialMapSupport {
             }
         }
         List<String> names =
-                TheaterSpriteNames.temperateObjectCandidates(
-                        image, newTheater, profile.tileSuffix());
+                TheaterSpriteNames.objectCandidates(
+                        image, newTheater, profile.newTheaterChar(), profile.tileSuffix());
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i);
             ShpFile existing = cache.get(name);
@@ -1053,7 +1220,10 @@ public final class RetailOfficialMapSupport {
                 continue;
             }
             ShpFile shp = ShpFile.parse(AssetId.of(AssetKind.SHP, name), found.get().bytes());
-            assets.addSprite(shp);
+            // 预览资源包已经登记了部分通用建筑图（例如 ggpowr.shp）；同一份文件可供地图上的建筑复用。
+            if (!assets.hasSprite(shp.id())) {
+                assets.addSprite(shp);
+            }
             cache.put(name, shp);
             loadedNames.add(name);
             return new ResolvedSprite(shp);
@@ -1093,6 +1263,46 @@ public final class RetailOfficialMapSupport {
                 frame,
                 elevation,
                 palette,
+                0,
+                screenOffsetY,
+                bodyZ);
+    }
+
+    /**
+     * 在同一世界坐标叠画可选的阴影帧和主体帧，并指定水平和垂直屏幕偏移。
+     *
+     * @param placements 目标列表
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param sprite 精灵
+     * @param frame 主体帧
+     * @param elevation 所在格的高度等级
+     * @param palette 调色盘
+     * @param screenOffsetX 向右的屏幕像素
+     * @param screenOffsetY 向下的屏幕像素
+     * @param bodyZ 主体绘制深度
+     */
+    private static void addObjectSprites(
+            List<SpritePlacement> placements,
+            float worldX,
+            float worldY,
+            ResolvedSprite sprite,
+            int frame,
+            int elevation,
+            AssetId palette,
+            int screenOffsetX,
+            int screenOffsetY,
+            int bodyZ) {
+        addObjectSprites(
+                placements,
+                worldX,
+                worldY,
+                sprite,
+                sprite,
+                frame,
+                elevation,
+                palette,
+                screenOffsetX,
                 screenOffsetY,
                 bodyZ);
     }
@@ -1112,7 +1322,8 @@ public final class RetailOfficialMapSupport {
      * @param elevation 所在格的高度等级
      * @param palette 调色盘
      * @param screenOffsetY 画布中心对齐菱形顶点之后再向下平移的屏幕像素；矿石为 3，其余为 0
-     * @param bodyZ 主体绘制深度；覆层为 {@link #OBJECT_Z}，地形物件为 {@link #TERRAIN_OBJECT_Z}，建筑为 {@link #STRUCTURE_Z}
+     * @param bodyZ 主体绘制深度；覆层为 {@link #OBJECT_Z}，地形物件为 {@link #TERRAIN_OBJECT_Z}，建筑为 {@link
+     *     #STRUCTURE_Z}
      */
     private static void addObjectSprites(
             List<SpritePlacement> placements,
@@ -1123,6 +1334,47 @@ public final class RetailOfficialMapSupport {
             int frame,
             int elevation,
             AssetId palette,
+            int screenOffsetY,
+            int bodyZ) {
+        addObjectSprites(
+                placements,
+                worldX,
+                worldY,
+                bodySprite,
+                shadowSprite,
+                frame,
+                elevation,
+                palette,
+                0,
+                screenOffsetY,
+                bodyZ);
+    }
+
+    /**
+     * 在同一世界坐标叠画可选的阴影帧和主体帧，并指定水平和垂直屏幕偏移。
+     *
+     * @param placements 目标列表
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param bodySprite 主体精灵
+     * @param shadowSprite 阴影精灵，不得为 {@code null}
+     * @param frame 主体帧
+     * @param elevation 所在格的高度等级
+     * @param palette 调色盘
+     * @param screenOffsetX 向右的屏幕像素
+     * @param screenOffsetY 向下的屏幕像素
+     * @param bodyZ 主体绘制深度
+     */
+    private static void addObjectSprites(
+            List<SpritePlacement> placements,
+            float worldX,
+            float worldY,
+            ResolvedSprite bodySprite,
+            ResolvedSprite shadowSprite,
+            int frame,
+            int elevation,
+            AssetId palette,
+            int screenOffsetX,
             int screenOffsetY,
             int bodyZ) {
         ShpFile bodyShp = bodySprite.file;
@@ -1151,6 +1403,7 @@ public final class RetailOfficialMapSupport {
                             SHADOW_Z,
                             SHADOW_PALETTE_ID,
                             elevation,
+                            screenOffsetX,
                             screenOffsetY));
         }
         placements.add(
@@ -1162,18 +1415,40 @@ public final class RetailOfficialMapSupport {
                         bodyZ,
                         palette,
                         elevation,
+                        screenOffsetX,
                         screenOffsetY));
     }
 
     /**
      * 按规则里的 {@code Land} 给出覆层的屏幕 Y 偏移。
      *
-     * <p>对齐 ccmaps-net {@code Drawable.LoadFromRules}：{@code Land=Road} 时 {@code Offset.Y += TileHeight / 2}。矿石走单独的 +3，不走本方法。
+     * <p>对齐 ccmaps-net {@code Drawable.LoadFromRules}：{@code Land=Road} 时 {@code Offset.Y +=
+     * TileHeight / 2}。矿石走单独的 +3，不走本方法。
      *
      * @param rules 规则文档，可为 {@code null}
      * @param typeName 覆层类型名
      * @return 向下的屏幕像素；无特殊路面时为 0
      */
+    /**
+     * 读取覆层或建筑规则中的 yes/no 标志。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @param typeName 类型名
+     * @param flag 标志名，例如 {@code Wall}
+     * @return 若为 yes 返回 {@code true}
+     */
+    private static boolean overlayFlag(IniDocument rules, String typeName, String flag) {
+        if (rules == null
+                || typeName == null
+                || typeName.isBlank()
+                || flag == null
+                || flag.isBlank()) {
+            return false;
+        }
+        Optional<IniSection> section = rules.section(typeName);
+        return section.isPresent() && section.get().getBoolean(flag, false);
+    }
+
     private static int overlayLandScreenOffsetY(IniDocument rules, String typeName) {
         if (rules == null || typeName == null || typeName.isBlank()) {
             return 0;
@@ -1264,9 +1539,9 @@ public final class RetailOfficialMapSupport {
     /**
      * 判断该覆层在引擎里是否按矿石或宝石绘制。
      *
-     * <p>游戏在画覆层时用固定的编号区间识别矿种，而不是只看规则里的类型名。这些编号是 {@code OverlayTypes}
-     * 有序表的下标（{@code GetDrawable(id)}），不是 INI 键值本身：YR 表从键 1 起编且中间有空洞，因此下标 102 对应 {@code
-     * TIB01}，而下标 27 对应 {@code GEM01}。硬编码区间与 ccmaps-net / {@code CellClass} 一致：矿石（Riparius）102–121，宝石（Cruentus）27–38，另两类
+     * <p>游戏在画覆层时用固定的编号区间识别矿种，而不是只看规则里的类型名。这些编号是 {@code OverlayTypes} 有序表的下标（{@code
+     * GetDrawable(id)}），不是 INI 键值本身：YR 表从键 1 起编且中间有空洞，因此下标 102 对应 {@code TIB01}，而下标 27 对应 {@code
+     * GEM01}。硬编码区间与 ccmaps-net / {@code CellClass} 一致：矿石（Riparius）102–121，宝石（Cruentus）27–38，另两类
      * 127–146 与 147–166。单元格 {@code OverlayData} 是生长阶段（0–11）。地图常把整片矿区都写成区间下限（IsleLand 的 102、RiverRam
      * 的宝石 27）；绘制时再按坐标池与坡度换图。规则里标了 {@code Tiberium=yes} 的条目同样按矿石处理。
      *
@@ -1305,9 +1580,9 @@ public final class RetailOfficialMapSupport {
     /**
      * 为矿石或宝石选择池中的图像名，对齐 {@code SpecialOverlays.GetPooledDrawId}。
      *
-     * <p>平坦格：{@code min + (rx * ry) % 12} 对应 12 张平地池图。完整四向坡（TMP {@code RampType}/{@code slopeType} 为
-     * 1–4）且该矿种带 8 张坡面图时：{@code min + 12 + (rx * ry) % 2 + (ramp - 1) * 2}，即矿石的 TIB13–TIB20。宝石池只有 12
-     * 张，没有坡面件。地图存档编号只用来区分矿种；画面不直接使用它。
+     * <p>平坦格：{@code min + (rx * ry) % 12} 对应 12 张平地池图。完整四向坡（TMP {@code RampType}/{@code slopeType}
+     * 为 1–4）且该矿种带 8 张坡面图时：{@code min + 12 + (rx * ry) % 2 + (ramp - 1) * 2}，即矿石的 TIB13–TIB20。宝石池只有
+     * 12 张，没有坡面件。地图存档编号只用来区分矿种；画面不直接使用它。
      *
      * @param typeId 覆层类型编号
      * @param typeName 类型名
@@ -1402,11 +1677,7 @@ public final class RetailOfficialMapSupport {
      * @return 坡型；无法解析时为 0
      */
     private static int slopeTypeAt(
-            TerrainGrid grid,
-            Map<String, TmpFile> templates,
-            MapSize size,
-            int isoX,
-            int isoY) {
+            TerrainGrid grid, Map<String, TmpFile> templates, MapSize size, int isoX, int isoY) {
         if (templates == null || templates.isEmpty()) {
             return 0;
         }
@@ -1459,7 +1730,7 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 从地图 {@code [Structures]} 读出建筑，按建筑 SHP（含活动动画）用单位调色盘绘制。
+     * 从地图 {@code [Units]} 读出预放载具。
      *
      * @param library 库
      * @param assets 资源
@@ -1468,6 +1739,658 @@ public final class RetailOfficialMapSupport {
      * @param grid 高度栅格
      * @param rules 规则
      * @param art 艺术表
+     * @param unitPalette 单位调色盘
+     * @param housePalettes 阵营调色盘缓存
+     * @param sprites 精灵缓存
+     * @param loadedNames 已注册文件名
+     * @param placements 输出
+     * @param voxelLighting 官方 {@code voxels.vpl}，缺失时为空
+     */
+    private static void loadUnits(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            YrMapDocument document,
+            TheaterProfile profile,
+            TerrainGrid grid,
+            IniDocument rules,
+            IniDocument art,
+            PalFile unitPalette,
+            Map<String, AssetId> housePalettes,
+            Map<String, ShpFile> sprites,
+            Set<String> loadedNames,
+            List<SpritePlacement> placements,
+            Optional<OfficialVplFile> voxelLighting)
+            throws IOException {
+        loadPlacedVehicles(
+                library,
+                assets,
+                document,
+                profile,
+                grid,
+                rules,
+                art,
+                unitPalette,
+                housePalettes,
+                sprites,
+                loadedNames,
+                placements,
+                voxelLighting,
+                "Units",
+                false);
+    }
+
+    /**
+     * 从地图 {@code [Aircraft]} 读出预放飞机，绘制规则与载具相同。
+     *
+     * <p>对齐 ccmaps-net {@code ReadAircraft}：{@code Direction} 仍在下标 5，{@code OnBridge} 在倒数第 4 个字段。
+     *
+     * @param library 库
+     * @param assets 资源
+     * @param document 地图
+     * @param profile 剧场
+     * @param grid 高度栅格
+     * @param rules 规则
+     * @param art 艺术表
+     * @param unitPalette 单位调色盘
+     * @param housePalettes 阵营调色盘缓存
+     * @param sprites 精灵缓存
+     * @param loadedNames 已注册文件名
+     * @param placements 输出
+     * @param voxelLighting 官方 {@code voxels.vpl}，缺失时为空
+     */
+    private static void loadAircraft(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            YrMapDocument document,
+            TheaterProfile profile,
+            TerrainGrid grid,
+            IniDocument rules,
+            IniDocument art,
+            PalFile unitPalette,
+            Map<String, AssetId> housePalettes,
+            Map<String, ShpFile> sprites,
+            Set<String> loadedNames,
+            List<SpritePlacement> placements,
+            Optional<OfficialVplFile> voxelLighting)
+            throws IOException {
+        loadPlacedVehicles(
+                library,
+                assets,
+                document,
+                profile,
+                grid,
+                rules,
+                art,
+                unitPalette,
+                housePalettes,
+                sprites,
+                loadedNames,
+                placements,
+                voxelLighting,
+                "Aircraft",
+                true);
+    }
+
+    /**
+     * 从地图指定节读出预放载具或飞机，按体素或 SHP 画进官方图。
+     *
+     * <p>对齐 ccmaps-net {@code ReadUnits}/{@code ReadAircraft}/{@code UnitDrawable}：字段为 {@code
+     * Owner,Name,Health,X,Y,Direction,...}，Direction 只取低 8 位。多数民用车与飞机 {@code Voxel=yes}，用 {@link
+     * OfficialVoxelRasterizer} 按朝向和 {@code voxels.vpl} 光照投影成两帧
+     * SHP（主体+阴影），单位调色盘，锚点下移半格对到单元格中心。不是体素的载具改走 SHP 朝向帧，公式同 {@code SHPVehicleFrameDecider}。
+     *
+     * @param library 库
+     * @param assets 资源
+     * @param document 地图
+     * @param profile 剧场
+     * @param grid 高度栅格
+     * @param rules 规则
+     * @param art 艺术表
+     * @param sprites 精灵缓存
+     * @param loadedNames 已注册文件名
+     * @param placements 输出
+     * @param voxelLighting 官方 {@code voxels.vpl}，缺失时为空
+     * @param sectionName 地图节名，{@code Units} 或 {@code Aircraft}
+     * @param aircraftOnBridge 为真时按官方飞机行从倒数第 4 个字段读 OnBridge
+     */
+    private static void loadPlacedVehicles(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            YrMapDocument document,
+            TheaterProfile profile,
+            TerrainGrid grid,
+            IniDocument rules,
+            IniDocument art,
+            PalFile unitPalette,
+            Map<String, AssetId> housePalettes,
+            Map<String, ShpFile> sprites,
+            Set<String> loadedNames,
+            List<SpritePlacement> placements,
+            Optional<OfficialVplFile> voxelLighting,
+            String sectionName,
+            boolean aircraftOnBridge)
+            throws IOException {
+        Optional<IniSection> section = document.section(sectionName);
+        if (section.isEmpty()) {
+            return;
+        }
+        List<String> keys = section.get().keyNames();
+        for (int i = 0; i < keys.size(); i++) {
+            String raw = section.get().get(keys.get(i)).orElse("").strip();
+            if (raw.isEmpty()) {
+                continue;
+            }
+            String[] fields = raw.split(",", -1);
+            // 载具官方解析要求字段多过 11 个，OnBridge 在下标 10；飞机的 OnBridge 在倒数第 4 个字段。
+            if (!aircraftOnBridge && fields.length <= 11) {
+                continue;
+            }
+            if (fields.length < 6) {
+                continue;
+            }
+            String owner = fields[0].strip();
+            String typeName = fields[1].strip();
+            int isoX;
+            int isoY;
+            int direction;
+            try {
+                isoX = Integer.parseInt(fields[3].strip());
+                isoY = Integer.parseInt(fields[4].strip());
+                direction = Integer.parseInt(fields[5].strip()) & 0xFF;
+            } catch (NumberFormatException ex) {
+                continue;
+            }
+            if (!IsoCoordinates.projectsOnto(isoX, isoY, document.size())) {
+                continue;
+            }
+            boolean onBridge = false;
+            if (aircraftOnBridge) {
+                if (fields.length >= 4) {
+                    onBridge = "1".equals(fields[fields.length - 4].strip());
+                }
+            } else {
+                onBridge = "1".equals(fields[10].strip());
+            }
+            float worldX = IsoCoordinates.worldX(isoX, isoY, document.size());
+            float worldY = IsoCoordinates.worldY(isoX, isoY, document.size());
+            int elevation = elevationAt(grid, worldX, worldY);
+            // 桥上载具只按官方 Offset 上移 4 级像素，高度仍锚在所在格，避免再抬 elevation 叠加上移。
+            int screenOffsetY =
+                    UNIT_SCREEN_OFFSET_Y + (onBridge ? UNIT_ON_BRIDGE_SCREEN_OFFSET_Y : 0);
+            String image = unitImageName(typeName, rules, art);
+            if (unitIsVoxel(typeName, image, art)) {
+                int shadowSection = voxelShadowSection(art, typeName, image);
+                ResolvedSprite sprite =
+                        resolveUnitVoxel(
+                                library,
+                                assets,
+                                sprites,
+                                loadedNames,
+                                image,
+                                direction,
+                                voxelLighting,
+                                shadowSection);
+                if (sprite == null) {
+                    continue;
+                }
+                addObjectSprites(
+                        placements,
+                        worldX,
+                        worldY,
+                        sprite,
+                        0,
+                        elevation,
+                        housePalette(
+                                assets,
+                                unitPalette,
+                                housePalettes,
+                                rules,
+                                art,
+                                owner,
+                                typeName,
+                                image),
+                        screenOffsetY,
+                        UNIT_Z);
+                continue;
+            }
+            ResolvedSprite sprite =
+                    resolveSprite(
+                            library, assets, sprites, loadedNames, rules, art, profile, image);
+            if (sprite == null) {
+                continue;
+            }
+            int frame =
+                    shpVehicleFrame(
+                            artSection(art, typeName, image), direction, sprite.file.frameCount());
+            addObjectSprites(
+                    placements,
+                    worldX,
+                    worldY,
+                    sprite,
+                    frame,
+                    elevation,
+                    housePalette(
+                            assets, unitPalette, housePalettes, rules, art, owner, typeName, image),
+                    screenOffsetY,
+                    UNIT_Z);
+        }
+    }
+
+    /**
+     * 解析载具图像逻辑名：规则 {@code Image}，再被艺术节 {@code Image} 覆盖。
+     *
+     * @param typeName 类型名
+     * @param rules 规则
+     * @param art 艺术表
+     * @return 逻辑名，永不为 {@code null}
+     */
+    static String unitImageName(String typeName, IniDocument rules, IniDocument art) {
+        String image = typeName;
+        if (rules != null) {
+            Optional<IniSection> section = rules.section(typeName);
+            if (section.isPresent()) {
+                String listed = section.get().get("Image").orElse("").strip();
+                if (!listed.isEmpty()) {
+                    image = listed;
+                }
+            }
+        }
+        if (art != null) {
+            Optional<IniSection> section = art.section(typeName);
+            if (section.isEmpty()) {
+                section = art.section(image);
+            }
+            if (section.isPresent()) {
+                String listed = section.get().get("Image").orElse("").strip();
+                if (!listed.isEmpty()) {
+                    image = listed;
+                }
+            }
+        }
+        return image;
+    }
+
+    /**
+     * 判断载具是否应按体素绘制，读取艺术节 {@code Voxel=yes}。
+     *
+     * @param typeName 类型名
+     * @param image 图像名
+     * @param art 艺术表
+     * @return 若为体素返回 {@code true}
+     */
+    static boolean unitIsVoxel(String typeName, String image, IniDocument art) {
+        Optional<IniSection> section = artSection(art, typeName, image);
+        return section.isPresent() && section.get().getBoolean("Voxel", false);
+    }
+
+    /**
+     * 查找载具艺术节，先类型名再图像名。
+     *
+     * @param art 艺术表，可为 {@code null}
+     * @param typeName 类型名
+     * @param image 图像名
+     * @return 艺术节
+     */
+    /**
+     * 若该类型使用单位盘，则为所属方登记并返回重映射后的调色盘；否则仍用原单位盘。
+     *
+     * @param assets 资源构建器
+     * @param unitPalette 未重映射的 {@code unittem.pal}
+     * @param housePalettes 已登记的阵营盘
+     * @param rules 规则
+     * @param art 艺术表
+     * @param owner 所属方
+     * @param typeName 类型名
+     * @param image 图像名
+     * @return 调色盘标识，永不为 {@code null}
+     */
+    static AssetId housePalette(
+            MemorySceneAssets.Builder assets,
+            PalFile unitPalette,
+            Map<String, AssetId> housePalettes,
+            IniDocument rules,
+            IniDocument art,
+            String owner,
+            String typeName,
+            String image) {
+        Objects.requireNonNull(assets, "assets");
+        Objects.requireNonNull(unitPalette, "unitPalette");
+        Objects.requireNonNull(housePalettes, "housePalettes");
+        if (owner == null
+                || owner.isBlank()
+                || !OfficialHouseRemap.isRemappable(art, typeName, image)) {
+            return RetailSceneAssets.UNIT_PALETTE_ID;
+        }
+        String key = owner.strip();
+        AssetId existing = housePalettes.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        AssetId id = OfficialHouseRemap.paletteId(key);
+        assets.addPalette(
+                OfficialHouseRemap.remap(
+                        unitPalette, OfficialHouseRemap.houseColor(rules, key), id));
+        housePalettes.put(key, id);
+        return id;
+    }
+
+    /**
+     * 按艺术节 {@code DamageFireOffset*} 叠画损坏火焰。起始火焰类型固定为名单第一项，对齐官方渲染器在随机被钉在 0 时的选择。
+     *
+     * @param library 库
+     * @param assets 资源构建器
+     * @param sprites 精灵缓存
+     * @param loadedNames 已加载文件名
+     * @param rules 规则
+     * @param art 艺术表
+     * @param typeName 建筑类型
+     * @param image 图像名
+     * @param isoX 建筑所在等距格 X，与地图字段及官方 {@code Tile.Rx} 相同
+     * @param isoY 建筑所在等距格 Y，与官方 {@code Tile.Ry} 相同
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param elevation 高度等级
+     * @param placements 目标列表
+     */
+    private static void addDamageFires(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            Map<String, ShpFile> sprites,
+            Set<String> loadedNames,
+            IniDocument rules,
+            IniDocument art,
+            String typeName,
+            String image,
+            int isoX,
+            int isoY,
+            float worldX,
+            float worldY,
+            int elevation,
+            List<SpritePlacement> placements) {
+        Optional<IniSection> section = artSection(art, typeName, image);
+        if (section.isEmpty()) {
+            return;
+        }
+        List<OfficialDamageFires.Offset> offsets = OfficialDamageFires.offsets(section.get());
+        if (offsets.isEmpty()) {
+            return;
+        }
+        List<String> fireTypes = OfficialDamageFires.fireTypeNames(rules);
+        for (int i = 0; i < offsets.size(); i++) {
+            OfficialDamageFires.Offset offset = offsets.get(i);
+            String fireName = OfficialDamageFires.fireTypeAt(fireTypes, 0, i);
+            ResolvedSprite sprite =
+                    resolveNamedShp(library, assets, sprites, loadedNames, fireName);
+            if (sprite == null) {
+                continue;
+            }
+            int drawOffsetY = 0;
+            Optional<IniSection> fireArt = art.section(fireName);
+            if (fireArt.isPresent()) {
+                drawOffsetY = fireArt.get().getInt("YDrawOffset", 0);
+            }
+            int fireFrame =
+                    OfficialDamageFires.loopFrame(fireArt.orElse(null), sprite.file.frameCount());
+            int[] screen =
+                    OfficialDamageFires.placementOffset(isoX, isoY, offset.artX(), offset.artY());
+            addObjectSprites(
+                    placements,
+                    worldX,
+                    worldY,
+                    sprite,
+                    fireFrame,
+                    elevation,
+                    firePalette(fireArt),
+                    screen[0],
+                    screen[1] + drawOffsetY,
+                    DAMAGE_FIRE_Z);
+        }
+    }
+
+    /**
+     * 火焰调色盘：默认动画盘；艺术节写了 {@code AltPalette} 时改用单位盘。
+     *
+     * @param fireArt 火焰艺术节
+     * @return 调色盘标识
+     */
+    private static AssetId firePalette(Optional<IniSection> fireArt) {
+        if (fireArt.isPresent() && !fireArt.get().get("AltPalette").orElse("").isBlank()) {
+            return RetailSceneAssets.UNIT_PALETTE_ID;
+        }
+        return ANIM_PALETTE_ID;
+    }
+
+    /**
+     * 按文件名直接读取 SHP（火焰动画不走 NewTheater）。
+     *
+     * @param library 库
+     * @param assets 资源构建器
+     * @param sprites 缓存
+     * @param loadedNames 已加载名
+     * @param image 逻辑名
+     * @return 精灵；找不到时为 {@code null}
+     */
+    private static ResolvedSprite resolveNamedShp(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            Map<String, ShpFile> sprites,
+            Set<String> loadedNames,
+            String image) {
+        String name = TheaterSpriteNames.shpFileName(image);
+        ShpFile existing = sprites.get(name);
+        if (existing != null) {
+            return new ResolvedSprite(existing);
+        }
+        Optional<RetailMixLibrary.LocatedEntry> found = library.find(name);
+        if (found.isEmpty()) {
+            return null;
+        }
+        ShpFile shp = ShpFile.parse(AssetId.of(AssetKind.SHP, name), found.get().bytes());
+        if (!assets.hasSprite(shp.id())) {
+            assets.addSprite(shp);
+        }
+        sprites.put(name, shp);
+        loadedNames.add(name);
+        return new ResolvedSprite(shp);
+    }
+
+    /**
+     * 读取艺术表中的官方体素 {@code ShadowIndex}，缺省为 0，对齐 {@code VoxelDrawable} 交给 {@code VxlRenderer.Render}
+     * 的参数。
+     *
+     * @param art 艺术表，可为空
+     * @param typeName 单位类型
+     * @param image 图像名
+     * @return 阴影部件下标，至少为 0
+     */
+    private static int voxelShadowSection(IniDocument art, String typeName, String image) {
+        Optional<IniSection> section = artSection(art, typeName, image);
+        if (section.isEmpty()) {
+            return 0;
+        }
+        return Math.max(0, section.get().getInt("ShadowIndex", 0));
+    }
+
+    private static Optional<IniSection> artSection(IniDocument art, String typeName, String image) {
+        if (art == null) {
+            return Optional.empty();
+        }
+        Optional<IniSection> section = art.section(typeName);
+        if (section.isEmpty()) {
+            section = art.section(image);
+        }
+        return section;
+    }
+
+    /**
+     * 从零售 MIX 读取官方 {@code voxels.vpl}。找不到时返回空，体素仍可投影但没有按法线换页的高光。
+     *
+     * @param library 库
+     * @return VPL，缺失时为空
+     * @throws IOException 若读取失败
+     */
+    private static Optional<OfficialVplFile> loadVoxelLighting(RetailMixLibrary library)
+            throws IOException {
+        Optional<RetailMixLibrary.LocatedEntry> entry = library.find("voxels.vpl");
+        if (entry.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of(OfficialVplFile.parse(entry.get().bytes()));
+    }
+
+    /**
+     * 加载并缓存某一朝向的体素载具 SHP。若提供 {@code voxels.vpl}，按官方光照换页后写入主体帧。
+     *
+     * @param library 库
+     * @param assets 资源
+     * @param cache 缓存
+     * @param loadedNames 已注册名
+     * @param image 图像名
+     * @param direction 朝向
+     * @param voxelLighting 官方 {@code voxels.vpl}，缺失时为空
+     * @param shadowSection 官方 {@code ShadowIndex}，默认 0，只给该部件盖阴影
+     * @return 精灵；缺失时为 {@code null}
+     */
+    private static ResolvedSprite resolveUnitVoxel(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            Map<String, ShpFile> cache,
+            Set<String> loadedNames,
+            String image,
+            int direction,
+            Optional<OfficialVplFile> voxelLighting,
+            int shadowSection)
+            throws IOException {
+        AssetId id = OfficialVoxelRasterizer.spriteId(image, direction);
+        String cacheKey = id.name();
+        ShpFile existing = cache.get(cacheKey);
+        if (existing != null) {
+            return new ResolvedSprite(existing);
+        }
+        String stem = image.strip().toLowerCase(Locale.ROOT);
+        Optional<RetailMixLibrary.LocatedEntry> vxlEntry = library.find(stem + ".vxl");
+        if (vxlEntry.isEmpty()) {
+            return null;
+        }
+        VxlFile model =
+                VxlFile.parse(AssetId.of(AssetKind.VXL, stem + ".vxl"), vxlEntry.get().bytes());
+        Optional<HvaFile> animation = Optional.empty();
+        Optional<RetailMixLibrary.LocatedEntry> hvaEntry = library.find(stem + ".hva");
+        if (hvaEntry.isPresent()) {
+            animation =
+                    Optional.of(
+                            HvaFile.parse(
+                                    AssetId.of(AssetKind.HVA, stem + ".hva"),
+                                    hvaEntry.get().bytes()));
+        }
+        OfficialVoxelRasterizer.Raster raster =
+                OfficialVoxelRasterizer.render(
+                        model, animation, direction, voxelLighting, shadowSection);
+        if (!raster.hasBody()) {
+            return null;
+        }
+        ShpFile shp = raster.toSprite(id);
+        if (!assets.hasSprite(shp.id())) {
+            assets.addSprite(shp);
+        }
+        cache.put(cacheKey, shp);
+        loadedNames.add(cacheKey);
+        return new ResolvedSprite(shp);
+    }
+
+    /**
+     * 为非体素载具选择 SHP 朝向帧，对齐 {@code FrameDeciders.SHPVehicleFrameDecider} 在 RA2/YR 下的公式。
+     *
+     * @param artSection 艺术节，可为空
+     * @param direction 朝向 0–255
+     * @param frameCount SHP 帧数
+     * @return 帧号，越界时为 0
+     */
+    static int shpVehicleFrame(Optional<IniSection> artSection, int direction, int frameCount) {
+        int facings = 0;
+        int startStand = 0;
+        int standing = 0;
+        int startWalk = 0;
+        int walk = 0;
+        if (artSection.isPresent()) {
+            IniSection section = artSection.get();
+            facings = section.getInt("Facings", 0);
+            startStand = section.getInt("StartStandFrame", 0);
+            standing = section.getInt("StandingFrames", 0);
+            startWalk = section.getInt("StartWalkFrame", 0);
+            walk = section.getInt("WalkFrames", 0);
+        }
+        int frameOffset = 0;
+        int facing = direction & 0xFF;
+        if (facings == 8) {
+            frameOffset = (facing / 32) + 1;
+            if (frameOffset >= 8) {
+                frameOffset -= 8;
+            }
+        } else if (facings == 32) {
+            frameOffset = facing / 8 + 5;
+            if (frameOffset >= 32) {
+                frameOffset -= 32;
+            }
+        }
+        int frame;
+        if (standing == 0 && startStand == 0 && walk > 0) {
+            frame = startWalk + frameOffset * walk;
+        } else if (standing == 0 && startStand == 0 && walk == 0) {
+            frame = startWalk + frameOffset;
+        } else if (standing == 0 && startStand > 0) {
+            frame = startStand + frameOffset;
+        } else {
+            frame = startStand + frameOffset * standing;
+        }
+        if (frame < 0 || frame >= frameCount) {
+            return 0;
+        }
+        return frame;
+    }
+
+    /**
+     * 解析 {@code [Units]} 行的 OnBridge 字段（下标 10）。
+     *
+     * @param fields 已拆开的字段
+     * @return 若在桥上返回 {@code true}
+     */
+    static boolean unitOnBridge(String[] fields) {
+        return fields != null && fields.length > 10 && "1".equals(fields[10].strip());
+    }
+
+    /**
+     * 解析 {@code [Units]} 行的 Direction 字段（下标 5），只保留低 8 位。
+     *
+     * @param fields 已拆开的字段
+     * @return 朝向；无法解析时为 0
+     */
+    static int parseUnitDirection(String[] fields) {
+        if (fields == null || fields.length < 6) {
+            return 0;
+        }
+        try {
+            return Integer.parseInt(fields[5].strip()) & 0xFF;
+        } catch (NumberFormatException ex) {
+            return 0;
+        }
+    }
+
+    /**
+     * 从地图 {@code [Structures]} 读出建筑，按建筑 SHP（含活动动画）用单位调色盘绘制。
+     *
+     * <p>对齐 ccmaps-net {@code BuildingDrawable}：{@code Health == 0} 且 SHP 不少于 8 帧时画废墟帧（{@code
+     * frameCount/2-1}）并改用剧场地表调色盘；{@code Health} 不高于 {@code ConditionYellow}（缺省 128）时主体改用损坏帧 1。规则
+     * {@code InvisibleInGame} 的灯具只负责光照，这里不画精灵。
+     *
+     * @param library 库
+     * @param assets 资源
+     * @param document 地图
+     * @param profile 剧场
+     * @param grid 高度栅格
+     * @param rules 规则
+     * @param art 艺术表
+     * @param terrainPalette 废墟使用的剧场地表调色盘
      * @param sprites 精灵缓存
      * @param loadedNames 已注册文件名
      * @param placements 输出
@@ -1480,6 +2403,9 @@ public final class RetailOfficialMapSupport {
             TerrainGrid grid,
             IniDocument rules,
             IniDocument art,
+            AssetId terrainPalette,
+            PalFile unitPalette,
+            Map<String, AssetId> housePalettes,
             Map<String, ShpFile> sprites,
             Set<String> loadedNames,
             List<SpritePlacement> placements)
@@ -1488,6 +2414,9 @@ public final class RetailOfficialMapSupport {
         if (section.isEmpty()) {
             return;
         }
+        int yellow =
+                structureConditionThreshold(rules, "ConditionYellow", DEFAULT_CONDITION_YELLOW);
+        int red = structureConditionThreshold(rules, "ConditionRed", DEFAULT_CONDITION_RED);
         List<String> keys = section.get().keyNames();
         for (int i = 0; i < keys.size(); i++) {
             String raw = section.get().get(keys.get(i)).orElse("").strip();
@@ -1498,7 +2427,12 @@ public final class RetailOfficialMapSupport {
             if (fields.length < 4) {
                 continue;
             }
+            String owner = fields[0].strip();
             String typeName = fields[1].strip();
+            if (overlayFlag(rules, typeName, "InvisibleInGame")) {
+                continue;
+            }
+            int health = parseStructureHealth(fields);
             int isoX;
             int isoY;
             try {
@@ -1522,7 +2456,28 @@ public final class RetailOfficialMapSupport {
             float worldX = IsoCoordinates.worldX(isoX, isoY, document.size());
             float worldY = IsoCoordinates.worldY(isoX, isoY, document.size());
             int elevation = elevationAt(grid, worldX, worldY);
-            List<String> images = structureImages(typeName, rules, art);
+            boolean occupied = overlayFlag(rules, typeName, "CanBeOccupied");
+            int techLevel = rulesInt(rules, typeName, "TechLevel", 0);
+            boolean damaged = isStructureDamaged(health, yellow, red, occupied, techLevel);
+            // 官方只在 Health==0 且主体 SHP 不少于 8 帧时走废墟并提前返回（不画火焰）。
+            // 主体废墟仍按总帧数 >= 8；火焰按主体帧数计，CATEXS06（4+4）仍会点燃 DamageFireOffset。
+            List<String> bodyNames = structureImages(typeName, rules, art, damaged, true);
+            ResolvedSprite bodySprite = null;
+            if (!bodyNames.isEmpty()) {
+                bodySprite =
+                        resolveSprite(
+                                library,
+                                assets,
+                                sprites,
+                                loadedNames,
+                                rules,
+                                art,
+                                profile,
+                                bodyNames.get(0));
+            }
+            int bodyFrames = bodySprite == null ? 0 : bodySprite.file.frameCount();
+            boolean rubble = isOfficialRubble(health, bodyFrames);
+            List<String> images = structureImages(typeName, rules, art, damaged, rubble);
             for (int n = 0; n < images.size(); n++) {
                 ResolvedSprite sprite =
                         resolveSprite(
@@ -1537,16 +2492,55 @@ public final class RetailOfficialMapSupport {
                 if (sprite == null) {
                     continue;
                 }
+                boolean body = n == 0;
+                int frame = 0;
+                AssetId palette = RetailSceneAssets.UNIT_PALETTE_ID;
+                if (body && rubble && sprite.file.frameCount() >= 8) {
+                    frame = structureRubbleFrame(sprite.file.frameCount());
+                    palette = terrainPalette;
+                } else {
+                    if (body) {
+                        frame = structureBodyFrame(sprite.file.frameCount(), damaged);
+                    }
+                    palette =
+                            housePalette(
+                                    assets,
+                                    unitPalette,
+                                    housePalettes,
+                                    rules,
+                                    art,
+                                    owner,
+                                    typeName,
+                                    images.get(n));
+                }
                 addObjectSprites(
                         placements,
                         worldX,
                         worldY,
                         sprite,
-                        0,
+                        frame,
                         elevation,
-                        RetailSceneAssets.UNIT_PALETTE_ID,
+                        palette,
                         0,
                         STRUCTURE_Z);
+            }
+            if (OfficialDamageFires.isOnFire(
+                    health, skipsDamageFires(health, bodyFrames), occupied, yellow, red)) {
+                addDamageFires(
+                        library,
+                        assets,
+                        sprites,
+                        loadedNames,
+                        rules,
+                        art,
+                        typeName,
+                        images.isEmpty() ? typeName : images.get(0),
+                        isoX,
+                        isoY,
+                        worldX,
+                        worldY,
+                        elevation,
+                        placements);
             }
         }
     }
@@ -1554,34 +2548,228 @@ public final class RetailOfficialMapSupport {
     /**
      * 收集一座建筑要画的图像逻辑名：主体，以及艺术节里的活动或空闲动画。
      *
+     * <p>损坏时优先使用带 {@code Damaged} 后缀的动画槽，没有再回退到完好动画。废墟只画主体，不再叠动画。
+     *
      * @param typeName 建筑类型
      * @param rules 规则
      * @param art 艺术表
+     * @param damaged 是否处于损坏外观
+     * @param rubble 是否画成废墟
      * @return 逻辑名列表
      */
-    private static List<String> structureImages(
-            String typeName, IniDocument rules, IniDocument art) {
+    static List<String> structureImages(
+            String typeName, IniDocument rules, IniDocument art, boolean damaged, boolean rubble) {
         LinkedHashSet<String> images = new LinkedHashSet<>();
         images.add(typeName);
-        if (art != null) {
-            Optional<IniSection> artSection = art.section(typeName);
-            if (artSection.isEmpty() && rules != null) {
-                Optional<IniSection> ruleSection = rules.section(typeName);
-                if (ruleSection.isPresent()) {
-                    String listed = ruleSection.get().get("Image").orElse("").strip();
-                    if (!listed.isEmpty()) {
-                        artSection = art.section(listed);
-                    }
+        if (art == null) {
+            return List.copyOf(images);
+        }
+        Optional<IniSection> artSection = art.section(typeName);
+        if (artSection.isEmpty() && rules != null) {
+            Optional<IniSection> ruleSection = rules.section(typeName);
+            if (ruleSection.isPresent()) {
+                String listed = ruleSection.get().get("Image").orElse("").strip();
+                if (!listed.isEmpty()) {
+                    artSection = art.section(listed);
                 }
             }
-            if (artSection.isPresent()) {
-                IniSection section = artSection.get();
-                addIfPresent(images, section.get("Image").orElse(""));
-                addIfPresent(images, section.get("IdleAnim").orElse(""));
-                addIfPresent(images, section.get("ActiveAnim").orElse(""));
-            }
+        }
+        if (artSection.isEmpty()) {
+            return List.copyOf(images);
+        }
+        IniSection section = artSection.get();
+        addIfPresent(images, section.get("Image").orElse(""));
+        if (rubble) {
+            return List.copyOf(images);
+        }
+        // 与 ccmaps-net BuildingDrawable.AnimImages 顺序一致，不含 ProductionAnim。
+        String[] slots = {
+            "IdleAnim",
+            "SuperAnim",
+            "ActiveAnimFour",
+            "ActiveAnimThree",
+            "ActiveAnimTwo",
+            "ActiveAnim"
+        };
+        for (int i = 0; i < slots.length; i++) {
+            addStructureAnim(images, section, slots[i], damaged);
         }
         return List.copyOf(images);
+    }
+
+    /**
+     * 按损坏状态向图像集合加入一个动画槽。
+     *
+     * @param images 集合
+     * @param section 艺术节
+     * @param slot 槽名，例如 {@code ActiveAnim}
+     * @param damaged 是否优先取损坏动画
+     */
+    private static void addStructureAnim(
+            Set<String> images, IniSection section, String slot, boolean damaged) {
+        if (damaged) {
+            String damagedName = section.get(slot + "Damaged").orElse("").strip();
+            if (!damagedName.isEmpty()) {
+                images.add(damagedName);
+                return;
+            }
+        }
+        addIfPresent(images, section.get(slot).orElse(""));
+    }
+
+    /**
+     * 从地图结构行解析 Health 字段，缺省为满血 256。
+     *
+     * @param fields 已按逗号拆开的字段
+     * @return Health
+     */
+    static int parseStructureHealth(String[] fields) {
+        if (fields == null || fields.length < 3 || !isDecimal(fields[2].strip())) {
+            return 256;
+        }
+        return Integer.parseInt(fields[2].strip());
+    }
+
+    /**
+     * 读取 {@code [AudioVisual]} 中的条件百分比并换算成 0–256 的 Health 阈值。
+     *
+     * @param rules 规则，可为 {@code null}
+     * @param key {@code ConditionYellow} 或 {@code ConditionRed}
+     * @param defaultValue 缺省阈值
+     * @return 阈值
+     */
+    static int structureConditionThreshold(IniDocument rules, String key, int defaultValue) {
+        if (rules == null) {
+            return defaultValue;
+        }
+        Optional<IniSection> section = rules.section("AudioVisual");
+        if (section.isEmpty() || !section.get().contains(key)) {
+            return defaultValue;
+        }
+        String raw = section.get().get(key).orElse("").strip();
+        if (raw.endsWith("%")) {
+            raw = raw.substring(0, raw.length() - 1).strip();
+        }
+        if (!isDecimal(raw)) {
+            return defaultValue;
+        }
+        return 256 * Integer.parseInt(raw) / 100;
+    }
+
+    /**
+     * 判断建筑是否应按废墟绘制。
+     *
+     * @param health 地图 Health
+     * @return 若为 0 返回 {@code true}
+     */
+    static boolean isStructureRubble(int health) {
+        return health == 0;
+    }
+
+    /**
+     * 判断建筑是否应按官方废墟路径绘制并跳过火焰。
+     *
+     * <p>主体废墟外观仍按官方 {@code NumImages >= 8}（含阴影半段）判断，这样 {@code CATEXS06} 的镂空残骸帧和剧场地表盘与官方一致。火焰则另见
+     * {@link #skipsDamageFires}：只在真正够 8 个主体朝向时才随废墟提前返回而不画火。
+     *
+     * @param health 地图 Health
+     * @param frameCount 主体 SHP 总帧数（含阴影半段）；解析失败时为 0
+     * @return 若主体应按废墟绘制返回 {@code true}
+     */
+    static boolean isOfficialRubble(int health, int frameCount) {
+        return isStructureRubble(health) && frameCount >= 8;
+    }
+
+    /**
+     * 判断废墟是否应跳过 {@code DamageFireOffset} 火焰。
+     *
+     * <p>官方 {@code BuildingDrawable.Draw} 在 {@code Health==0 && NumImages >= 8} 时提前返回，连阴影帧也算进
+     * {@code NumImages}。{@code CATEXS06} 只有 4 帧主体 + 4 帧阴影，对照图里残骸孔洞中仍有火焰，因此这里按主体帧数计：至少 8 个主体朝向才跳过火焰。
+     *
+     * @param health 地图 Health
+     * @param frameCount 主体 SHP 总帧数
+     * @return 若应跳过火焰返回 {@code true}
+     */
+    static boolean skipsDamageFires(int health, int frameCount) {
+        return isStructureRubble(health) && structureBodyFrameCount(frameCount) >= 8;
+    }
+
+    /**
+     * 计算建筑主体帧数：偶数帧 SHP 的后半是阴影。
+     *
+     * @param frameCount 总帧数
+     * @return 主体帧数
+     */
+    static int structureBodyFrameCount(int frameCount) {
+        if (frameCount >= 2 && (frameCount & 1) == 0) {
+            return frameCount / 2;
+        }
+        return Math.max(0, frameCount);
+    }
+
+    /**
+     * 判断建筑主体是否应改用损坏帧，对齐 {@code BuildingDrawable.Draw}。
+     *
+     * @param health 地图 Health
+     * @param yellow {@code ConditionYellow} 阈值
+     * @param red {@code ConditionRed} 阈值
+     * @param occupied 规则 {@code CanBeOccupied}
+     * @param techLevel 规则 {@code TechLevel}
+     * @return 若应画损坏帧返回 {@code true}
+     */
+    static boolean isStructureDamaged(
+            int health, int yellow, int red, boolean occupied, int techLevel) {
+        if (health > yellow) {
+            return false;
+        }
+        if (health > red && occupied && techLevel < 1) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 完好或损坏状态下的主体帧。损坏时用第 1 帧，与 {@code BaseBuildingFrameDecider} 一致。
+     *
+     * @param frameCount SHP 总帧数
+     * @param damaged 是否损坏
+     * @return 主体帧
+     */
+    static int structureBodyFrame(int frameCount, boolean damaged) {
+        if (damaged && frameCount > 1) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * 废墟主体帧，对齐 {@code BuildingRubbleFrameDecider}：{@code (NumImages / 2) - 1}。
+     *
+     * @param frameCount SHP 总帧数，应不少于 8
+     * @return 废墟帧
+     */
+    static int structureRubbleFrame(int frameCount) {
+        return (frameCount / 2) - 1;
+    }
+
+    /**
+     * 读取规则节中的整数，缺失时返回缺省值。
+     *
+     * @param rules 规则，可为 {@code null}
+     * @param typeName 类型名
+     * @param key 键
+     * @param defaultValue 缺省值
+     * @return 整数
+     */
+    private static int rulesInt(IniDocument rules, String typeName, String key, int defaultValue) {
+        if (rules == null || typeName == null || typeName.isBlank()) {
+            return defaultValue;
+        }
+        Optional<IniSection> section = rules.section(typeName);
+        if (section.isEmpty()) {
+            return defaultValue;
+        }
+        return section.get().getInt(key, defaultValue);
     }
 
     /**
@@ -1639,10 +2827,9 @@ public final class RetailOfficialMapSupport {
     /**
      * 从 {@code [OverlayTypes]} 按有序表下标建立编号到名称的对照。
      *
-     * <p>游戏和 ccmaps-net 用 {@code OverlayTypes} 有序表的下标做 {@code GetDrawable(id)}，不是 INI
-     * 键。YR 表从键 1 起编，且中间缺 40–41、183 等键，因此键 77 才是 {@code LOBRDG01}，而下标 74
-     * 才对应地图 OverlayPack 里的 74。按键查找会把 IsleLand 的木桥画成货盘或错位的桥段。下标 27 是
-     * {@code GEM01}、102 是 {@code TIB01}，与矿石硬编码区间一致。空值条目跳过，不按键号补洞，对齐
+     * <p>游戏和 ccmaps-net 用 {@code OverlayTypes} 有序表的下标做 {@code GetDrawable(id)}，不是 INI 键。YR 表从键 1
+     * 起编，且中间缺 40–41、183 等键，因此键 77 才是 {@code LOBRDG01}，而下标 74 才对应地图 OverlayPack 里的 74。按键查找会把
+     * IsleLand 的木桥画成货盘或错位的桥段。下标 27 是 {@code GEM01}、102 是 {@code TIB01}，与矿石硬编码区间一致。空值条目跳过，不按键号补洞，对齐
      * {@code ObjectCollection} 按 {@code OrderedEntries} 依次 {@code AddObject}。
      *
      * @param rules 规则文档，可为 {@code null}
@@ -1781,7 +2968,7 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 登记一盘用于阴影帧的深色调色盘。
+     * 登记官方阴影调色盘。叠画时由软件渲染器按目标 RGB 整除 2 变暗，盘中颜色只作占位。
      *
      * @param assets 资源构建器
      */
@@ -1970,6 +3157,7 @@ public final class RetailOfficialMapSupport {
      * @param entryName 条目名
      * @param subTiles 子图块
      * @param heightLevel 高度
+     * @param terrainPalette 地形调色盘
      * @return 半格放置
      */
     private static List<CellPlacement> writeFineLayer(
@@ -1979,7 +3167,8 @@ public final class RetailOfficialMapSupport {
             int[][] setIndex,
             String[][] entryName,
             int[][] subTiles,
-            int[][] heightLevel) {
+            int[][] heightLevel,
+            AssetId terrainPalette) {
         List<CellPlacement> halves = new ArrayList<>();
         for (int rawY = 0; rawY < fine.length; rawY++) {
             for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
@@ -1995,7 +3184,7 @@ public final class RetailOfficialMapSupport {
                                 cell.column,
                                 cell.row,
                                 0,
-                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                terrainPalette,
                                 cell.height);
                 if ((rawX & 1) == 0 && (rawY & 1) == 0) {
                     int x = rawX / 2 + size.originX();
@@ -2037,6 +3226,7 @@ public final class RetailOfficialMapSupport {
      * @param templates 已注册模板
      * @param tilesets 图块表
      * @param grid 全图栅格，用于保留该格原有高度
+     * @param terrainPalette 地形调色盘
      */
     private static void holeFill(
             CellPlacement[][] placements,
@@ -2044,7 +3234,8 @@ public final class RetailOfficialMapSupport {
             String[][] entryName,
             Map<String, TmpFile> templates,
             TheaterTilesets tilesets,
-            TerrainGrid grid) {
+            TerrainGrid grid,
+            AssetId terrainPalette) {
         TheaterTilesets.ResolvedTile clear =
                 tilesets.defaultClearTile()
                         .orElseThrow(() -> new IllegalStateException("剧场图块表缺少线性编号 0 的缺省空地图块"));
@@ -2065,7 +3256,7 @@ public final class RetailOfficialMapSupport {
                                 0,
                                 0,
                                 0,
-                                RetailSceneAssets.TERRAIN_PALETTE_ID,
+                                terrainPalette,
                                 grid.visual(x, y).height);
                 entryName[y][x] = clear.entryName();
                 setIndex[y][x] = clear.setIndex();

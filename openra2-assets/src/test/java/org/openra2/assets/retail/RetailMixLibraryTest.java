@@ -71,7 +71,7 @@ final class RetailMixLibraryTest {
         assertEquals("local.mix", library.require("rules.ini").archiveName());
         assertEquals("local.mix", library.require("art.ini").archiveName());
         assertEquals("expandmd01.mix", library.require("rulesmd.ini").archiveName());
-        assertTrue(library.find("artmd.ini").isEmpty());
+        assertEquals("localmd.mix", library.require("artmd.ini").archiveName());
         assertTrue(library.openedArchiveNames().contains("generic.mix"));
 
         assertTrue(library.openedArchiveNames().contains("local.mix"));
@@ -134,7 +134,77 @@ final class RetailMixLibraryTest {
         assertTrue(library.find("unittem.pal").isPresent());
     }
 
+    @Test
+    void loadsUrbanSnowAndYrTheaterIniPalettesAndTilesFromRa2AndRa2md() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版 MIX 校验");
+        RetailMixLibrary library = RetailMixLibrary.open(RetailPaths.require());
+        assertTrue(library.openedArchiveNames().contains("isourb.mix"));
+        assertTrue(library.openedArchiveNames().contains("isosnow.mix"));
+        assertTrue(library.openedArchiveNames().contains("isoubn.mix"));
+        assertTrue(library.openedArchiveNames().contains("isodes.mix"));
+        assertTrue(library.openedArchiveNames().contains("isolun.mix"));
+        assertTrue(library.openedArchiveNames().contains("localmd.mix"));
+        assertTrue(library.openedArchiveNames().contains("cachemd.mix"));
+        // 扩展包里的 rulesmd.ini 必须仍优先于 localmd.mix 中未打补丁的副本。
+        assertEquals("expandmd01.mix", library.require("rulesmd.ini").archiveName());
+        assertEquals("localmd.mix", library.require("urbannmd.ini").archiveName());
+        assertEquals("localmd.mix", library.require("urbanmd.ini").archiveName());
+        assertEquals("localmd.mix", library.require("desertmd.ini").archiveName());
+        assertEquals("localmd.mix", library.require("lunarmd.ini").archiveName());
+        assertEquals("localmd.mix", library.require("snowmd.ini").archiveName());
+        assertEquals("local.mix", library.require("urban.ini").archiveName());
+        assertEquals("isourb.mix", library.require("clear01.urb").archiveName());
+        assertEquals("isosnow.mix", library.require("clear01.sno").archiveName());
+        assertEquals("isoubn.mix", library.require("clear01.ubn").archiveName());
+        assertEquals("isodes.mix", library.require("clear01.des").archiveName());
+        assertEquals("isolun.mix", library.require("clear01.lun").archiveName());
+        assertEquals("cachemd.mix", library.require("isoubn.pal").archiveName());
+        assertEquals("cachemd.mix", library.require("isodes.pal").archiveName());
+        assertEquals("cachemd.mix", library.require("isolun.pal").archiveName());
+        assertEquals("cache.mix", library.require("isourb.pal").archiveName());
+        PalFile urbanIso =
+                PalFile.parse(
+                        AssetId.of(AssetKind.PAL, "isoubn.pal"),
+                        library.require("isoubn.pal").bytes());
+        assertTrue(urbanIso.sixBitSource());
+        TmpFile urban =
+                TmpFile.parse(
+                        AssetId.of(AssetKind.TMP, "clear01.ubn"),
+                        library.require("clear01.ubn").bytes());
+        assertEquals(60, urban.tileWidth());
+        assertEquals(30, urban.tileHeight());
+        assertTrue(urban.tileAt(0, 0).isPresent());
+        assertTrue(hasOpaqueTile(urban));
+    }
+
+    @Test
+    void opensYrObjectMixesAndResolvesGenericTheaterPyramids() throws IOException {
+        assumeTrue(
+                RetailPaths.find().isPresent(),
+                "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版 MIX 校验");
+        RetailMixLibrary library = RetailMixLibrary.open(RetailPaths.require());
+        assertTrue(library.openedArchiveNames().contains("isogen.mix"));
+        assertTrue(library.openedArchiveNames().contains("isogenmd.mix"));
+        assertTrue(library.openedArchiveNames().contains("conqmd.mix"));
+        assertTrue(library.openedArchiveNames().contains("genermd.mix"));
+        RetailMixLibrary.LocatedEntry pyramid = library.require("cgegyp01.shp");
+        assertEquals("isogenmd.mix", pyramid.archiveName());
+        ShpFile sprite = ShpFile.parse(AssetId.of(AssetKind.SHP, "cgegyp01.shp"), pyramid.bytes());
+        assertEquals(8, sprite.frameCount());
+        assertEquals(540, sprite.canvasWidth());
+        assertEquals(256, sprite.canvasHeight());
+        assertTrue(hasOpaqueSprite(sprite, 0));
+        RetailMixLibrary.LocatedEntry second = library.require("cgegyp04.shp");
+        assertEquals("isogenmd.mix", second.archiveName());
+        ShpFile great = ShpFile.parse(AssetId.of(AssetKind.SHP, "cgegyp04.shp"), second.bytes());
+        assertEquals(370, great.canvasWidth());
+        assertEquals(438, great.canvasHeight());
+    }
+
     private static int opaqueCount(ShpFile sprite, int frame) {
+
         int width = sprite.width(frame);
         int height = sprite.height(frame);
         int count = 0;

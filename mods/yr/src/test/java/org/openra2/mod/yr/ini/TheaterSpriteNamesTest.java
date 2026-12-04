@@ -1,0 +1,68 @@
+package org.openra2.mod.yr.ini;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.openra2.mod.yr.map.TheaterProfile;
+
+/** 校验 NewTheater 查找顺序按当前剧场字母排列，且不会跨剧院回退。 */
+final class TheaterSpriteNamesTest {
+
+    @Test
+    void temperateStillPrefersTThenGeneric() {
+        List<String> names = TheaterSpriteNames.temperateObjectCandidates("nawall", true, ".tem");
+        assertEquals("ntwall.shp", names.get(0));
+        assertEquals("ngwall.shp", names.get(1));
+        assertFalse(names.contains("nuwall.shp"));
+        assertFalse(names.contains("nnwall.shp"));
+    }
+
+    @Test
+    void urbanPrefersUThenGenericAndDoesNotUseTemperate() {
+        List<String> names =
+                TheaterSpriteNames.objectCandidates(
+                        "CAFNCP", true, TheaterProfile.URBAN.newTheaterChar(), ".urb");
+        assertEquals("cufncp.shp", names.get(0));
+        assertEquals("cgfncp.shp", names.get(1));
+        assertFalse(names.contains("ctfncp.shp"));
+        assertFalse(names.contains("cnfncp.shp"));
+    }
+
+    @Test
+    void newUrbanPrefersNThenGenericAndDoesNotUseTemperateOrUrban() {
+        List<String> names =
+                TheaterSpriteNames.objectCandidates(
+                        "NAWALL", true, TheaterProfile.NEWURBAN.newTheaterChar(), ".ubn");
+        assertEquals("nnwall.shp", names.get(0));
+        assertEquals("ngwall.shp", names.get(1));
+        assertFalse(names.contains("ntwall.shp"));
+        assertFalse(names.contains("nuwall.shp"));
+    }
+
+    @Test
+    void desertAndLunarAndSnowUseOfficialLetters() {
+        assertEquals(
+                "gdsand.shp",
+                TheaterSpriteNames.objectCandidates(
+                                "GASAND", true, TheaterProfile.DESERT.newTheaterChar(), ".des")
+                        .get(0));
+        assertEquals(
+                "gllite.shp",
+                TheaterSpriteNames.objectCandidates(
+                                "GALITE", true, TheaterProfile.LUNAR.newTheaterChar(), ".lun")
+                        .get(0));
+        assertEquals(
+                "nawall.shp",
+                TheaterSpriteNames.objectCandidates(
+                                "NAWALL", true, TheaterProfile.SNOW.newTheaterChar(), ".sno")
+                        .get(0));
+        assertEquals('n', TheaterProfile.NEWURBAN.newTheaterChar());
+        assertEquals('u', TheaterProfile.URBAN.newTheaterChar());
+        assertEquals('t', TheaterProfile.TEMPERATE.newTheaterChar());
+        assertEquals('a', TheaterProfile.SNOW.newTheaterChar());
+        assertEquals('d', TheaterProfile.DESERT.newTheaterChar());
+        assertEquals('l', TheaterProfile.LUNAR.newTheaterChar());
+    }
+}
