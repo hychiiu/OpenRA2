@@ -276,6 +276,17 @@ public final class TheaterTilesets {
     }
 
     /**
+     * 返回游戏在未写入、或编号为 {@code 0xFFFF} 的 IsoMapPack 格子上使用的缺省空地图块，即线性编号 0。
+     *
+     * <p>{@link #resolve(int)} 仍把 {@code 0xFFFF} 视为无法解析的占位编号。把缺格还原成空地是地图加载的约定，由调用方完成。
+     *
+     * @return 解析结果；图块表没有编号 0 时为空
+     */
+    public Optional<ResolvedTile> defaultClearTile() {
+        return resolve(0);
+    }
+
+    /**
      * 粗糙底图块集节号，未知时为 {@code -1}。
      *
      * @return 节号

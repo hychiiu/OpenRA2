@@ -6,8 +6,16 @@ import java.util.Optional;
 /**
  * 按原版加载地图时的 LAT 规则，为沙地、绿地、粗糙和铺装底图块选择过渡模板。
  *
- * <p>先把地图里已经写下的连接块（CLAT）还原成对应的底图块集，再只对底图块查看四个对角方向的邻格：右上、右下、左下、左上分别对应掩码 1、2、4、8。若邻格需要连接，就改画对应的 CLAT
- * 模板，但保持本格的图块集节号不变，以免周围格子把过渡块当成另一种地面而连锁成棋盘格。
+ * <p>完整流程与游戏以及 ccmaps-net {@code FixTiles}
+ * 一致：先把地图里已经写下的连接块（CLAT）还原成对应的底图块集，并把那些格子的画面换成底图第一块模板；再只对底图块查看四个对角方向的邻格：右上、右下、左下、左上分别对应掩码
+ * 1、2、4、8。若邻格需要连接，就改画对应的 CLAT 模板，但保持本格的图块集节号不变，以免周围格子把过渡块当成另一种地面而连锁成棋盘格。掩码为 0
+ * 时保持还原后的底图，不再保留预写的连接块画面。
+ *
+ * <p>选模板时必须与游戏 {@code GetTileNumFromSet(clatSet, transitionTile)} 对齐：线性编号是该连接块集首块加上掩码值，对应从 1 起的文件序号
+ * {@code mask + 1}（例如掩码 1 画 {@code glat02}，掩码 15 画 {@code glat16}）。若误用 {@code mask}
+ * 本身当文件序号，整张过渡会偏一块，草皮边缘会留下菱形接缝。
+ *
+ * <p>本类的 {@link #transition} 只负责第二步的掩码选择。把连接块还原成底图画面由调用方在调用本方法之前完成。
  *
  * <p>绿地不与岸线或水桥连接。铺装不与铺装道路、隔离带或其他铺装零件连接。除此之外，底图块会与任何不同节号的邻格连接。
  */
@@ -76,7 +84,9 @@ public final class LandAutoTiling {
         if (mask == 0) {
             return Optional.empty();
         }
-        Optional<TheaterTilesets.ResolvedTile> tile = tilesets.resolveSetFile(clat, mask);
+        // 与 GetTileNumFromSet(clatSet, transitionTile) 相同：首块线性号 + 掩码 => 文件序号 mask+1。
+        int fileIndex = mask + 1;
+        Optional<TheaterTilesets.ResolvedTile> tile = tilesets.resolveSetFile(clat, fileIndex);
         if (tile.isEmpty()) {
             return Optional.empty();
         }

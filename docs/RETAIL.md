@@ -69,7 +69,7 @@ OpenRA2 可以在本机读取用户自备的尤里的复仇零售资源，用原
 ```bash
 # 默认跑放置场景、叠画原版侧边栏，并用原版美术导出 PNG
 ./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-place.png"
-./gradlew :openra2-tools:run --args="sim-png docs/previews/openra2-retail-path.png --scenario path --retail --sidebar --width 960 --height 720"
+./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-path.png --map RiverRam --scenario path"
 
 # 在任意 sim-png 场景上启用原版资源
 ./gradlew :openra2-tools:run --args="sim-png /tmp/openra2-retail-path.png --scenario path --retail"

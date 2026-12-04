@@ -56,7 +56,8 @@ final class LandAutoTilingTest {
                         tilesets.greenTile());
         assertTrue(choice.isPresent());
         assertEquals(tilesets.clearToGreenLat(), choice.get().setIndex());
-        assertEquals(1, choice.get().fileIndex());
+        // 掩码位 1（右上）=> GetTileNumFromSet(..., 1) => 文件序号 2（glat02）
+        assertEquals(2, choice.get().fileIndex());
     }
 
     @Test
@@ -71,7 +72,8 @@ final class LandAutoTilingTest {
                         tilesets.greenTile(),
                         tilesets.greenTile());
         assertTrue(choice.isPresent());
-        assertEquals(3, choice.get().fileIndex());
+        // 掩码 1|2=3 => 文件序号 4
+        assertEquals(4, choice.get().fileIndex());
     }
 
     @Test

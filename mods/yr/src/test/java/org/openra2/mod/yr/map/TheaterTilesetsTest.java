@@ -41,6 +41,7 @@ final class TheaterTilesetsTest {
         TheaterTilesets.ResolvedTile clear = tilesets.resolve(0).orElseThrow();
         assertEquals("clear01.tem", clear.entryName());
         assertFalse(clear.blocked());
+        assertEquals(clear, tilesets.defaultClearTile().orElseThrow());
         TheaterTilesets.ResolvedTile water = tilesets.resolve(1).orElseThrow();
         assertEquals("water01.tem", water.entryName());
         assertTrue(water.blocked());

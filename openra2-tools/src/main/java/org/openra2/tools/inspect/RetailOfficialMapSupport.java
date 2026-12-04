@@ -22,6 +22,7 @@ import org.openra2.assets.retail.RetailMapLocator;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.shp.ShpFile;
 import org.openra2.assets.tmp.TmpFile;
+import org.openra2.assets.tmp.TmpTile;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 import org.openra2.mod.yr.ini.IniDocument;
@@ -32,8 +33,10 @@ import org.openra2.mod.yr.map.IsoCoordinates;
 import org.openra2.mod.yr.map.MapSize;
 import org.openra2.mod.yr.map.TheaterProfile;
 import org.openra2.mod.yr.map.TheaterTilesets;
+import org.openra2.mod.yr.map.TileVariantLattice;
 import org.openra2.mod.yr.map.YrMapDocument;
 import org.openra2.mod.yr.map.YrMapReader;
+import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.MemorySceneAssets;
@@ -50,8 +53,27 @@ import org.openra2.sim.world.GridGameMap;
  */
 public final class RetailOfficialMapSupport {
 
-    /** 地形物件与覆层精灵的绘制深度。 */
+    /** 覆层（矿石、低桥、宝石等）主体的绘制深度。 */
     public static final int OBJECT_Z = 1;
+
+    /**
+     * 地形物件（树木、矿树等）主体的绘制深度，位于覆层之上。
+     *
+     * <p>原版和 ccmaps-net 先走覆层通道再画 {@code TerrainClass}：平坦覆层（桥面）z 抬升为 1，站立的地形物件为
+     * 12。若与覆层共用 {@link #OBJECT_Z}，画家算法会按画布锚点的 {@code sortY} 把更大的覆层画布画到树木前面。阴影仍走
+     * {@link #SHADOW_Z}，铺在地面。
+     */
+    public static final int TERRAIN_OBJECT_Z = 2;
+
+    /**
+     * 建筑主体的绘制深度，位于覆层之上。
+     *
+     * <p>原版和 ccmaps-net 在覆层与 {@code TerrainClass} 之后再画建筑（techno 通道的 BLDG）。IsleLand 低桥桥头的沙箱是
+     * {@code [Structures]} 里的 {@code CABHUT}（艺术图 {@code ctbhut.shp}），不是低桥端帽、也不是 {@code [Terrain]}
+     * 物件。若与覆层共用 {@link #OBJECT_Z}，180×120 桥面的画布锚点 {@code sortY} 大于小屋，会把最后几块木板盖到沙箱上。与
+     * {@link #TERRAIN_OBJECT_Z} 同层，树木与建筑之间仍按 {@code sortY} 排序；阴影仍走 {@link #SHADOW_Z}。
+     */
+    public static final int STRUCTURE_Z = TERRAIN_OBJECT_Z;
 
     /** 阴影精灵的绘制深度，保证画在物件之下、地形之上（地形走单独的通道）。 */
     public static final int SHADOW_Z = 0;
@@ -59,8 +81,24 @@ public final class RetailOfficialMapSupport {
     /** 原版把矿石覆层相对其他覆层再向下平移的屏幕像素。 */
     static final int TIBERIUM_SCREEN_OFFSET_Y = 3;
 
-    /** 矿树（{@code SpawnsTiberium}）相对单元格中心上移的屏幕像素。 */
-    static final int SPAWNS_TIBERIUM_SCREEN_OFFSET_Y = -16;
+    /**
+     * 矿树（{@code SpawnsTiberium}）相对单元格菱形顶点再向上平移的屏幕像素。
+     *
+     * <p>游戏 {@code TerrainClass::Draw_It} 把绘制点上移固定的 16 个 lepton（{@code drawpoint -= (0,16)}）。
+     * 在 30 像素高的 RA2 格子上，16 lepton 约为 1 屏幕像素（ccmaps-net 注明：TS 24 像素格为 4 像素，RA2 30
+     * 像素格为 1 像素）。这里的精灵锚点已经是菱形顶点，因此取 {@code -1}，而不是把 16 误当成屏幕像素。取 -16
+     * 时，RiverRam 西侧宝石田里的矿树会比官方高出约半格（官方顶边约 181，我们约 167）。
+     */
+    static final int SPAWNS_TIBERIUM_SCREEN_OFFSET_Y = -1;
+
+    /**
+     * 路面覆层相对单元格菱形再向下平移的屏幕像素，等于经典单元格高度的一半。
+     *
+     * <p>原版和 ccmaps-net 在规则 {@code Land=Road} 时把绘制点 {@code Offset.Y} 加上 {@code
+     * TileHeight/2}（{@link Camera#CLASSIC_TILE_HEIGHT} 为 30，因此是 15）。低桥 {@code LOBRDG*} 都标了 {@code
+     * Land=Road}。缺少这 15 像素时，桥头沙箱画在着陆件画布上沿，会被邻格大画布的桥面板端盖住。
+     */
+    static final int ROAD_OVERLAY_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
 
     /** 阴影帧使用的调色盘：把原版阴影索引画成深色，避免误用剧场调色盘里的亮色。 */
     public static final AssetId SHADOW_PALETTE_ID = AssetId.of(AssetKind.PAL, "openra2-shadow.pal");
@@ -225,7 +263,7 @@ public final class RetailOfficialMapSupport {
         List<String> loaded =
                 registerTemplates(library, assets, usedTemplates, profile, tilesets, templates);
         registerShadowPalette(assets);
-        ObjectPalette objects = loadMapObjects(library, assets, document, profile, grid);
+        ObjectPalette objects = loadMapObjects(library, assets, document, profile, grid, templates);
         CellPlacement[][] placements = new CellPlacement[grid.height()][grid.width()];
         int[] terrainIds = new int[grid.width() * grid.height()];
         int waterCells = 0;
@@ -282,7 +320,7 @@ public final class RetailOfficialMapSupport {
                 heightLevel[y][x] = visual.height;
             }
         }
-        holeFill(placements, setIndex, entryName, templates, tilesets, profile, grid);
+        holeFill(placements, setIndex, entryName, templates, tilesets, grid);
         OfficialTerrainJoins.LatCell[][] fine =
                 buildFineLayer(
                         document.size(),
@@ -293,8 +331,9 @@ public final class RetailOfficialMapSupport {
                         heightLevel,
                         halfCells,
                         templates);
-        fillFineHoles(fine, document.size(), tilesets, profile, templates);
+        fillFineHoles(fine, document.size(), tilesets, templates);
         OfficialTerrainJoins.applyLat(fine, tilesets, templates);
+        OfficialTerrainJoins.applyTileVariants(fine, templates, document.size().width());
         List<CellPlacement> halfPlacements =
                 writeFineLayer(
                         document.size(),
@@ -306,7 +345,13 @@ public final class RetailOfficialMapSupport {
                         heightLevel);
         List<CellPlacement> joinFaces =
                 OfficialTerrainJoins.cliffFaces(
-                        placements, entryName, subTiles, heightLevel, templates, document.size());
+                        placements,
+                        halfPlacements,
+                        entryName,
+                        subTiles,
+                        heightLevel,
+                        templates,
+                        document.size());
         List<CellPlacement> underlays =
                 OfficialTerrainJoins.underlays(
                         placements, halfPlacements, templates, tilesets, profile, document.size());
@@ -377,6 +422,9 @@ public final class RetailOfficialMapSupport {
     /**
      * 把 IsoMapPack5 单元格栅格化到全图 {@code Size} 矩形上，可玩区外的边框格只要包里有记录也会保留。
      *
+     * <p>游戏会先把整个矩形铺成线性编号 0 的空地（高度 0、子图块 0），再用包里的记录覆盖。压缩图通常省略这些高度 0 的 Clear；编号 {@code 0xFFFF}
+     * 也视为空地，但保留该记录写下的高度和子图块。本方法遵循同一约定，不再把缺格交给邻格投票。
+     *
      * @param document 地图
      * @param tilesets 图块表
      * @param records 记录
@@ -386,6 +434,13 @@ public final class RetailOfficialMapSupport {
             YrMapDocument document, TheaterTilesets tilesets, List<IsoMapCell> records) {
         MapSize size = document.size();
         CellVisual[][] cells = new CellVisual[size.height()][size.width()];
+        CellVisual clear = defaultClearVisual(tilesets);
+        for (int y = 0; y < size.height(); y++) {
+            for (int x = 0; x < size.width(); x++) {
+                cells[y][x] = clear;
+            }
+        }
+        int filled = 0;
         for (int i = 0; i < records.size(); i++) {
             IsoMapCell record = records.get(i);
             Optional<IsoCoordinates.CellIndex> index =
@@ -395,16 +450,7 @@ public final class RetailOfficialMapSupport {
             }
             IsoCoordinates.CellIndex cell = index.get();
             cells[cell.cellY()][cell.cellX()] = resolveVisual(tilesets, record);
-        }
-        int filled = 0;
-        for (int y = 0; y < size.height(); y++) {
-            for (int x = 0; x < size.width(); x++) {
-                if (cells[y][x] == null) {
-                    cells[y][x] = CellVisual.MISSING;
-                } else {
-                    filled++;
-                }
-            }
+            filled++;
         }
         if (filled == 0) {
             throw new IllegalStateException(document.sourceLabel() + " 的全图中没有有效地形单元格");
@@ -415,11 +461,16 @@ public final class RetailOfficialMapSupport {
     /**
      * 把一条 IsoMapPack5 记录解析为可绘制、可判定通行性的外观。
      *
+     * <p>编号 {@code 0xFFFF}（以及负编号）按游戏约定改用缺省空地，并保留记录中的高度和子图块。真正超出剧场图块表的编号仍视为缺失，不会冒充空地。
+     *
      * @param tilesets 图块表
      * @param record 记录
      * @return 外观
      */
     private static CellVisual resolveVisual(TheaterTilesets tilesets, IsoMapCell record) {
+        if (record.tileNumber() < 0 || record.tileNumber() == 0xFFFF) {
+            return clearVisual(tilesets, record.height(), record.subTile());
+        }
         Optional<TheaterTilesets.ResolvedTile> resolved = tilesets.resolve(record.tileNumber());
         if (resolved.isEmpty()) {
             return CellVisual.missing(record.height());
@@ -431,6 +482,35 @@ public final class RetailOfficialMapSupport {
                 record.subTile(),
                 tile.blocked(),
                 record.height());
+    }
+
+    /**
+     * 返回高度 0、子图块 0 的缺省空地外观，供矩形网格预铺使用。
+     *
+     * @param tilesets 图块表
+     * @return 外观，永不为 {@code null}
+     * @throws IllegalStateException 若图块表没有线性编号 0
+     */
+    private static CellVisual defaultClearVisual(TheaterTilesets tilesets) {
+        return clearVisual(tilesets, 0, 0);
+    }
+
+    /**
+     * 把缺省空地图块做成外观。
+     *
+     * @param tilesets 图块表
+     * @param height 高度
+     * @param subTile 子图块
+     * @return 外观，永不为 {@code null}
+     * @throws IllegalStateException 若图块表没有线性编号 0
+     */
+    private static CellVisual clearVisual(TheaterTilesets tilesets, int height, int subTile) {
+        TheaterTilesets.ResolvedTile tile =
+                tilesets.defaultClearTile()
+                        .orElseThrow(() -> new IllegalStateException("剧场图块表缺少线性编号 0 的缺省空地图块"));
+        int useSubTile = Math.max(0, subTile);
+        return new CellVisual(
+                tile.entryName(), tile.setIndex(), useSubTile, tile.blocked(), height);
     }
 
     /**
@@ -618,7 +698,7 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 把全图用到的 TMP 注册进场景资源表，并始终注册 clear 模板作为空洞回填。
+     * 把全图用到的 TMP 注册进场景资源表，并始终注册 clear 与 LAT 所需模板，供缺格还原和过渡绘制使用。
      *
      * @param library 库
      * @param assets 资源构建器
@@ -640,19 +720,51 @@ public final class RetailOfficialMapSupport {
         required.add("clear01" + profile.tileSuffix());
         List<String> loaded = new ArrayList<>();
         for (String name : required) {
-            Optional<RetailMixLibrary.LocatedEntry> found = library.find(name);
-            if (found.isEmpty()) {
-                if (used.contains(name)) {
-                    throw new IllegalStateException("找不到地形模板 " + name);
+            loadTemplate(library, assets, templates, loaded, name, used.contains(name));
+            // 同一条目的字母后缀变体（clear01a.tem 等）也要登记，供官方格网挑选。
+            for (char letter = 'a'; letter <= 'z'; letter++) {
+                String variant = TileVariantLattice.lettered(name, letter);
+                if (!loadTemplate(library, assets, templates, loaded, variant, false)) {
+                    break;
                 }
-                continue;
             }
-            TmpFile tmp = TmpFile.parse(AssetId.of(AssetKind.TMP, name), found.get().bytes());
-            assets.addTileset(tmp);
-            templates.put(name, tmp);
-            loaded.add(name);
         }
         return List.copyOf(loaded);
+    }
+
+    /**
+     * 从库中读取一个地形模板并登记到场景资源和模板表。
+     *
+     * @param library 库
+     * @param assets 场景资源
+     * @param templates 模板表
+     * @param loaded 已加载名字
+     * @param name 条目名
+     * @param required 缺失时是否抛错
+     * @return 若成功登记返回 {@code true}
+     */
+    private static boolean loadTemplate(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            Map<String, TmpFile> templates,
+            List<String> loaded,
+            String name,
+            boolean required) {
+        if (templates.containsKey(name)) {
+            return true;
+        }
+        Optional<RetailMixLibrary.LocatedEntry> found = library.find(name);
+        if (found.isEmpty()) {
+            if (required) {
+                throw new IllegalStateException("找不到地形模板 " + name);
+            }
+            return false;
+        }
+        TmpFile tmp = TmpFile.parse(AssetId.of(AssetKind.TMP, name), found.get().bytes());
+        assets.addTileset(tmp);
+        templates.put(name, tmp);
+        loaded.add(name);
+        return true;
     }
 
     /**
@@ -663,6 +775,7 @@ public final class RetailOfficialMapSupport {
      * @param document 地图
      * @param profile 剧场
      * @param grid 全图栅格，用于给覆层和地形物件附上所在格高度
+     * @param templates 已登记的 TMP，用于读取单元格 {@code RampType}/{@code slopeType} 供矿石坡面池挑选
      * @return 物件集合
      */
     private static ObjectPalette loadMapObjects(
@@ -670,7 +783,8 @@ public final class RetailOfficialMapSupport {
             MemorySceneAssets.Builder assets,
             YrMapDocument document,
             TheaterProfile profile,
-            TerrainGrid grid)
+            TerrainGrid grid,
+            Map<String, TmpFile> templates)
             throws IOException {
         IniDocument rules = loadMergedIni(library, "rules.ini", "rulesmd.ini");
         IniDocument art = loadMergedIni(library, "art.ini", "artmd.ini");
@@ -719,8 +833,14 @@ public final class RetailOfficialMapSupport {
                         frame = 0;
                     }
                     boolean tiberium = isEngineTiberium(type, typeName, rules);
+                    int rampType =
+                            tiberium
+                                    ? slopeTypeAt(grid, templates, document.size(), rx, ry)
+                                    : 0;
                     String imageName =
-                            tiberium ? tiberiumPoolImage(type, typeName, rules, rx, ry) : typeName;
+                            tiberium
+                                    ? tiberiumPoolImage(type, typeName, rules, rx, ry, rampType)
+                                    : typeName;
                     ResolvedSprite sprite =
                             resolveSprite(
                                     library,
@@ -734,6 +854,24 @@ public final class RetailOfficialMapSupport {
                     if (sprite == null) {
                         skipped++;
                         continue;
+                    }
+                    // 矿石/宝石：主体走池图，阴影仍取地图所存编号对应的 SHP（CellClass::Draw_Overlay_Shadow）。
+                    ResolvedSprite shadowSprite = sprite;
+                    if (tiberium) {
+                        String storedName = tiberiumStoredImage(type, typeName, rules);
+                        ResolvedSprite stored =
+                                resolveSprite(
+                                        library,
+                                        assets,
+                                        sprites,
+                                        loadedNames,
+                                        rules,
+                                        art,
+                                        profile,
+                                        storedName);
+                        if (stored != null) {
+                            shadowSprite = stored;
+                        }
                     }
                     overlayCells++;
                     float worldX = IsoCoordinates.worldX(rx, ry, document.size());
@@ -751,16 +889,20 @@ public final class RetailOfficialMapSupport {
                     if (tiberium) {
                         palette = RetailSceneAssets.OVERLAY_PALETTE_ID;
                         screenOffsetY = TIBERIUM_SCREEN_OFFSET_Y;
+                    } else {
+                        screenOffsetY = overlayLandScreenOffsetY(rules, typeName);
                     }
                     addObjectSprites(
                             placements,
                             worldX,
                             worldY,
                             sprite,
+                            shadowSprite,
                             frame,
                             elevation,
                             palette,
-                            screenOffsetY);
+                            screenOffsetY,
+                            OBJECT_Z);
                 }
             }
         }
@@ -806,7 +948,7 @@ public final class RetailOfficialMapSupport {
                 AssetId palette = RetailSceneAssets.TERRAIN_PALETTE_ID;
                 int screenOffsetY = 0;
                 if (isSpawnsTiberium(rules, typeName)) {
-                    // 矿树走单位调色盘，并把落点上移 16 像素，与游戏 TerrainClass::Draw_It 一致。
+                    // 矿树走单位调色盘，并把落点按 16 lepton（RA2 上为 1 像素）上移，与游戏 TerrainClass::Draw_It 一致。
                     palette = RetailSceneAssets.UNIT_PALETTE_ID;
                     screenOffsetY = SPAWNS_TIBERIUM_SCREEN_OFFSET_Y;
                 }
@@ -818,7 +960,8 @@ public final class RetailOfficialMapSupport {
                         0,
                         elevationAt(grid, worldX, worldY),
                         palette,
-                        screenOffsetY);
+                        screenOffsetY,
+                        TERRAIN_OBJECT_Z);
             }
         }
         loadStructures(
@@ -919,40 +1062,17 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 在同一世界坐标叠画可选的阴影帧和主体帧。
-     *
-     * <p>当精灵帧数为偶数时，后半段视为阴影：主体帧 {@code frame} 对应阴影帧 {@code frame + frameCount / 2}。这与温带树木（2
-     * 帧）和动画矿树（22 帧）的原版编排一致。
+     * 在同一世界坐标叠画可选的阴影帧和主体帧，并指定主体深度。
      *
      * @param placements 目标列表
      * @param worldX 世界 X
      * @param worldY 世界 Y
      * @param sprite 精灵
-     * @param frame 主体帧；覆层数据即帧号，该帧空白或越界时不绘制
-     * @param elevation 所在格的高度等级
-     */
-    private static void addObjectSprites(
-            List<SpritePlacement> placements,
-            float worldX,
-            float worldY,
-            ResolvedSprite sprite,
-            int frame,
-            int elevation,
-            AssetId palette) {
-        addObjectSprites(placements, worldX, worldY, sprite, frame, elevation, palette, 0);
-    }
-
-    /**
-     * 在同一世界坐标叠画可选的阴影帧和主体帧，并可附加屏幕 Y 偏移。
-     *
-     * @param placements 目标列表
-     * @param worldX 世界 X
-     * @param worldY 世界 Y
-     * @param sprite 精灵
-     * @param frame 主体帧；覆层数据即帧号，该帧空白或越界时不绘制
+     * @param frame 主体帧；该帧空白或越界时不绘制
      * @param elevation 所在格的高度等级
      * @param palette 调色盘
-     * @param screenOffsetY 画布中心对齐菱形顶点之后再向下平移的屏幕像素；矿石为 3，其余为 0
+     * @param screenOffsetY 画布中心对齐菱形顶点之后再向下平移的屏幕像素
+     * @param bodyZ 主体绘制深度
      */
     private static void addObjectSprites(
             List<SpritePlacement> placements,
@@ -962,18 +1082,61 @@ public final class RetailOfficialMapSupport {
             int frame,
             int elevation,
             AssetId palette,
-            int screenOffsetY) {
-        ShpFile shp = sprite.file;
-        int body = resolveBodyFrame(shp, frame);
+            int screenOffsetY,
+            int bodyZ) {
+        addObjectSprites(
+                placements,
+                worldX,
+                worldY,
+                sprite,
+                sprite,
+                frame,
+                elevation,
+                palette,
+                screenOffsetY,
+                bodyZ);
+    }
+
+    /**
+     * 在同一世界坐标叠画可选的阴影帧和主体帧；阴影可来自另一张 SHP。
+     *
+     * <p>原版 {@code CellClass::Draw_Overlay_Shadow} 对矿石读的是地图存档编号对应的覆层图，而主体来自坐标池图。多数 {@code
+     * tib*.tem}/{@code gem*.tem} 的后半段阴影帧是空的，因此观感往往不变，但仍按引擎规则分开取图。
+     *
+     * @param placements 目标列表
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @param bodySprite 主体精灵（池图）
+     * @param shadowSprite 阴影精灵（所存编号图）；不得为 {@code null}
+     * @param frame 主体帧；覆层数据即帧号，该帧空白或越界时不绘制
+     * @param elevation 所在格的高度等级
+     * @param palette 调色盘
+     * @param screenOffsetY 画布中心对齐菱形顶点之后再向下平移的屏幕像素；矿石为 3，其余为 0
+     * @param bodyZ 主体绘制深度；覆层为 {@link #OBJECT_Z}，地形物件为 {@link #TERRAIN_OBJECT_Z}，建筑为 {@link #STRUCTURE_Z}
+     */
+    private static void addObjectSprites(
+            List<SpritePlacement> placements,
+            float worldX,
+            float worldY,
+            ResolvedSprite bodySprite,
+            ResolvedSprite shadowSprite,
+            int frame,
+            int elevation,
+            AssetId palette,
+            int screenOffsetY,
+            int bodyZ) {
+        ShpFile bodyShp = bodySprite.file;
+        int body = resolveBodyFrame(bodyShp, frame);
         if (body < 0) {
             return;
         }
+        ShpFile shadowShp = shadowSprite.file;
         int shadow = -1;
-        if ((shp.frameCount() & 1) == 0 && shp.frameCount() >= 2) {
-            int half = shp.frameCount() / 2;
+        if ((shadowShp.frameCount() & 1) == 0 && shadowShp.frameCount() >= 2) {
+            int half = shadowShp.frameCount() / 2;
             if (body < half) {
                 int candidate = body + half;
-                if (candidate < shp.frameCount() && !shp.isBlank(candidate)) {
+                if (candidate < shadowShp.frameCount() && !shadowShp.isBlank(candidate)) {
                     shadow = candidate;
                 }
             }
@@ -983,7 +1146,7 @@ public final class RetailOfficialMapSupport {
                     new SpritePlacement(
                             worldX,
                             worldY,
-                            shp.id(),
+                            shadowShp.id(),
                             shadow,
                             SHADOW_Z,
                             SHADOW_PALETTE_ID,
@@ -994,12 +1157,36 @@ public final class RetailOfficialMapSupport {
                 new SpritePlacement(
                         worldX,
                         worldY,
-                        shp.id(),
+                        bodyShp.id(),
                         body,
-                        OBJECT_Z,
+                        bodyZ,
                         palette,
                         elevation,
                         screenOffsetY));
+    }
+
+    /**
+     * 按规则里的 {@code Land} 给出覆层的屏幕 Y 偏移。
+     *
+     * <p>对齐 ccmaps-net {@code Drawable.LoadFromRules}：{@code Land=Road} 时 {@code Offset.Y += TileHeight / 2}。矿石走单独的 +3，不走本方法。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @param typeName 覆层类型名
+     * @return 向下的屏幕像素；无特殊路面时为 0
+     */
+    private static int overlayLandScreenOffsetY(IniDocument rules, String typeName) {
+        if (rules == null || typeName == null || typeName.isBlank()) {
+            return 0;
+        }
+        Optional<IniSection> section = rules.section(typeName);
+        if (section.isEmpty()) {
+            return 0;
+        }
+        String land = section.get().get("Land").orElse("").strip();
+        if (land.equalsIgnoreCase("Road")) {
+            return ROAD_OVERLAY_SCREEN_OFFSET_Y;
+        }
+        return 0;
     }
 
     /**
@@ -1077,12 +1264,14 @@ public final class RetailOfficialMapSupport {
     /**
      * 判断该覆层在引擎里是否按矿石或宝石绘制。
      *
-     * <p>游戏在画覆层时用固定的编号区间识别矿种，而不是只看规则里的类型名。红色警戒 2 与尤里的复仇里矿石（Riparius）是 102–121，宝石是 28–39，另外两类是
-     * 127–146 与 147–166。单元格上的覆层数据是生长阶段（0–11）。IsleLand 上大片金黄矿区的编号落在 102 一段；规则表虽把 102 写成 {@code
-     * LOBRDG26}，但数据形态是矿石密度，官方渲染也按矿石池画出。规则里标了 {@code Tiberium=yes} 的条目（例如 {@code TIB3_19}）同样按矿石处理。
+     * <p>游戏在画覆层时用固定的编号区间识别矿种，而不是只看规则里的类型名。这些编号是 {@code OverlayTypes}
+     * 有序表的下标（{@code GetDrawable(id)}），不是 INI 键值本身：YR 表从键 1 起编且中间有空洞，因此下标 102 对应 {@code
+     * TIB01}，而下标 27 对应 {@code GEM01}。硬编码区间与 ccmaps-net / {@code CellClass} 一致：矿石（Riparius）102–121，宝石（Cruentus）27–38，另两类
+     * 127–146 与 147–166。单元格 {@code OverlayData} 是生长阶段（0–11）。地图常把整片矿区都写成区间下限（IsleLand 的 102、RiverRam
+     * 的宝石 27）；绘制时再按坐标池与坡度换图。规则里标了 {@code Tiberium=yes} 的条目同样按矿石处理。
      *
-     * @param typeId 覆层类型编号
-     * @param typeName 类型名
+     * @param typeId 覆层类型编号（有序表下标）
+     * @param typeName 按有序表下标查到的类型名（仅作规则回退）
      * @param rules 规则文档，可为 {@code null}
      * @return 若应按矿石或宝石绘制返回 {@code true}
      */
@@ -1100,8 +1289,9 @@ public final class RetailOfficialMapSupport {
         return typeId >= 102 && typeId <= 121;
     }
 
+    /** 与 ccmaps {@code Ra2MinIdCruentus}/{@code Ra2MaxIdCruentus} 一致：下标 27–38 → GEM01–GEM12。 */
     private static boolean isCruentusId(int typeId) {
-        return typeId >= 28 && typeId <= 39;
+        return typeId >= 27 && typeId <= 38;
     }
 
     private static boolean isViniferaId(int typeId) {
@@ -1113,31 +1303,50 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 为矿石或宝石选择池中的图像名。平坦格按 {@code (rx * ry) % 12} 在 12 张池图里取一张；图块本身只用来区分矿种，不直接决定画面。
+     * 为矿石或宝石选择池中的图像名，对齐 {@code SpecialOverlays.GetPooledDrawId}。
+     *
+     * <p>平坦格：{@code min + (rx * ry) % 12} 对应 12 张平地池图。完整四向坡（TMP {@code RampType}/{@code slopeType} 为
+     * 1–4）且该矿种带 8 张坡面图时：{@code min + 12 + (rx * ry) % 2 + (ramp - 1) * 2}，即矿石的 TIB13–TIB20。宝石池只有 12
+     * 张，没有坡面件。地图存档编号只用来区分矿种；画面不直接使用它。
      *
      * @param typeId 覆层类型编号
      * @param typeName 类型名
      * @param rules 规则文档，可为 {@code null}
      * @param isoX 等距 X
      * @param isoY 等距 Y
+     * @param rampType 所在格 TMP 的坡型；0 表示平地
      * @return 逻辑图像名，永不为 {@code null}
      */
     private static String tiberiumPoolImage(
-            int typeId, String typeName, IniDocument rules, int isoX, int isoY) {
-        int index = (isoX * isoY) % 12 + 1;
+            int typeId, String typeName, IniDocument rules, int isoX, int isoY, int rampType) {
+        String prefix = null;
+        int poolSize = 0;
         if (isRipariusId(typeId)) {
-            return "TIB" + twoDigits(index);
+            prefix = "TIB";
+            poolSize = 20; // 12 平地 + 8 坡面
+        } else if (isCruentusId(typeId)) {
+            prefix = "GEM";
+            poolSize = 12;
+        } else if (isViniferaId(typeId)) {
+            prefix = "TIB2_";
+            poolSize = 20;
+        } else if (isAboreusId(typeId)) {
+            prefix = "TIB3_";
+            poolSize = 20;
         }
-        if (isCruentusId(typeId)) {
-            return "GEM" + twoDigits(index);
+        if (prefix != null) {
+            int numImages = Math.min(12, poolSize);
+            int numSlopes = poolSize - numImages;
+            int cellProduct = isoX * isoY;
+            int index;
+            if (rampType >= 1 && rampType <= 4 && numSlopes >= 8) {
+                index = numImages + Math.floorMod(cellProduct, 2) + (rampType - 1) * 2 + 1;
+            } else {
+                index = Math.floorMod(cellProduct, numImages) + 1;
+            }
+            return prefix + twoDigits(index);
         }
-        if (isViniferaId(typeId)) {
-            return "TIB2_" + twoDigits(index);
-        }
-        if (isAboreusId(typeId)) {
-            return "TIB3_" + twoDigits(index);
-        }
-        if (rules != null) {
+        if (rules != null && typeName != null && !typeName.isBlank()) {
             Optional<IniSection> section = rules.section(typeName);
             if (section.isPresent()) {
                 String image = section.get().get("Image").orElse("").strip();
@@ -1147,6 +1356,81 @@ public final class RetailOfficialMapSupport {
             }
         }
         return typeName;
+    }
+
+    /**
+     * 地图所存矿石/宝石编号对应的 SHP 名（阴影来源），对齐 {@code OverlayTypes} 有序表下标到 TIB/GEM 文件。
+     *
+     * @param typeId 覆层类型编号
+     * @param typeName 类型名回退
+     * @param rules 规则文档
+     * @return 逻辑图像名
+     */
+    private static String tiberiumStoredImage(int typeId, String typeName, IniDocument rules) {
+        if (isRipariusId(typeId)) {
+            return "TIB" + twoDigits(typeId - 102 + 1);
+        }
+        if (isCruentusId(typeId)) {
+            return "GEM" + twoDigits(typeId - 27 + 1);
+        }
+        if (isViniferaId(typeId)) {
+            return "TIB2_" + twoDigits(typeId - 127 + 1);
+        }
+        if (isAboreusId(typeId)) {
+            return "TIB3_" + twoDigits(typeId - 147 + 1);
+        }
+        if (rules != null && typeName != null && !typeName.isBlank()) {
+            Optional<IniSection> section = rules.section(typeName);
+            if (section.isPresent()) {
+                String image = section.get().get("Image").orElse("").strip();
+                if (!image.isEmpty()) {
+                    return image;
+                }
+            }
+        }
+        return typeName == null ? "" : typeName;
+    }
+
+    /**
+     * 读取等距覆层格落到的矩形单元格上 TMP 的 {@code slopeType}（即原版 RampType）。
+     *
+     * @param grid 地形栅格
+     * @param templates 已加载 TMP
+     * @param size 地图尺寸
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @return 坡型；无法解析时为 0
+     */
+    private static int slopeTypeAt(
+            TerrainGrid grid,
+            Map<String, TmpFile> templates,
+            MapSize size,
+            int isoX,
+            int isoY) {
+        if (templates == null || templates.isEmpty()) {
+            return 0;
+        }
+        Optional<IsoCoordinates.CellIndex> rect = IsoCoordinates.toRect(isoX, isoY, size);
+        if (rect.isEmpty()) {
+            return 0;
+        }
+        int cellX = rect.get().cellX();
+        int cellY = rect.get().cellY();
+        if (!grid.contains(cellX, cellY)) {
+            return 0;
+        }
+        CellVisual visual = grid.visual(cellX, cellY);
+        if (visual.entryName == null) {
+            return 0;
+        }
+        TmpFile tmp = templates.get(visual.entryName);
+        if (tmp == null || tmp.tilesX() <= 0) {
+            return 0;
+        }
+        int column = visual.subTile % tmp.tilesX();
+        int row = visual.subTile / tmp.tilesX();
+        Optional<TmpTile> tile = tmp.tileAt(column, row);
+        return tile.map(TmpTile::slopeType).orElse(0);
     }
 
     /**
@@ -1260,7 +1544,9 @@ public final class RetailOfficialMapSupport {
                         sprite,
                         0,
                         elevation,
-                        RetailSceneAssets.UNIT_PALETTE_ID);
+                        RetailSceneAssets.UNIT_PALETTE_ID,
+                        0,
+                        STRUCTURE_Z);
             }
         }
     }
@@ -1351,7 +1637,13 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 从 {@code [OverlayTypes]} 读取类型编号到名称的对照。
+     * 从 {@code [OverlayTypes]} 按有序表下标建立编号到名称的对照。
+     *
+     * <p>游戏和 ccmaps-net 用 {@code OverlayTypes} 有序表的下标做 {@code GetDrawable(id)}，不是 INI
+     * 键。YR 表从键 1 起编，且中间缺 40–41、183 等键，因此键 77 才是 {@code LOBRDG01}，而下标 74
+     * 才对应地图 OverlayPack 里的 74。按键查找会把 IsleLand 的木桥画成货盘或错位的桥段。下标 27 是
+     * {@code GEM01}、102 是 {@code TIB01}，与矿石硬编码区间一致。空值条目跳过，不按键号补洞，对齐
+     * {@code ObjectCollection} 按 {@code OrderedEntries} 依次 {@code AddObject}。
      *
      * @param rules 规则文档，可为 {@code null}
      * @return 对照表，永不为 {@code null}
@@ -1366,17 +1658,14 @@ public final class RetailOfficialMapSupport {
             return names;
         }
         List<String> keys = section.get().keyNames();
+        int index = 0;
         for (int i = 0; i < keys.size(); i++) {
-            String key = keys.get(i);
-            try {
-                int id = Integer.parseInt(key);
-                String name = section.get().get(key).orElse("").strip();
-                if (!name.isEmpty()) {
-                    names.put(id, name);
-                }
-            } catch (NumberFormatException ignored) {
-                // 跳过不能解析为编号的键。
+            String name = section.get().get(keys.get(i)).orElse("").strip();
+            if (name.isEmpty()) {
+                continue;
             }
+            names.put(index, name);
+            index++;
         }
         return names;
     }
@@ -1626,23 +1915,28 @@ public final class RetailOfficialMapSupport {
     }
 
     /**
-     * 按官方间距补上显示网格里空着的有效槽位，避免陆地或水面留下规则空洞。
+     * 把显示网格上尚无 IsoMapPack 记录的官方槽位填成缺省空地。
+     *
+     * <p>这些槽位与矩形网格里被省略的高度 0 Clear 是同一类缺省格，应当使用线性编号 0、高度 0，而不是按邻格投票填沙或填水。坡道或落差处钻石未铺满而露出的空隙，仍由 {@link
+     * OfficialTerrainJoins#underlays} 用邻格底图垫上，不在这里处理。
      *
      * @param fine 显示网格
      * @param size 地图尺寸
      * @param tilesets 图块表
-     * @param profile 剧场
      * @param templates 已登记模板
      */
     private static void fillFineHoles(
             OfficialTerrainJoins.LatCell[][] fine,
             MapSize size,
             TheaterTilesets tilesets,
-            TheaterProfile profile,
             Map<String, TmpFile> templates) {
-        String clearName = "clear01" + profile.tileSuffix();
-        int[] dx = {1, 1, -1, -1, 2, -2, 0, 0};
-        int[] dy = {1, -1, 1, -1, 0, 0, 2, -2};
+        TheaterTilesets.ResolvedTile clear =
+                tilesets.defaultClearTile()
+                        .orElseThrow(() -> new IllegalStateException("剧场图块表缺少线性编号 0 的缺省空地图块"));
+        TmpFile tmp = templates.get(clear.entryName());
+        if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+            throw new IllegalStateException("缺省空地模板 " + clear.entryName() + " 未登记或没有可用子图块");
+        }
         for (int rawY = 0; rawY < fine.length; rawY++) {
             for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
                 if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
@@ -1652,141 +1946,18 @@ public final class RetailOfficialMapSupport {
                 if (existing != null && existing.entryName != null) {
                     continue;
                 }
-                int[] neighborSets = new int[8];
-                String[] neighborEntries = new String[8];
-                int height = 0;
-                int heightCount = 0;
-                for (int i = 0; i < 8; i++) {
-                    int nx = rawX + dx[i];
-                    int ny = rawY + dy[i];
-                    if (ny < 0
-                            || nx < 0
-                            || ny >= fine.length
-                            || nx >= fine[ny].length
-                            || fine[ny][nx] == null
-                            || fine[ny][nx].setIndex < 0) {
-                        neighborSets[i] = -1;
-                        neighborEntries[i] = null;
-                    } else {
-                        neighborSets[i] = fine[ny][nx].setIndex;
-                        neighborEntries[i] = fine[ny][nx].entryName;
-                        height += fine[ny][nx].height;
-                        heightCount++;
-                    }
-                }
-                String name =
-                        OfficialTerrainJoins.holeFillTemplate(
-                                        tilesets, profile, neighborSets, neighborEntries)
-                                .orElse(clearName);
-                TmpFile tmp = templates.get(name);
-                int useSet = -1;
-                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
-                    name = clearName;
-                    tmp = templates.get(name);
-                    if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
-                        continue;
-                    }
-                    useSet = tilesets.clearTile();
-                } else {
-                    useSet = setIndexOfName(tilesets, name);
-                }
-                int cellHeight = heightCount == 0 ? 0 : height / heightCount;
                 fine[rawY][rawX] =
                         new OfficialTerrainJoins.LatCell(
                                 IsoCoordinates.worldXFromRaw(rawX, rawY),
                                 IsoCoordinates.worldYFromRaw(rawX, rawY),
-                                useSet,
-                                name,
+                                clear.setIndex(),
+                                clear.entryName(),
                                 0,
-                                cellHeight,
                                 0,
-                                0);
-            }
-        }
-        replaceInlandWaterHoles(fine, size, tilesets, templates);
-    }
-
-    /**
-     * 把四周等距邻格都是陆地、自身却是水面的格子改回邻格地面。矩形邻格误判会把岛上 65535 空洞填成水面，官方同位置是沙地或草地。
-     *
-     * @param fine 显示网格
-     * @param size 地图尺寸
-     * @param tilesets 图块表
-     * @param templates 模板
-     */
-    private static void replaceInlandWaterHoles(
-            OfficialTerrainJoins.LatCell[][] fine,
-            MapSize size,
-            TheaterTilesets tilesets,
-            Map<String, TmpFile> templates) {
-        int[] dx = {1, 1, -1, -1, 2, -2, 0, 0};
-        int[] dy = {1, -1, 1, -1, 0, 0, 2, -2};
-        for (int rawY = 0; rawY < fine.length; rawY++) {
-            for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
-                if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
-                    continue;
-                }
-                OfficialTerrainJoins.LatCell existing = fine[rawY][rawX];
-                if (existing == null
-                        || existing.entryName == null
-                        || !isWaterTileName(existing.entryName)) {
-                    continue;
-                }
-                String landName = null;
-                int landSet = -1;
-                boolean waterNeighbor = false;
-                for (int i = 0; i < 8; i++) {
-                    int nx = rawX + dx[i];
-                    int ny = rawY + dy[i];
-                    if (ny < 0
-                            || nx < 0
-                            || ny >= fine.length
-                            || nx >= fine[ny].length
-                            || fine[ny][nx] == null
-                            || fine[ny][nx].entryName == null) {
-                        continue;
-                    }
-                    OfficialTerrainJoins.LatCell neighbor = fine[ny][nx];
-                    if (isWaterTileName(neighbor.entryName)) {
-                        waterNeighbor = true;
-                        break;
-                    }
-                    if (landName == null) {
-                        landName = neighbor.entryName;
-                        landSet = neighbor.setIndex;
-                    }
-                }
-                if (waterNeighbor || landName == null) {
-                    continue;
-                }
-                TmpFile tmp = templates.get(landName);
-                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
-                    continue;
-                }
-                int useSet = landSet >= 0 ? landSet : setIndexOfName(tilesets, landName);
-                fine[rawY][rawX] =
-                        new OfficialTerrainJoins.LatCell(
-                                existing.worldX,
-                                existing.worldY,
-                                useSet,
-                                landName,
-                                0,
-                                existing.height,
                                 0,
                                 0);
             }
         }
-    }
-
-    /**
-     * 判断条目是否为水面图块（不含岸线、水桥或水崖）。
-     *
-     * @param name 条目名
-     * @return 若是水面返回 {@code true}
-     */
-    private static boolean isWaterTileName(String name) {
-        String lower = name.toLowerCase(Locale.ROOT);
-        return lower.startsWith("water");
     }
 
     /**
@@ -1856,11 +2027,15 @@ public final class RetailOfficialMapSupport {
     private record HalfCell(int rawX, int rawY, float worldX, float worldY, CellVisual visual) {}
 
     /**
-     * 用 clear 模板填上没有画到的格子，避免全图出现背景色镂空。
+     * 把矩形网格上仍未绑定模板的格子填成缺省空地。
+     *
+     * <p>栅格化阶段已经按游戏约定预铺了 Clear。这里只处理模板未能登记、因而还没有 {@link CellPlacement} 的残留格，不再按邻格猜测沙地或水面。
      *
      * @param placements 单元格阵列
+     * @param setIndex 节号
+     * @param entryName 条目名
      * @param templates 已注册模板
-     * @param profile 剧场
+     * @param tilesets 图块表
      * @param grid 全图栅格，用于保留该格原有高度
      */
     private static void holeFill(
@@ -1869,87 +2044,33 @@ public final class RetailOfficialMapSupport {
             String[][] entryName,
             Map<String, TmpFile> templates,
             TheaterTilesets tilesets,
-            TheaterProfile profile,
             TerrainGrid grid) {
-        String clearName = "clear01" + profile.tileSuffix();
-        int[] dx = {-1, 0, 1, -1, 1, -1, 0, 1};
-        int[] dy = {-1, -1, -1, 0, 0, 1, 1, 1};
+        TheaterTilesets.ResolvedTile clear =
+                tilesets.defaultClearTile()
+                        .orElseThrow(() -> new IllegalStateException("剧场图块表缺少线性编号 0 的缺省空地图块"));
+        TmpFile tmp = templates.get(clear.entryName());
+        if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
+            throw new IllegalStateException("缺省空地模板 " + clear.entryName() + " 未登记或没有可用子图块");
+        }
         for (int y = 0; y < placements.length; y++) {
             for (int x = 0; x < placements[y].length; x++) {
                 if (placements[y][x] != null) {
                     continue;
                 }
-                int[] neighborSets = new int[8];
-                String[] neighborEntries = new String[8];
-                for (int i = 0; i < 8; i++) {
-                    int nx = x + dx[i];
-                    int ny = y + dy[i];
-                    if (ny < 0
-                            || nx < 0
-                            || ny >= placements.length
-                            || nx >= placements[ny].length
-                            || setIndex[ny][nx] < 0) {
-                        neighborSets[i] = -1;
-                        neighborEntries[i] = null;
-                    } else {
-                        neighborSets[i] = setIndex[ny][nx];
-                        neighborEntries[i] = entryName[ny][nx];
-                    }
-                }
-                String name =
-                        OfficialTerrainJoins.holeFillTemplate(
-                                        tilesets, profile, neighborSets, neighborEntries)
-                                .orElse(clearName);
-                TmpFile tmp = templates.get(name);
-                int useSet = -1;
-                if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
-                    name = clearName;
-                    tmp = templates.get(name);
-                    if (tmp == null || tmp.tileAt(0, 0).isEmpty()) {
-                        continue;
-                    }
-                    useSet = tilesets.clearTile();
-                } else {
-                    useSet = setIndexOfName(tilesets, name);
-                }
                 placements[y][x] =
                         new CellPlacement(
                                 x,
                                 y,
-                                AssetId.of(AssetKind.TMP, name),
+                                AssetId.of(AssetKind.TMP, clear.entryName()),
                                 0,
                                 0,
                                 0,
                                 RetailSceneAssets.TERRAIN_PALETTE_ID,
                                 grid.visual(x, y).height);
-                entryName[y][x] = name;
-                setIndex[y][x] = useSet;
+                entryName[y][x] = clear.entryName();
+                setIndex[y][x] = clear.setIndex();
             }
         }
-    }
-
-    /**
-     * 根据已解析的条目名反查图块集节号。
-     *
-     * @param tilesets 图块表
-     * @param name 条目名
-     * @return 节号；找不到时为 {@code -1}
-     */
-    private static int setIndexOfName(TheaterTilesets tilesets, String name) {
-        for (int i = 0; i < tilesets.setCount(); i++) {
-            Optional<TheaterTilesets.TileSet> maybe = tilesets.set(i);
-            if (maybe.isEmpty() || maybe.get().tilesInSet() <= 0) {
-                continue;
-            }
-            TheaterTilesets.TileSet set = maybe.get();
-            for (int file = 1; file <= set.tilesInSet(); file++) {
-                Optional<TheaterTilesets.ResolvedTile> resolved = tilesets.resolveSetFile(i, file);
-                if (resolved.isPresent() && resolved.get().entryName().equals(name)) {
-                    return i;
-                }
-            }
-        }
-        return -1;
     }
 
     /** 全图栅格。 */
@@ -2031,8 +2152,6 @@ public final class RetailOfficialMapSupport {
 
     /** 一格的视觉、通行性与高度。 */
     private static final class CellVisual {
-        private static final CellVisual MISSING = missing(0);
-
         private final String entryName;
         private final int setIndex;
         private final int subTile;

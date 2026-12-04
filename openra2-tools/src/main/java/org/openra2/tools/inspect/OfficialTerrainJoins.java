@@ -18,6 +18,7 @@ import org.openra2.mod.yr.map.LandAutoTiling;
 import org.openra2.mod.yr.map.MapSize;
 import org.openra2.mod.yr.map.TheaterProfile;
 import org.openra2.mod.yr.map.TheaterTilesets;
+import org.openra2.mod.yr.map.TileVariantLattice;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.RetailSceneAssets;
 
@@ -207,16 +208,6 @@ final class OfficialTerrainJoins {
         return Optional.ofNullable(fallback);
     }
 
-    /**
-     * 按官方 LAT 规则重算过渡：先把连接块还原成底图块，再只对底图块按四个对角邻格改画过渡模板，且不改写节号。
-     *
-     * @param placements 主放置栅格
-     * @param setIndex 与栅格对齐的图块集节号，空洞为 {@code -1}
-     * @param tilesets 图块表
-     * @param templates 已登记模板
-     * @param width 宽
-     * @param height 高
-     */
     /** 显示网格上的一格地形，包含整数格和等距奇偶半格。 */
     static final class LatCell {
         /** 世界 X，可落在半格。 */
@@ -276,8 +267,13 @@ final class OfficialTerrainJoins {
     }
 
     /**
-     * 按官方 LAT 规则在完整显示网格上重算过渡：先把连接块的节号还原成对应底图块，以便邻格判断连接关系，但保留格子上已经写下的连接块画面（例如温带 {@code glat}
-     * 的黄绿斑）。再只对底图块按四个对角邻格改画过渡模板，且不改写节号。没有对上过渡的格子继续画原来的连接块，避免把岛上成片的斑块抹成单一底图。
+     * 按官方 LAT 规则在完整显示网格上重算过渡。
+     *
+     * <p>与游戏加载以及 ccmaps-net {@code FixTiles} 相同，分两步。先把所有连接块（CLAT）的节号还原成对应底图块，并把画面换成该底图集的第一块模板（例如温带
+     * {@code green01}）。地图里预写的 {@code glat}
+     * 等连接块只是编辑器留下的过渡，不能当作最终画面保留，否则草皮边缘会留下方块状色块。再对每个底图块查看显示网格上的四个对角邻格（右上、右下、左下、左上，掩码
+     * 1、2、4、8）；若需要连接，则只改画对应的 CLAT 过渡模板（文件序号为 {@code mask + 1}，与游戏 {@code GetTileNumFromSet}
+     * 一致），不改写节号，以免邻格把过渡块当成另一种地面而连锁。掩码为 0 的格子保持刚还原的底图画面。
      *
      * @param fine 以原始显示坐标索引的网格，空洞为 {@code null}
      * @param tilesets 图块表
@@ -293,8 +289,9 @@ final class OfficialTerrainJoins {
                 if (cell == null || !LandAutoTiling.isClat(tilesets, cell.setIndex)) {
                     continue;
                 }
-                // 只改节号：邻格仍把本格当成底图，但画面保留地图写下的连接块（黄绿斑等）。
-                cell.setIndex = LandAutoTiling.latSet(tilesets, cell.setIndex);
+                int baseSet = LandAutoTiling.latSet(tilesets, cell.setIndex);
+                // 节号与画面一并还原成底图，与官方先拆掉 CLAT 再重算过渡一致。
+                replaceLatCell(cell, templates, tilesets, baseSet, 1, true);
             }
         }
         for (int y = 0; y < height; y++) {
@@ -321,6 +318,50 @@ final class OfficialTerrainJoins {
                         choice.get().setIndex(),
                         choice.get().fileIndex(),
                         false);
+            }
+        }
+    }
+
+    /**
+     * 按官方变体格网改写显示网格上每一格的模板文件名。同一条目若有字母后缀变体（例如 {@code
+     * clear01a.tem}），则按该格等距坐标挑选，避免整片草皮都盖同一张底图而显出方块接缝。应在 {@link #applyLat} 之后调用，以便过渡块与底图都使用对应变体。
+     *
+     * @param fine 显示网格
+     * @param templates 已登记模板，须包含已加载的字母后缀变体
+     * @param mapWidth 地图 {@code Size} 宽度，用于把显示坐标还原为等距坐标
+     */
+    static void applyTileVariants(LatCell[][] fine, Map<String, TmpFile> templates, int mapWidth) {
+        int height = fine.length;
+        int width = height == 0 ? 0 : fine[0].length;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                LatCell cell = fine[y][x];
+                if (cell == null || cell.entryName == null) {
+                    continue;
+                }
+                String base = TileVariantLattice.unsuffixed(cell.entryName);
+                int isoX = (x + y) / 2 + 1;
+                int isoY = y - isoX + mapWidth + 1;
+                TmpFile tmp = templates.get(base);
+                if (tmp != null && tmp.tilesX() > 0 && tmp.tilesY() > 0 && cell.subTile != 0) {
+                    int originX =
+                            TileVariantLattice.originIsoX(
+                                    isoX, isoY, cell.subTile, tmp.tilesX(), tmp.tilesY());
+                    int originY =
+                            TileVariantLattice.originIsoY(
+                                    isoX, isoY, cell.subTile, tmp.tilesX(), tmp.tilesY());
+                    isoX = originX;
+                    isoY = originY;
+                }
+                String chosen = TileVariantLattice.choose(base, isoX, isoY, templates);
+                if (chosen.equals(cell.entryName)) {
+                    continue;
+                }
+                TmpFile chosenTmp = templates.get(chosen);
+                if (chosenTmp == null || chosenTmp.tileAt(cell.column, cell.row).isEmpty()) {
+                    continue;
+                }
+                cell.entryName = chosen;
             }
         }
     }
@@ -381,6 +422,7 @@ final class OfficialTerrainJoins {
      * 在高度落差处补全官方悬崖或坡道模板里缺失的立面子图块，使图块自带的附加图形能画在正确的低格上。邻格在地图外时同样补上附加图形。不再把低格加贴 1×1 侧面当作主要做法。
      *
      * @param placements 主放置栅格
+     * @param halves 半格放置（显示网格奇偶格），不得为 {@code null}
      * @param entryName 条目名栅格，空洞为 {@code null}
      * @param subTile 子图块编号栅格
      * @param heightLevel 高度栅格
@@ -390,6 +432,7 @@ final class OfficialTerrainJoins {
      */
     static List<CellPlacement> cliffFaces(
             CellPlacement[][] placements,
+            List<CellPlacement> halves,
             String[][] entryName,
             int[][] subTile,
             int[][] heightLevel,
@@ -399,10 +442,24 @@ final class OfficialTerrainJoins {
         int height = size.height();
         boolean[][] covered = new boolean[height][width];
         markExistingFaces(placements, templates, covered);
-        List<CellPlacement> extras = new ArrayList<>();
+        // 半格与整数格上已经画过的立面：按显示网格坐标占用，避免再按「高格-4」错位补一份。
         Set<Long> occupied = new HashSet<>();
+        markRawOccupied(placements, templates, occupied);
+        markRawOccupied(halves, templates, occupied);
+        Map<Long, Integer> rawHeights = new java.util.HashMap<>();
+        collectRawHeights(placements, rawHeights);
+        collectRawHeights(halves, rawHeights);
+        List<CellPlacement> extras = new ArrayList<>();
         completeTemplates(
-                entryName, subTile, heightLevel, templates, size, covered, occupied, extras);
+                entryName,
+                subTile,
+                heightLevel,
+                templates,
+                size,
+                covered,
+                occupied,
+                rawHeights,
+                extras);
         // 悬崖立面以图块自带的附加图形为主，不再在低格普遍加贴 1×1 侧面。
         return List.copyOf(extras);
     }
@@ -438,15 +495,20 @@ final class OfficialTerrainJoins {
     }
 
     /**
-     * 补全已放置的多格悬崖或坡道模板中，落在较低邻格（含地图外的虚空格）上的立面子图块。
+     * 补全已放置的多格悬崖或坡道模板中，落在较低邻格上的立面子图块。
+     *
+     * <p>显示网格里的半格（{@code Dx}/{@code Dy} 同为奇数）是合法落点，高度应取该半格已有地形的 elevation；只有真正越出
+     * {@link IsoCoordinates#rawInRange} 的虚空才按「高格高度 − 4」估一层并只画附加图形。旧逻辑把所有非整数矩形格都当成虚空，会在同一半格上再叠一张低 4
+     * 级的立面，悬崖脚与地面错位、出现台阶缝。
      *
      * @param entryName 条目名
      * @param subTile 子图块
      * @param heightLevel 高度
      * @param templates 模板
      * @param size 尺寸
-     * @param covered 已有立面
-     * @param occupied 本方法新补的立面键
+     * @param covered 整数格上已有立面
+     * @param occupied 显示网格上已占用的立面槽（不区分高度）
+     * @param rawHeights 显示网格坐标到高度
      * @param extras 输出
      */
     private static void completeTemplates(
@@ -457,6 +519,7 @@ final class OfficialTerrainJoins {
             MapSize size,
             boolean[][] covered,
             Set<Long> occupied,
+            Map<Long, Integer> rawHeights,
             List<CellPlacement> extras) {
         int width = size.width();
         int height = size.height();
@@ -489,14 +552,24 @@ final class OfficialTerrainJoins {
                     int baseRawY = (y - size.originY()) * 2;
                     int newRawX = baseRawX + dCol - dRow;
                     int newRawY = baseRawY + dCol + dRow;
+                    long rawKey = rawOccupyKey(newRawX, newRawY);
+                    if (occupied.contains(rawKey)) {
+                        continue;
+                    }
+                    boolean inRange = IsoCoordinates.rawInRange(newRawX, newRawY, size);
                     boolean integerCell = (newRawX & 1) == 0 && (newRawY & 1) == 0;
-                    int tx = integerCell ? newRawX / 2 + size.originX() : 0;
-                    int ty = integerCell ? newRawY / 2 + size.originY() : 0;
-                    boolean onMapInteger =
-                            integerCell && tx >= 0 && ty >= 0 && tx < width && ty < height;
-                    boolean offMap = !onMapInteger;
                     int elev;
-                    if (onMapInteger) {
+                    boolean extraOnly;
+                    if (!inRange) {
+                        // 地图外虚空：官方仍画出伸出边界的立面，高度按典型四级落差估。
+                        elev = Math.max(0, heightLevel[y][x] - 4);
+                        extraOnly = true;
+                    } else if (integerCell) {
+                        int tx = newRawX / 2 + size.originX();
+                        int ty = newRawY / 2 + size.originY();
+                        if (tx < 0 || ty < 0 || tx >= width || ty >= height) {
+                            continue;
+                        }
                         if (covered[ty][tx]) {
                             continue;
                         }
@@ -504,11 +577,19 @@ final class OfficialTerrainJoins {
                             continue;
                         }
                         elev = heightLevel[ty][tx];
+                        extraOnly = false;
                     } else {
-                        elev = Math.max(0, heightLevel[y][x] - 4);
-                    }
-                    if (occupied.contains(occupyKey(newRawX, newRawY, elev))) {
-                        continue;
+                        // 半格：用该显示槽已有地形高度；没有记录时才退回高格-4。
+                        Integer known = rawHeights.get(rawKey);
+                        if (known != null) {
+                            if (known >= heightLevel[y][x]) {
+                                continue;
+                            }
+                            elev = known;
+                        } else {
+                            elev = Math.max(0, heightLevel[y][x] - 4);
+                        }
+                        extraOnly = true;
                     }
                     extras.add(
                             new CellPlacement(
@@ -520,11 +601,108 @@ final class OfficialTerrainJoins {
                                     FACE_Z,
                                     RetailSceneAssets.TERRAIN_PALETTE_ID,
                                     elev,
-                                    offMap));
-                    occupied.add(occupyKey(newRawX, newRawY, elev));
+                                    extraOnly));
+                    occupied.add(rawKey);
                 }
             }
         }
+    }
+
+    /**
+     * 把已有放置里带立面附加图形的显示网格槽记入占用集。
+     *
+     * @param cells 放置列表或栅格展开结果
+     * @param templates 模板
+     * @param occupied 占用集
+     */
+    private static void markRawOccupied(
+            Iterable<CellPlacement> cells, Map<String, TmpFile> templates, Set<Long> occupied) {
+        for (CellPlacement placement : cells) {
+            if (placement == null || placement.z() != 0) {
+                continue;
+            }
+            TmpFile tmp = templates.get(placement.tileset().name());
+            if (tmp == null) {
+                continue;
+            }
+            if (placement.tileColumn() >= tmp.tilesX() || placement.tileRow() >= tmp.tilesY()) {
+                continue;
+            }
+            Optional<TmpTile> tile = tmp.tileAt(placement.tileColumn(), placement.tileRow());
+            if (tile.isPresent() && hasFace(tile.get())) {
+                int rawX = Math.round(placement.cellX() - placement.cellY());
+                int rawY = Math.round(placement.cellX() + placement.cellY());
+                occupied.add(rawOccupyKey(rawX, rawY));
+            }
+        }
+    }
+
+    /**
+     * 把整数格栅格上已有立面记入占用集。
+     *
+     * @param placements 主放置
+     * @param templates 模板
+     * @param occupied 占用集
+     */
+    private static void markRawOccupied(
+            CellPlacement[][] placements, Map<String, TmpFile> templates, Set<Long> occupied) {
+        List<CellPlacement> flat = new ArrayList<>();
+        for (int y = 0; y < placements.length; y++) {
+            for (int x = 0; x < placements[y].length; x++) {
+                if (placements[y][x] != null) {
+                    flat.add(placements[y][x]);
+                }
+            }
+        }
+        markRawOccupied(flat, templates, occupied);
+    }
+
+    /**
+     * 收集显示网格坐标上的地形高度。
+     *
+     * @param cells 放置
+     * @param rawHeights 输出
+     */
+    private static void collectRawHeights(
+            Iterable<CellPlacement> cells, Map<Long, Integer> rawHeights) {
+        for (CellPlacement placement : cells) {
+            if (placement == null || placement.z() != 0) {
+                continue;
+            }
+            int rawX = Math.round(placement.cellX() - placement.cellY());
+            int rawY = Math.round(placement.cellX() + placement.cellY());
+            rawHeights.putIfAbsent(rawOccupyKey(rawX, rawY), placement.elevation());
+        }
+    }
+
+    /**
+     * 收集整数格栅格上的地形高度。
+     *
+     * @param placements 主放置
+     * @param rawHeights 输出
+     */
+    private static void collectRawHeights(
+            CellPlacement[][] placements, Map<Long, Integer> rawHeights) {
+        List<CellPlacement> flat = new ArrayList<>();
+        for (int y = 0; y < placements.length; y++) {
+            for (int x = 0; x < placements[y].length; x++) {
+                if (placements[y][x] != null) {
+                    flat.add(placements[y][x]);
+                }
+            }
+        }
+        collectRawHeights(flat, rawHeights);
+    }
+
+    /**
+     * 显示网格占用键（不含高度）。同一半格只允许补一次立面。
+     *
+     * @param rawX 显示 X
+     * @param rawY 显示 Y
+     * @return 键
+     */
+    private static long rawOccupyKey(int rawX, int rawY) {
+        return (((long) rawX) << 32) ^ (rawY & 0xffffffffL);
     }
 
     /**
@@ -745,6 +923,8 @@ final class OfficialTerrainJoins {
     /**
      * 判断当前格是否可以在更高高度再垫一块陆地底图。水面本身不抬升；岸线只在邻格没有水体时抬升，以免切透露出的水面被垫死。
      *
+     * <p>悬崖/水崖格子本身靠附加立面衔接高地，若再按邻格高度抬升垫一张陆地钻石，会画在立面同一屏幕位置上，把崖顶与台地接缝抬乱或挡住立面。坡道/斜坡的半透明钻石才需要这种抬升垫底。
+     *
      * @param cell 当前放置
      * @param fine 显示网格
      * @param rawWidth 宽
@@ -765,14 +945,13 @@ final class OfficialTerrainJoins {
         if (isWater(name)) {
             return false;
         }
+        if (lower.startsWith("cliff") || lower.startsWith("wcliff")) {
+            return false;
+        }
         if (isShore(name) && touchesWater(cell, fine, rawWidth, rawHeight, dx, dy)) {
             return false;
         }
-        return isLandBase(name)
-                || isShore(name)
-                || isSlopeOrRamp(name)
-                || lower.startsWith("cliff")
-                || lower.startsWith("wcliff");
+        return isLandBase(name) || isShore(name) || isSlopeOrRamp(name);
     }
 
     /**
