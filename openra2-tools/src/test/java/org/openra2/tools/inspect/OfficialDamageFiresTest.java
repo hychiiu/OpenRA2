@@ -90,10 +90,11 @@ final class OfficialDamageFiresTest {
         // 整数除法保留单元格项后，部分格子会比“先消原点”偏 1 像素。
         assertArrayEquals(new int[] {-30, 39}, OfficialDamageFires.screenOffset(36, 24, -29, 40));
         assertArrayEquals(new int[] {86, 47}, OfficialDamageFires.screenOffset(10, 20, 85, 48));
-        // 放入场景时还要加上官方 Props.Offset 的 TileWidth/2。
-        assertArrayEquals(new int[] {1, 39}, OfficialDamageFires.placementOffset(0, 0, -29, 40));
-        assertArrayEquals(new int[] {0, 39}, OfficialDamageFires.placementOffset(36, 24, -29, 40));
-        assertArrayEquals(new int[] {30, 0}, OfficialDamageFires.placementOffset(0, 0, 0, 0));
+        // 本引擎画布已对在单元格顶点，placementOffset 不再额外加 TileWidth/2。
+        assertArrayEquals(new int[] {-29, 39}, OfficialDamageFires.placementOffset(0, 0, -29, 40));
+        assertArrayEquals(
+                new int[] {-30, 39}, OfficialDamageFires.placementOffset(36, 24, -29, 40));
+        assertArrayEquals(new int[] {0, 0}, OfficialDamageFires.placementOffset(0, 0, 0, 0));
         assertArrayEquals(new int[] {0, 0}, OfficialDamageFires.screenOffset(0, 0, 0, 0));
     }
 

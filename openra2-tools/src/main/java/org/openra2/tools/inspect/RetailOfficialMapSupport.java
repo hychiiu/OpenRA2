@@ -1099,6 +1099,8 @@ public final class RetailOfficialMapSupport {
                 PalFile.parse(
                         RetailSceneAssets.UNIT_PALETTE_ID, library.require("unittem.pal").bytes());
         Map<String, AssetId> housePalettes = new HashMap<>();
+        Map<String, AssetId> voxelPalettes = new HashMap<>();
+        OfficialAmbientLighting ambientLighting = OfficialAmbientLighting.from(document, rules);
         loadStructures(
                 library,
                 assets,
@@ -1124,6 +1126,8 @@ public final class RetailOfficialMapSupport {
                 art,
                 unitPalette,
                 housePalettes,
+                voxelPalettes,
+                ambientLighting,
                 sprites,
                 loadedNames,
                 placements,
@@ -1138,6 +1142,8 @@ public final class RetailOfficialMapSupport {
                 art,
                 unitPalette,
                 housePalettes,
+                voxelPalettes,
+                ambientLighting,
                 sprites,
                 loadedNames,
                 placements,
@@ -1741,6 +1747,8 @@ public final class RetailOfficialMapSupport {
      * @param art 艺术表
      * @param unitPalette 单位调色盘
      * @param housePalettes 阵营调色盘缓存
+     * @param voxelPalettes 体素加光调色盘缓存
+     * @param ambientLighting 官方 Ambient + Extra*Light
      * @param sprites 精灵缓存
      * @param loadedNames 已注册文件名
      * @param placements 输出
@@ -1756,6 +1764,8 @@ public final class RetailOfficialMapSupport {
             IniDocument art,
             PalFile unitPalette,
             Map<String, AssetId> housePalettes,
+            Map<String, AssetId> voxelPalettes,
+            OfficialAmbientLighting ambientLighting,
             Map<String, ShpFile> sprites,
             Set<String> loadedNames,
             List<SpritePlacement> placements,
@@ -1771,6 +1781,8 @@ public final class RetailOfficialMapSupport {
                 art,
                 unitPalette,
                 housePalettes,
+                voxelPalettes,
+                ambientLighting,
                 sprites,
                 loadedNames,
                 placements,
@@ -1793,6 +1805,8 @@ public final class RetailOfficialMapSupport {
      * @param art 艺术表
      * @param unitPalette 单位调色盘
      * @param housePalettes 阵营调色盘缓存
+     * @param voxelPalettes 体素加光调色盘缓存
+     * @param ambientLighting 官方 Ambient + Extra*Light
      * @param sprites 精灵缓存
      * @param loadedNames 已注册文件名
      * @param placements 输出
@@ -1808,6 +1822,8 @@ public final class RetailOfficialMapSupport {
             IniDocument art,
             PalFile unitPalette,
             Map<String, AssetId> housePalettes,
+            Map<String, AssetId> voxelPalettes,
+            OfficialAmbientLighting ambientLighting,
             Map<String, ShpFile> sprites,
             Set<String> loadedNames,
             List<SpritePlacement> placements,
@@ -1823,6 +1839,8 @@ public final class RetailOfficialMapSupport {
                 art,
                 unitPalette,
                 housePalettes,
+                voxelPalettes,
+                ambientLighting,
                 sprites,
                 loadedNames,
                 placements,
@@ -1836,8 +1854,9 @@ public final class RetailOfficialMapSupport {
      *
      * <p>对齐 ccmaps-net {@code ReadUnits}/{@code ReadAircraft}/{@code UnitDrawable}：字段为 {@code
      * Owner,Name,Health,X,Y,Direction,...}，Direction 只取低 8 位。多数民用车与飞机 {@code Voxel=yes}，用 {@link
-     * OfficialVoxelRasterizer} 按朝向和 {@code voxels.vpl} 光照投影成两帧
-     * SHP（主体+阴影），单位调色盘，锚点下移半格对到单元格中心。不是体素的载具改走 SHP 朝向帧，公式同 {@code SHPVehicleFrameDecider}。
+     * OfficialVoxelRasterizer} 按朝向和 {@code voxels.vpl} 光照投影成两帧 SHP（主体+阴影），再按官方 Ambient +
+     * Extra*Light 加光后的单位调色盘，锚点下移半格对到单元格中心。不是体素的载具改走 SHP 朝向帧，公式同 {@code
+     * SHPVehicleFrameDecider}，仍用未加光的阵营盘以免抬亮非体素汽车。
      *
      * @param library 库
      * @param assets 资源
@@ -1846,6 +1865,10 @@ public final class RetailOfficialMapSupport {
      * @param grid 高度栅格
      * @param rules 规则
      * @param art 艺术表
+     * @param unitPalette 未加光的 {@code unittem.pal}
+     * @param housePalettes 阵营调色盘缓存（SHP 载具与建筑共用）
+     * @param voxelPalettes 体素加光调色盘缓存
+     * @param ambientLighting 官方 Ambient + Extra*Light
      * @param sprites 精灵缓存
      * @param loadedNames 已注册文件名
      * @param placements 输出
@@ -1863,6 +1886,8 @@ public final class RetailOfficialMapSupport {
             IniDocument art,
             PalFile unitPalette,
             Map<String, AssetId> housePalettes,
+            Map<String, AssetId> voxelPalettes,
+            OfficialAmbientLighting ambientLighting,
             Map<String, ShpFile> sprites,
             Set<String> loadedNames,
             List<SpritePlacement> placements,
@@ -1940,15 +1965,20 @@ public final class RetailOfficialMapSupport {
                         sprite,
                         0,
                         elevation,
-                        housePalette(
+                        voxelUnitPalette(
                                 assets,
                                 unitPalette,
-                                housePalettes,
+                                voxelPalettes,
+                                ambientLighting,
                                 rules,
                                 art,
                                 owner,
                                 typeName,
-                                image),
+                                image,
+                                aircraftOnBridge
+                                        ? ambientLighting.extraAircraftLight()
+                                        : ambientLighting.extraUnitLight(),
+                                elevation),
                         screenOffsetY,
                         UNIT_Z);
                 continue;
@@ -2071,6 +2101,61 @@ public final class RetailOfficialMapSupport {
                 OfficialHouseRemap.remap(
                         unitPalette, OfficialHouseRemap.houseColor(rules, key), id));
         housePalettes.put(key, id);
+        return id;
+    }
+
+    /**
+     * 为体素单位登记 Ambient + Extra*Light 后的阵营盘。结果单独缓存，避免把加光后的盘发给建筑或 SHP 载具。
+     *
+     * @param assets 资源构建器
+     * @param unitPalette 未重映射的 {@code unittem.pal}
+     * @param voxelPalettes 已登记的体素加光盘
+     * @param lighting 官方 Ambient 加光
+     * @param rules 规则
+     * @param art 艺术表
+     * @param owner 所属方
+     * @param typeName 类型名
+     * @param image 图像名
+     * @param extraLight {@code ExtraUnitLight} 或 {@code ExtraAircraftLight}
+     * @param elevation 所在格高度
+     * @return 调色盘标识，永不为 {@code null}
+     */
+    static AssetId voxelUnitPalette(
+            MemorySceneAssets.Builder assets,
+            PalFile unitPalette,
+            Map<String, AssetId> voxelPalettes,
+            OfficialAmbientLighting lighting,
+            IniDocument rules,
+            IniDocument art,
+            String owner,
+            String typeName,
+            String image,
+            double extraLight,
+            int elevation) {
+        Objects.requireNonNull(assets, "assets");
+        Objects.requireNonNull(unitPalette, "unitPalette");
+        Objects.requireNonNull(voxelPalettes, "voxelPalettes");
+        Objects.requireNonNull(lighting, "lighting");
+        boolean remappable =
+                owner != null
+                        && !owner.isBlank()
+                        && OfficialHouseRemap.isRemappable(art, typeName, image);
+        String ownerKey = remappable ? owner.strip() : "-";
+        AssetId id = lighting.paletteId(ownerKey, extraLight, elevation);
+        AssetId existing = voxelPalettes.get(id.name());
+        if (existing != null) {
+            return existing;
+        }
+        PalFile source = unitPalette;
+        if (remappable) {
+            source =
+                    OfficialHouseRemap.remap(
+                            unitPalette,
+                            OfficialHouseRemap.houseColor(rules, ownerKey),
+                            OfficialHouseRemap.paletteId(ownerKey));
+        }
+        assets.addPalette(lighting.apply(source, id, extraLight, elevation));
+        voxelPalettes.put(id.name(), id);
         return id;
     }
 

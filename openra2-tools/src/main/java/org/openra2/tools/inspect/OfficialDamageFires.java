@@ -239,9 +239,10 @@ public final class OfficialDamageFires {
     /**
      * 火焰精灵在本渲染器里应加到单元格顶点上的屏幕偏移。
      *
-     * <p>官方 {@code Props.Offset} 在 {@code DamageFireOffset} 之外再加 {@code (TileWidth/2,
-     * YDrawOffset)}，因为 {@code ShpRenderer} 从单元格顶点把 SHP 画布中心对过去。我们的 {@code IsoSceneBuilder}
-     * 也是把画布中心对到单元格顶点，因此这里要加上同一半格宽度；{@code YDrawOffset} 由调用方在读完火焰艺术节之后再加到 Y 上。
+     * <p>{@code DamageFireOffset} 投影本身已相对单元格菱形上顶点。ccmaps-net 随后把 {@code Props.Offset.X} 设为 {@code
+     * TileWidth/2}，是因为它的 {@code ShpRenderer} 原点与上顶点差半格；本引擎的摄像机已经把 SHP
+     * 画布中心对在同一上顶点（与同格建筑体对齐），再加半格会把火焰整体右移约一个半格。因此这里直接返回 {@link #screenOffset}；{@code YDrawOffset}
+     * 仍由调用方在读完火焰艺术节之后加到 Y 上。
      *
      * @param cellX 建筑所在等距格 X
      * @param cellY 建筑所在等距格 Y
@@ -250,8 +251,7 @@ public final class OfficialDamageFires {
      * @return {@code {screenX, screenY}}，可直接写入 {@link org.openra2.renderer.scene.SpritePlacement}
      */
     public static int[] placementOffset(int cellX, int cellY, int dfoX, int dfoY) {
-        int[] offset = screenOffset(cellX, cellY, dfoX, dfoY);
-        return new int[] {offset[0] + Camera.CLASSIC_TILE_WIDTH / 2, offset[1]};
+        return screenOffset(cellX, cellY, dfoX, dfoY);
     }
 
     /**
