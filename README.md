@@ -1,14 +1,18 @@
 # OpenRA2
 
-用 Java 21 写的即时战略引擎，目标是以官方地图的视觉完成度重现《红色警戒 2》与《尤里的复仇》。
+[![Java 21](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/projects/jdk/21/)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Build](https://img.shields.io/badge/Build-Gradle-02303A?logo=gradle&logoColor=white)](https://gradle.org/)
+
+用 Java 21 写的即时战略引擎，目标是还原《红色警戒 2》与《尤里的复仇》的游戏体验。
 
 独立实现，与 EA 或原版游戏没有从属关系，仓库也不包含原版游戏文件。以 [Apache License 2.0](LICENSE) 发布。
 
-引擎已经可以从本机《尤里的复仇》目录加载官方地图，并用原版美术画出地形、覆层、树木、建筑、载具和阴影。模拟层具备占格、寻路、战斗、生产、放置和进程内锁步。它还不是一款可完整游玩的游戏：战役流程、互联网联机，以及与原版画面完全一致，都仍在进行中。
+引擎已经能从本机《尤里的复仇》目录读取原版资源，加载官方地图，并驱动占格、寻路、战斗、生产、放置和进程内锁步。战役流程、互联网联机，以及与原版完全一致的画面和手感，都还在推进中——它还不是一款可完整游玩的游戏。
 
 ## 预览
 
-下面是 OpenRA2 对官方地图的渲染，覆盖温带、城市、新城市、雪地、沙漠和月球剧场。需要本机游戏目录才能重新出图；仓库只收录这些预览，不收录 MIX、地图或解出的美术文件。
+下面是引擎当前对官方地图的渲染，覆盖温带、城市、新城市、雪地、沙漠和月球剧场。仓库只收录这些预览，不收录 MIX、地图或解出的美术文件。
 
 <table>
   <tr>
@@ -45,21 +49,56 @@
 
 ## 架构
 
-模拟与渲染分开。逻辑默认 30Hz，使用定点算术以保持确定性；画面可以更高，并在渲染层插值。`mods/yr` 是默认内容包，不是引擎本身。
+引擎是通用的 RTS 骨架，`mods/yr` 只是默认内容包，不是引擎本身。模拟与渲染分开：逻辑默认 30Hz，使用定点算术以保持确定性；画面可以更高，并在渲染层插值，但插值结果不会写回模拟。
 
-```
-OpenRA2
-├── openra2-core          定点数学、逻辑时钟、指令与快照
-├── openra2-assets        MIX、SHP、PAL、TMP、VXL 等资源解析
-├── openra2-simulation    地图、寻路、战斗、生产、存档与锁步
-├── openra2-renderer      等距绘制计划与软件离屏渲染（Vulkan 可选）
-├── openra2-client        窗口、输入、侧边栏与音频
-├── openra2-mod           内容包契约
-├── openra2-tools         资源查看与预览出图
-└── mods/yr               默认的尤里的复仇内容包
+```mermaid
+flowchart TB
+    subgraph 表现层
+        CLIENT["openra2-client\n窗口 · 输入 · 界面 · 音频"]
+        REND["openra2-renderer\n等距绘制 · 软件 / Vulkan"]
+    end
+
+    subgraph 规则层
+        SIM["openra2-simulation\n地图 · 战斗 · 生产 · 锁步"]
+        MOD["openra2-mod\n内容包契约"]
+        YR["mods/yr\n尤里的复仇内容包"]
+    end
+
+    subgraph 基础层
+        ASSETS["openra2-assets\nMIX · SHP · PAL · VXL …"]
+        CORE["openra2-core\n定点数学 · 指令 · 快照"]
+    end
+
+    YR --> MOD
+    CLIENT --> MOD
+    CLIENT --> SIM
+    CLIENT --> REND
+    SIM --> ASSETS
+    SIM --> CORE
+    REND --> ASSETS
+    REND --> CORE
+    MOD --> CORE
+    ASSETS --> CORE
 ```
 
-更完整的分层、依赖规则和线程模型见 [ARCHITECTURE.md](ARCHITECTURE.md)。存档、建筑放置和锁步帧布局见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)、[docs/PLACEMENT.md](docs/PLACEMENT.md) 与 [docs/LOCKSTEP_FORMAT.md](docs/LOCKSTEP_FORMAT.md)。
+`openra2-tools` 用于资源查看和调试，不参与游戏运行时的主路径。更完整的分层、依赖规则和线程模型见 [ARCHITECTURE.md](ARCHITECTURE.md)。存档、建筑放置和锁步帧布局见 [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md)、[docs/PLACEMENT.md](docs/PLACEMENT.md) 与 [docs/LOCKSTEP_FORMAT.md](docs/LOCKSTEP_FORMAT.md)。
+
+## 实现方式
+
+输入先变成带玩家和逻辑帧号的指令，由模拟线程按固定帧取出并执行；每帧结束发布一份只读快照，再交给渲染、界面和音频。
+
+```mermaid
+flowchart LR
+    IN[输入] --> CMD[指令队列]
+    CMD --> SIM[模拟\n30Hz · 定点]
+    SIM --> VIEW[只读快照\nWorldView]
+    VIEW --> DRAW[渲染与插值]
+    VIEW --> UI[界面与音频]
+```
+
+- **确定性优先**：逻辑使用定点算术，避免浮点误差破坏锁步对账。进程内锁步已经可以交换指令并以校验和对账；互联网传输仍在后面。
+- **模拟不依赖画面**：渲染只读快照，不得回写模拟，也不得依赖 `openra2-simulation` 的实现细节。
+- **内容与引擎分离**：原版规则在 `mods/yr` 中导入；原版美术在运行时从本机游戏目录读取，不会进入仓库。约定见 [docs/RETAIL.md](docs/RETAIL.md)。
 
 ## 构建
 
@@ -70,20 +109,6 @@ OpenRA2
 ```
 
 `check` 会运行测试、Spotless、Checkstyle 和 Error Prone，任一项失败即视为构建失败。编码约定见 [CONTRIBUTING.md](CONTRIBUTING.md) 与 [docs/CODING_STANDARDS.md](docs/CODING_STANDARDS.md)。
-
-### 从本机游戏目录出图
-
-设置 `OPENRA2_RETAIL` 指向《尤里的复仇》安装目录（也可以使用系统属性 `openra2.retail`，或被 git 忽略的 `openra2-local.properties` 中的 `retail.dir`；默认还会查找 `/workspace/yr-retail`）。找不到目录时命令会失败并说明原因，不会退回合成画面。约定见 [docs/RETAIL.md](docs/RETAIL.md)。
-
-```bash
-export OPENRA2_RETAIL=/path/to/yr
-
-# 默认加载温带官方图 IsleLand，按一比一导出完整地图并叠画盟军侧边栏
-./gradlew :openra2-tools:run --args="retail-png docs/previews/openra2-retail-place.png"
-
-# 指定地图名（逻辑名，或 maps/ 下的 .yro / .mmx 文件名）
-./gradlew :openra2-tools:run --args="retail-png /tmp/openra2-map.png --map RiverRam"
-```
 
 ## 许可证
 
