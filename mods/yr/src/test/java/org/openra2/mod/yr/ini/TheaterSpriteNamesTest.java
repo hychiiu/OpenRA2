@@ -2,6 +2,7 @@ package org.openra2.mod.yr.ini;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -64,5 +65,26 @@ final class TheaterSpriteNamesTest {
         assertEquals('a', TheaterProfile.SNOW.newTheaterChar());
         assertEquals('d', TheaterProfile.DESERT.newTheaterChar());
         assertEquals('l', TheaterProfile.LUNAR.newTheaterChar());
+    }
+
+    @Test
+    void officialAppliesNewTheaterIgnoresArtNoFlagAndUsesLetter() {
+        assertTrue(TheaterSpriteNames.officialAppliesNewTheater("CAGARD01"));
+        assertTrue(TheaterSpriteNames.officialAppliesNewTheater("cawash18"));
+        assertTrue(TheaterSpriteNames.officialAppliesNewTheater("GAPOWR"));
+        assertFalse(TheaterSpriteNames.officialAppliesNewTheater("E1"));
+        assertFalse(TheaterSpriteNames.officialAppliesNewTheater("X"));
+        assertFalse(TheaterSpriteNames.officialAppliesNewTheater(""));
+        // 城市图即使艺术节写 NewTheater=no，查找顺序仍应先 u 再 g，不能先落到雪地 ca*。
+        List<String> names =
+                TheaterSpriteNames.objectCandidates(
+                        "CAGARD01",
+                        TheaterSpriteNames.officialAppliesNewTheater("CAGARD01"),
+                        TheaterProfile.URBAN.newTheaterChar(),
+                        ".urb");
+        assertEquals("cugard01.shp", names.get(0));
+        assertEquals("cggard01.shp", names.get(1));
+        assertTrue(names.contains("cagard01.shp"));
+        assertEquals(names.size() - 1, names.lastIndexOf("cagard01.shp"));
     }
 }

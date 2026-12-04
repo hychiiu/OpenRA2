@@ -69,6 +69,34 @@ public final class TheaterSpriteNames {
     }
 
     /**
+     * 判断官方 YR/RA2 渲染是否应对该艺术名做 NewTheater 字母替换。
+     *
+     * <p>对齐 ccmaps-net {@code Drawable.LoadFromArtEssential}：引擎不低于 RA2 时把 {@code NewTheater}
+     * 强制为真，再由 {@code ApplyNewTheaterIfNeeded} 仅在名称第二个字母属于 {@code A}/{@code T}/{@code U}/{@code
+     * D}/{@code L}/{@code N} 时替换。艺术节写明 {@code NewTheater=no} 也不会关闭（例如城市图里的 {@code CAGARD01}
+     * 岗亭，若按节标志关掉就会落到雪地 {@code ca*} 画）。
+     *
+     * @param artName 艺术节名或图像名，可为 {@code null}
+     * @return 若应替换第二个字母返回 {@code true}
+     */
+    public static boolean officialAppliesNewTheater(String artName) {
+        if (artName == null || artName.isBlank()) {
+            return false;
+        }
+        String stem = stemOf(artName);
+        if (stem.length() < 2) {
+            return false;
+        }
+        char letter = Character.toUpperCase(stem.charAt(1));
+        return letter == 'A'
+                || letter == 'T'
+                || letter == 'U'
+                || letter == 'D'
+                || letter == 'L'
+                || letter == 'N';
+    }
+
+    /**
      * 给出温带完成态（以及建造动画、活动动画）的查找顺序：先剧院专用 {@code t}，再通用回退 {@code g}。
      *
      * <p>不含雪地 {@code a} 或城市 {@code u}，以免误用其他剧院的像素。

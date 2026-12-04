@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import org.openra2.assets.AssetFormatException;
 import org.openra2.assets.pack.IsoMapCell;
@@ -127,6 +128,11 @@ public final class RetailOfficialMapSupport {
 
     /** 损坏建筑火焰相对主体再抬一层，等价于原版把火焰 {@code ZAdjust} 调到主体前面，避免大画布按 {@code sortY} 盖住屋顶火。 */
     public static final int DAMAGE_FIRE_Z = STRUCTURE_Z + 1;
+
+    /**
+     * 建筑活动/空闲动画在主体前面的深度。官方用负的 {@code ActiveAnimZAdjust} 写入逐像素 Z 缓冲；本渲染器是画家算法，把该层抬到主体之上，避免喷泉的空盆盖住水面。
+     */
+    public static final int STRUCTURE_ANIM_Z = STRUCTURE_Z + 1;
 
     /** 火焰等动画使用的 {@code anim.pal}。 */
     public static final AssetId ANIM_PALETTE_ID = AssetId.of(AssetKind.PAL, "anim.pal");
@@ -1198,20 +1204,23 @@ public final class RetailOfficialMapSupport {
                 }
             }
         }
-        boolean newTheater = false;
+        String artName = typeName;
         if (art != null) {
             Optional<IniSection> artSection = art.section(typeName);
             if (artSection.isEmpty()) {
                 artSection = art.section(image);
             }
             if (artSection.isPresent()) {
-                newTheater = artSection.get().getBoolean("NewTheater", false);
+                artName = artSection.get().name();
                 String artImage = artSection.get().get("Image").orElse("").strip();
                 if (!artImage.isEmpty()) {
                     image = artImage;
                 }
             }
         }
+        // 官方 YR 在 Engine>=RA2 时强制 NewTheater，再按艺术名第二个字母决定是否替换；
+        // 不能只看艺术节 NewTheater=yes，否则 CAGARD01（显式 no）会落到雪地 ca* 岗亭。
+        boolean newTheater = TheaterSpriteNames.officialAppliesNewTheater(artName);
         List<String> names =
                 TheaterSpriteNames.objectCandidates(
                         image, newTheater, profile.newTheaterChar(), profile.tileSuffix());
@@ -2580,13 +2589,12 @@ public final class RetailOfficialMapSupport {
                 boolean body = n == 0;
                 int frame = 0;
                 AssetId palette = RetailSceneAssets.UNIT_PALETTE_ID;
+                int layerZ = STRUCTURE_Z;
                 if (body && rubble && sprite.file.frameCount() >= 8) {
                     frame = structureRubbleFrame(sprite.file.frameCount());
                     palette = terrainPalette;
-                } else {
-                    if (body) {
-                        frame = structureBodyFrame(sprite.file.frameCount(), damaged);
-                    }
+                } else if (body) {
+                    frame = structureBodyFrame(sprite.file.frameCount(), damaged);
                     palette =
                             housePalette(
                                     assets,
@@ -2597,17 +2605,30 @@ public final class RetailOfficialMapSupport {
                                     owner,
                                     typeName,
                                     images.get(n));
+                } else {
+                    // 活动/空闲动画：官方 {@code ShouldUseCellDrawer} 默认为真，沿用建筑单位盘，不切 anim.pal。
+                    // 负 {@code ActiveAnimZAdjust} 画在主体前面，避免喷泉空盆盖住水面。
+                    palette =
+                            housePalette(
+                                    assets,
+                                    unitPalette,
+                                    housePalettes,
+                                    rules,
+                                    art,
+                                    owner,
+                                    typeName,
+                                    images.get(n));
+                    Optional<IniSection> animArt =
+                            art == null ? Optional.empty() : art.section(images.get(n));
+                    frame =
+                            OfficialDamageFires.loopFrame(
+                                    animArt.orElse(null), sprite.file.frameCount());
+                    if (structureAnimZAdjust(art, typeName, images.get(n)) < 0) {
+                        layerZ = STRUCTURE_ANIM_Z;
+                    }
                 }
                 addObjectSprites(
-                        placements,
-                        worldX,
-                        worldY,
-                        sprite,
-                        frame,
-                        elevation,
-                        palette,
-                        0,
-                        STRUCTURE_Z);
+                        placements, worldX, worldY, sprite, frame, elevation, palette, 0, layerZ);
             }
             if (OfficialDamageFires.isOnFire(
                     health, skipsDamageFires(health, bodyFrames), occupied, yellow, red)) {
@@ -2700,6 +2721,53 @@ public final class RetailOfficialMapSupport {
             }
         }
         addIfPresent(images, section.get(slot).orElse(""));
+    }
+
+    /**
+     * 读取建筑某一叠画动画的官方 {@code ZAdjust}（例如 {@code ActiveAnimZAdjust}）。
+     *
+     * <p>对齐 ccmaps-net {@code BuildingDrawable}：优先用主体艺术节上的 {@code ActiveAnimZAdjust}
+     * 这类槽位键，没有再看动画自身艺术节的 {@code ZAdjust}。负值表示画在主体前面。
+     *
+     * @param art 艺术表，可为 {@code null}
+     * @param typeName 建筑类型
+     * @param animName 动画逻辑名
+     * @return ZAdjust，缺省 0
+     */
+    static int structureAnimZAdjust(IniDocument art, String typeName, String animName) {
+        if (art == null || animName == null || animName.isBlank()) {
+            return 0;
+        }
+        Optional<IniSection> building = art.section(typeName);
+        if (building.isPresent()) {
+            String[] slots = {
+                "IdleAnim",
+                "SuperAnim",
+                "ActiveAnimFour",
+                "ActiveAnimThree",
+                "ActiveAnimTwo",
+                "ActiveAnim"
+            };
+            IniSection section = building.get();
+            for (int i = 0; i < slots.length; i++) {
+                String listed = section.get(slots[i]).orElse("").strip();
+                if (listed.equalsIgnoreCase(animName)) {
+                    OptionalInt value = section.getInt(slots[i] + "ZAdjust");
+                    if (value.isPresent()) {
+                        return value.getAsInt();
+                    }
+                    break;
+                }
+            }
+        }
+        Optional<IniSection> anim = art.section(animName);
+        if (anim.isPresent()) {
+            OptionalInt value = anim.get().getInt("ZAdjust");
+            if (value.isPresent()) {
+                return value.getAsInt();
+            }
+        }
+        return 0;
     }
 
     /**
