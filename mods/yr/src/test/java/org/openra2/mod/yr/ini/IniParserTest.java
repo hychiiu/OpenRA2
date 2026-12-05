@@ -43,11 +43,11 @@ final class IniParserTest {
 
     @Test
     void parseMilliAndFoundation() {
-        assertEquals(700, YrIniValues.parseMilli(".7").orElseThrow());
-        assertEquals(700, YrIniValues.parseMilli("0.7").orElseThrow());
-        assertEquals(1000, YrIniValues.parseMilli("1").orElseThrow());
-        assertEquals(60, YrIniValues.parseMilli(".06").orElseThrow());
-        int[] foundation = YrIniValues.parseFoundation("3x2");
+        assertEquals(700, IniValueParser.parseMilli(".7").orElseThrow());
+        assertEquals(700, IniValueParser.parseMilli("0.7").orElseThrow());
+        assertEquals(1000, IniValueParser.parseMilli("1").orElseThrow());
+        assertEquals(60, IniValueParser.parseMilli(".06").orElseThrow());
+        int[] foundation = IniValueParser.parseFoundation("3x2");
         assertEquals(3, foundation[0]);
         assertEquals(2, foundation[1]);
     }

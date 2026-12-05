@@ -16,6 +16,7 @@ import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.RenderException;
 import org.openra2.renderer.api.SpriteDraw;
 import org.openra2.renderer.api.TerrainDraw;
+import org.openra2.renderer.palette.ShadowPalette;
 
 /**
  * 一次调色盘精灵批：已排序的实例，加上它们共享的索引图集和调色盘表。
@@ -118,7 +119,7 @@ public final class SpriteBatch {
                             draw.screenY(),
                             zoom,
                             paletteTable.rowOf(draw.palette()),
-                            OfficialShadowPalette.ID.equals(draw.palette())));
+                            ShadowPalette.ID.equals(draw.palette())));
         }
         return new SpriteBatch(atlas, paletteTable, Collections.unmodifiableList(instances));
     }

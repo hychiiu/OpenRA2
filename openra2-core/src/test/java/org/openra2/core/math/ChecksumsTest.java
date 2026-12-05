@@ -10,13 +10,13 @@ import org.junit.jupiter.api.Test;
 final class ChecksumsTest {
 
     @Test
-    void emptyInputMatchesOfficialFnv1aOffset() {
+    void emptyInputMatchesStandardFnv1aOffset() {
         assertEquals(0xCBF29CE484222325L, Checksums.empty());
         assertEquals(Checksums.empty(), Checksums.ofBytes(new byte[0]));
     }
 
     @Test
-    void officialFnv1a64Vectors() {
+    void standardFnv1a64Vectors() {
         assertEquals(
                 0xAF63DC4C8601EC8CL, Checksums.ofBytes("a".getBytes(StandardCharsets.US_ASCII)));
         assertEquals(

@@ -13,7 +13,7 @@
 |------|------|------|-----------------|----------|
 | M1–M10 | 基础引擎骨架与原版静态预览 | ✅ 已完成（归档） | 净室实现（Apache-2.0） | 定点核心、原版格式解析、最小模拟、进程内锁步、原版 6 剧场静态图与侧边栏预览 |
 | **M11** | **性能隐患止血、渲染一致性修复与项目规范定型** | ✅ 已完成（2026-12-05） | 净室实现（Apache-2.0） | 寻路 $O(N^2)$ 修复与缓存、零拷贝快照/校验和、渲染缺陷修复、`AGENTS.md`/`ROADMAP.md`/`RENDERING_AUDIT.md` 定型 |
-| M12 | 持久化 Vulkan 实时渲染管线与渲染核心回迁 | ⬜ 待开始 | 仅净室参考概念（图集页、Z-Buffer、阴影混合） | 迁出 `openra2-tools` 渲染核心、视口裁剪、多页持久化图集、零回读窗口呈现、像素级深度缓冲 |
+| **M12** | **持久化 Vulkan 实时渲染管线与渲染核心回迁** | 🟡 进行中（M12-1 已完成） | 仅净室参考概念（图集页、Z-Buffer、阴影混合） | 迁出 `openra2-tools` 渲染核心、视口裁剪、多页持久化图集、零回读窗口呈现、像素级深度缓冲 |
 | M13 | 实时可玩官方地图垂直切片（GLFW + Vulkan + 音频） | ⬜ 待开始 | 仅净室参考输入/摄像机/渲染插值概念 | 60/144 FPS 窗口实时游玩的原版地图：平移缩放、框选编队、右键指挥、迷雾、插值与 OpenAL 音效 |
 | M14 | RA2/YR 一等公民物理模型与 `WorldState` 拆分 | ⬜ 待开始 | 参考原版 INI 规格与公开机制文档（严禁照抄 `Actor+Trait`） | 拆分 `WorldState`、高度/悬崖/桥梁、步兵 5 子格、炮塔独立旋转、Locomotor、弹头/护甲、资源矿场 |
 | M15 | 万级单位规模架构：HPA*、流场与确定性并行 | ⬜ 待开始 | **不参考 OpenRA**（超越 OpenRA 的核心路线） | 空间哈希、HPA* 分层寻路、群组流场、数据导向数组存储、确定性只读并行批算、10,000 单位压测基准 |
@@ -64,22 +64,19 @@
 
 ## M12：持久化 Vulkan 实时渲染管线与渲染核心回迁
 
-- **状态**：⬜ 待开始
+- **状态**：🟡 进行中（M12-1 已完成）
 - **前置依赖**：M11
 - **目标**：将渲染器从「静态离屏快照渲染」升级为「面向实时 60/144 FPS 游戏主循环的持久化 GPU 渲染器」，并彻底解决 [RENDERING_AUDIT.md](RENDERING_AUDIT.md) 中的 R-03 至 R-08。
 - **OpenRA 参考边界**：仅净室参考多页图集（Sheet）、GPU 深度缓冲与多混合管线设计概念，保持 Apache-2.0 独立实现。
 - **任务清单**：
-  - [ ] 将 `OfficialVoxelRasterizer`、`OfficialVoxelLighting`、`OfficialVoxelNormals`、`OfficialVplFile`、`OfficialAmbientLighting`、`OfficialHouseRemap`、`OfficialTerrainJoins`、`OfficialDamageFires` 从 `openra2-tools` 迁移至 `openra2-renderer` / `mods/yr`（拆分 `RetailOfficialMapSupport` 上帝类）。
-  - [ ] 引入多页持久化 GPU 索引图集（解除 4096 单图集硬上限）与持久化调色盘表，做到资源按需上传并跨帧常驻。
-  - [ ] 为 `VulkanRenderBackend` 分离「离屏回读模式」与「窗口呈现模式」：窗口模式禁用每帧 `copyColorToReadback()`，引入多帧并行飞行（Frames-in-Flight）、复用描述符集与动态环形实例缓冲。
-  - [ ] 在 `IsoSceneBuilder` / `WorldViewIsoScene` 中实现精确的等距视口裁剪（Frustum Culling），只提交视口内可见地形与实体。
-  - [ ] 修正精灵排序锚点为单元格脚点（Footpoint），接入 Vulkan Depth Buffer 与 `TMP.zData`/`extraZData` 像素级深度遮挡。
-  - [ ] 新增体素按需方向图集缓存（32/64 朝向），运行时不再逐帧软件光栅化 VXL。
-  - [ ] 补齐多混合模式管线（不透明/阴影、加法光效、Alpha 混合、`AlphaImage`），以及 `(prevWorldView, currWorldView, alpha)` 渲染插值器。
+  - [x] **M12-1**：将体素光栅化/光照/法线/VPL、环境加光、阵营色调色盘重映射、阴影调色盘、战术偏移投影与等距地形衔接构建器分别迁移至 `openra2-assets`（`VplFile`）、`openra2-renderer`（`VoxelNormals`、`VoxelLighting`、`VoxelRaster`、`VoxelRasterizer`、`ShadowPalette`、`HouseColorHsv`、`HouseColorPaletteRemapper`、`AmbientPaletteLighting`、`TacticalOffsetProjection`、`IsoGridBounds`、`IsoMapTerrainAppearance`、`TerrainCliffFaceBuilder`、`TerrainUnderlayBuilder`）与 `mods/yr`（`HouseColorRules`、`DamageFireRules`、`OverlayVisualRules`、`StructureVisualRules`、`UnitVisualRules`、`MapLightingSpec`、`MapDocument`、`MapDocumentReader`、`TerrainLatCell`、`TerrainTemplateCatalog`、`TerrainLatResolver`，以及规范重命名 `IniValueParser`/`RuleUnitConversions`/`ArtEntry`/`ArtCatalog`/`IniArmorRules`/`IniUnitRules`/`IniWeaponRules`/`IniRuleSet`/`ImportedIniContent`/`StandardIniRulesImporter`），同时将 `RetailOfficialMapSupport` 拆分为 `RetailMapLoader`、`RetailMapSession`、`RetailTerrainAssembler`、`RetailMapObjectAssembler`、`ScenarioPadSelector` 与 `MapLayerDepths`，全面消除仓库中的 `Official*` 与冗余 `Yr*` 命名。
+  - [ ] **M12-2**：引入多页持久化 GPU 索引图集（解除 4096 单图集硬上限）与持久化调色盘表，做到资源按需上传并跨帧常驻。
+  - [ ] **M12-2 / M12-3**：为 `VulkanRenderBackend` 分离「离屏回读模式」与「窗口呈现模式」：窗口模式禁用每帧 `copyColorToReadback()`，引入多帧并行飞行（Frames-in-Flight）、复用描述符集与动态环形实例缓冲；在 `IsoSceneBuilder` / `WorldViewIsoScene` 中实现精确的等距视口裁剪（Frustum Culling），只提交视口内可见地形与实体。
+  - [ ] **M12-4**：修正精灵排序锚点为单元格脚点（Footpoint），接入 Vulkan Depth Buffer 与 `TMP.zData`/`extraZData` 像素级深度遮挡；新增体素按需方向图集缓存（32/64 朝向）；补齐多混合模式管线（不透明/阴影、加法光效、Alpha 混合、`AlphaImage`）与 `(prevWorldView, currWorldView, alpha)` 渲染插值器。
 - **硬性验收标准**：
-  - `openra2-tools` 中不再残留任何主运行时渲染核心代码。
-  - 128×128 以上官方零售地图在 Vulkan 窗口模式下稳定 ≥60 FPS，无每帧图集重建与 CPU 回读阻塞。
-  - 软件渲染与 Vulkan 离屏黄金帧在地形、建筑、体素、阴影与深度遮挡上通过像素一致性比对测试。
+  - [x] `openra2-tools` 中不再残留任何主运行时渲染核心代码（M12-1 完成）。
+  - [ ] 128×128 以上官方零售地图在 Vulkan 窗口模式下稳定 ≥60 FPS，无每帧图集重建与 CPU 回读阻塞。
+  - [ ] 软件渲染与 Vulkan 离屏黄金帧在地形、建筑、体素、阴影与深度遮挡上通过像素一致性比对测试。
 
 ---
 
@@ -232,3 +229,4 @@
 | 日期 | 里程碑 | 变更类型 | 变更与完成摘要 | 对后续里程碑的影响 |
 |------|--------|----------|----------------|----------------------|
 | 2026-12-05 | **M11** | 完成 & 规范定型 | 1) 修复 `GridPathfinder` $O(N^2)$ 启发式扫描与每查询分配，加入工作区复用和 $O(1)$ `isStandingAtAcceptableGoal`；2) 在 `MobileUnit`/`WorldState` 加入路径缓存、消除每步重算与热路径分配，将 `findUnit` 改为二分查找，加入 `CellOccupancy`/`ExploredFogOfWar` 版本号与快照共享复用，校验和改为零数组拷贝；3) 修复 `SpriteBatch` 的 `extraOnly` 图集键 Bug 与 Vulkan 阴影 `darkenDestination` 混合缺失；4) 确立 `AGENTS.md`、`docs/ROADMAP.md`、`docs/RENDERING_AUDIT.md`，锁定 RA2/YR 一等公民架构与 Apache-2.0/GPL-3.0 协议边界。 | 明确把 `openra2-tools` 中官方渲染核心回迁、持久化多页图集、视口裁剪与像素级深度缓冲列为 **M12** 最高优先级阻塞项，必须在 M13 实时可玩客户端前完成。 |
+| 2026-12-05 | **M12-1** | 子阶段完成 & 命名规范化 | 1) 将体素光栅化/光照/法线/VPL、环境加光、阵营重映射、阴影调色盘、战术偏移投影与等距地形衔接构建器分别迁回 `openra2-assets`、`openra2-renderer` 与 `mods/yr`（严守 `mods/yr` 仅依赖 `openra2-mod` 的边界）；2) 拆解 3500+ 行 `RetailOfficialMapSupport` 为 `RetailMapLoader`、`RetailMapSession`、`RetailTerrainAssembler`、`RetailMapObjectAssembler`、`ScenarioPadSelector` 与 `MapLayerDepths`；3) 按领域职责全面重命名仓库既有 `Official*` 与冗余 `Yr*` 类/方法名（如 `VplFile`、`VoxelRasterizer`、`ShadowPalette`、`HouseColorPaletteRemapper`、`AmbientPaletteLighting`、`MapDocument`、`StandardIniRulesImporter` 等）；4) 补全各迁移模块单元测试并通过全量 `./gradlew spotlessApply && ./gradlew check --no-daemon`。 | **R-07** 已关闭，后续 M12-2..M12-4 可直接在 `openra2-renderer` 中推进持久化多页图集、视口裁剪、像素级深度缓冲与多混合管线，无需再跨越 `openra2-tools` 边界。 |

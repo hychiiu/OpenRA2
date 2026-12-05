@@ -14,7 +14,7 @@ import org.openra2.renderer.scene.SpriteInstance;
  * 使用最近邻采样的纯 CPU 等距场景渲染器。
  *
  * <p>它消费与 GPU 路径相同的 {@link SpriteBatch}，以便在没有 Vulkan 设备时仍能验收绘制计划、批打包和调色盘查找。索引 0 保持透明，不覆盖已经画上的像素。使用
- * {@link org.openra2.renderer.scene.OfficialShadowPalette} 的精灵按 ccmaps-net 的阴影叠画把目标像素 RGB 各整除 2。
+ * {@link org.openra2.renderer.palette.ShadowPalette} 的精灵按阴影叠画规则把目标像素 RGB 各整除 2。
  */
 public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
 

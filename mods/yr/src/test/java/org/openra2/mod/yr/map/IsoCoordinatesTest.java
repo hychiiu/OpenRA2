@@ -47,7 +47,7 @@ final class IsoCoordinatesTest {
     }
 
     @Test
-    void worldCoordinatesMatchOfficialPackSpacingAndAllowHalfSteps() {
+    void worldCoordinatesMatchIsoPackSpacingAndAllowHalfSteps() {
         MapSize size = new MapSize(0, 0, 89, 88);
         assertEquals(177, IsoCoordinates.rawWidth(size));
         assertEquals(176, IsoCoordinates.rawHeight(size));

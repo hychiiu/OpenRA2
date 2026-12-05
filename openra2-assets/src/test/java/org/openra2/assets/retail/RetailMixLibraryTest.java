@@ -135,7 +135,7 @@ final class RetailMixLibraryTest {
     }
 
     @Test
-    void loadsUrbanSnowAndYrTheaterIniPalettesAndTilesFromRa2AndRa2md() throws IOException {
+    void loadsUrbanSnowAndExpansionTheaterIniPalettesAndTilesFromRa2AndRa2md() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
                 "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版 MIX 校验");
@@ -180,7 +180,7 @@ final class RetailMixLibraryTest {
     }
 
     @Test
-    void opensYrObjectMixesAndResolvesGenericTheaterPyramids() throws IOException {
+    void opensExpansionObjectMixesAndResolvesGenericTheaterPyramids() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
                 "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版 MIX 校验");

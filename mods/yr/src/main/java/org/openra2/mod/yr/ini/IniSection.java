@@ -90,7 +90,7 @@ public final class IniSection {
         if (raw.isEmpty()) {
             return OptionalInt.empty();
         }
-        return YrIniValues.parseInt(raw.get());
+        return IniValueParser.parseInt(raw.get());
     }
 
     /**
@@ -119,7 +119,7 @@ public final class IniSection {
         if (raw.isEmpty()) {
             return defaultValue;
         }
-        return YrIniValues.parseBoolean(raw.get(), defaultValue);
+        return IniValueParser.parseBoolean(raw.get(), defaultValue);
     }
 
     /**

@@ -23,9 +23,9 @@ import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.UnitRules;
 import org.openra2.core.api.WorldView;
-import org.openra2.mod.yr.ini.ImportedYrContent;
-import org.openra2.mod.yr.ini.ImportedYrRules;
-import org.openra2.mod.yr.ini.YrArtEntry;
+import org.openra2.mod.yr.ini.ArtEntry;
+import org.openra2.mod.yr.ini.ImportedIniContent;
+import org.openra2.mod.yr.ini.IniRuleSet;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.FixedConversions;
@@ -119,7 +119,7 @@ public final class SimPngCommand {
         Objects.requireNonNull(out, "out");
         Options options = parse(args);
         RetailSceneAssets.Bundle retailBundle = null;
-        ImportedYrContent imported = null;
+        ImportedIniContent imported = null;
         RetailMixLibrary library = null;
         if (options.retail) {
             Path directory =
@@ -136,8 +136,8 @@ public final class SimPngCommand {
             retailBundle = RetailSceneAssets.load(library);
         }
         DeterministicSimulation simulation = new DeterministicSimulation();
-        RetailOfficialMapSupport.Session officialMap = null;
-        MemorySceneAssets officialWorldAssets = null;
+        RetailMapSession retailMap = null;
+        MemorySceneAssets retailWorldAssets = null;
         if (options.retail) {
             Path directory =
                     options.retailDir == null
@@ -145,16 +145,16 @@ public final class SimPngCommand {
                             : RetailPaths.require(options.retailDir);
             MemorySceneAssets.Builder mapAssets =
                     Objects.requireNonNull(retailBundle, "retailBundle").assets().toBuilder();
-            officialMap =
-                    RetailOfficialMapSupport.load(
+            retailMap =
+                    RetailMapLoader.load(
                             Objects.requireNonNull(library, "library"),
                             directory,
                             options.mapName,
                             options.spec,
                             mapAssets);
-            officialWorldAssets = mapAssets.build();
-            options = options.withOfficialMap(officialMap);
-            simulation.load(options.spec, options.rules, officialMap.map());
+            retailWorldAssets = mapAssets.build();
+            options = options.withRetailMap(retailMap);
+            simulation.load(options.spec, options.rules, retailMap.map());
         } else {
             simulation.load(options.spec, options.rules);
         }
@@ -176,7 +176,7 @@ public final class SimPngCommand {
             RetailSceneAssets.Bundle bundle = Objects.requireNonNull(retailBundle);
             retailEntries = bundle.entries();
             MemorySceneAssets worldAssets =
-                    officialWorldAssets == null ? bundle.assets() : officialWorldAssets;
+                    retailWorldAssets == null ? bundle.assets() : retailWorldAssets;
             if (options.sidebar) {
                 try {
                     uiBundle =
@@ -195,9 +195,9 @@ public final class SimPngCommand {
                 assets = worldAssets;
             }
             org.openra2.renderer.scene.CellTerrainAppearance terrain =
-                    officialMap == null ? null : officialMap.appearance();
+                    retailMap == null ? null : retailMap.appearance();
             if (imported != null) {
-                ImportedYrRules importedRules = imported.rules();
+                IniRuleSet importedRules = imported.rules();
                 scene =
                         WorldViewIsoScene.from(
                                 world,
@@ -221,13 +221,13 @@ public final class SimPngCommand {
                             SyntheticIsoScenes.PALETTE_ID,
                             SyntheticIsoScenes.SPRITE_ID);
         }
-        if (officialMap != null && !officialMap.mapObjects().isEmpty()) {
+        if (retailMap != null && !retailMap.mapObjects().isEmpty()) {
             IsoScene.Builder merged = IsoScene.builder();
             List<CellPlacement> cells = scene.cells();
             for (int i = 0; i < cells.size(); i++) {
                 merged.addCell(cells.get(i));
             }
-            List<SpritePlacement> objects = officialMap.mapObjects();
+            List<SpritePlacement> objects = retailMap.mapObjects();
             for (int i = 0; i < objects.size(); i++) {
                 merged.addSprite(objects.get(i));
             }
@@ -262,7 +262,7 @@ public final class SimPngCommand {
             plan = IsoSceneBuilder.buildCentered(camera, scene, assets);
             view = options.explicitSize ? "centered" : "full-map";
         } else {
-            Focus focus = focusPoint(world, officialMap == null ? null : officialMap.appearance());
+            Focus focus = focusPoint(world, retailMap == null ? null : retailMap.appearance());
             focusX = focus.worldX();
             focusY = focus.worldY();
             focusElevation = focus.elevation();
@@ -350,13 +350,13 @@ public final class SimPngCommand {
                 entries.append(retailEntries.get(i).summary());
             }
             out.println("retail-entries=" + entries);
-            if (officialMap != null) {
-                out.println(officialMap.summary());
+            if (retailMap != null) {
+                out.println(retailMap.summary());
                 out.println(
-                        "retail-map-templates=" + String.join(",", officialMap.loadedTemplates()));
-                if (!officialMap.loadedSprites().isEmpty()) {
+                        "retail-map-templates=" + String.join(",", retailMap.loadedTemplates()));
+                if (!retailMap.loadedSprites().isEmpty()) {
                     out.println(
-                            "retail-map-objects=" + String.join(",", officialMap.loadedSprites()));
+                            "retail-map-objects=" + String.join(",", retailMap.loadedSprites()));
                 }
             }
             if (retailBundle != null) {
@@ -426,12 +426,12 @@ public final class SimPngCommand {
      * @param imported 导入结果；尚未导入时为 {@code null}
      * @return 类型到总帧数的映射，永不为 {@code null}
      */
-    private static Map<Integer, Integer> productionTicksByType(ImportedYrContent imported) {
+    private static Map<Integer, Integer> productionTicksByType(ImportedIniContent imported) {
         if (imported == null) {
             return Map.of();
         }
         LinkedHashMap<Integer, Integer> ticks = new LinkedHashMap<>();
-        ImportedYrRules rules = imported.rules();
+        IniRuleSet rules = imported.rules();
         int[] ids = rules.unitTypeIds();
         for (int i = 0; i < ids.length; i++) {
             ticks.put(ids[i], rules.unit(ids[i]).productionTicks());
@@ -445,15 +445,15 @@ public final class SimPngCommand {
      * @param imported 导入结果；尚未导入时为 {@code null}
      * @return 绑定列表，永不为 {@code null}
      */
-    private static List<RetailUiAssets.CameoBinding> cameoBindings(ImportedYrContent imported) {
+    private static List<RetailUiAssets.CameoBinding> cameoBindings(ImportedIniContent imported) {
         if (imported == null) {
             return List.of();
         }
         List<RetailUiAssets.CameoBinding> bindings = new ArrayList<>();
-        List<YrArtEntry> entries = imported.art().entries();
-        ImportedYrRules rules = imported.rules();
+        List<ArtEntry> entries = imported.art().entries();
+        IniRuleSet rules = imported.rules();
         for (int i = 0; i < entries.size(); i++) {
-            YrArtEntry art = entries.get(i);
+            ArtEntry art = entries.get(i);
             if (art.cameoFileName().isEmpty()) {
                 continue;
             }
@@ -666,14 +666,14 @@ public final class SimPngCommand {
      * @param imported 导入结果，不得为 {@code null}
      * @return 摘要，永不为 {@code null}
      */
-    private static String summarizeImportedUnits(ImportedYrContent imported) {
+    private static String summarizeImportedUnits(ImportedIniContent imported) {
         Objects.requireNonNull(imported, "imported");
-        ImportedYrRules rules = imported.rules();
+        IniRuleSet rules = imported.rules();
         UnitRules plant = rules.unit("GAPOWR");
         UnitRules barracks = rules.unit("GAPILE");
         UnitRules soldier = rules.unit("E1");
-        YrArtEntry plantArt = imported.art("GAPOWR");
-        YrArtEntry barracksArt = imported.art("GAPILE");
+        ArtEntry plantArt = imported.art("GAPOWR");
+        ArtEntry barracksArt = imported.art("GAPILE");
         return "retail-units="
                 + "GAPOWR cost="
                 + plant.cost()
@@ -816,9 +816,9 @@ public final class SimPngCommand {
          * @param imported 导入结果，不得为 {@code null}
          * @return 新选项，永不为 {@code null}
          */
-        private Options withImportedPlace(ImportedYrContent imported) {
+        private Options withImportedPlace(ImportedIniContent imported) {
             Objects.requireNonNull(imported, "imported");
-            ImportedYrRules importedRules = imported.rules();
+            IniRuleSet importedRules = imported.rules();
             UnitRules plant = importedRules.unit("GAPOWR");
             UnitRules barracks = importedRules.unit("GAPILE");
             int resources = plant.cost() + barracks.cost();
@@ -846,13 +846,13 @@ public final class SimPngCommand {
         }
 
         /**
-         * 用官方全图替换场景规格，并把放置/移动坐标平移到可玩区锚点。
+         * 用零售全图替换场景规格，并把放置/移动坐标平移到可玩区锚点。
          *
-         * @param officialMap 加载结果，不得为 {@code null}
+         * @param retailMap 加载结果，不得为 {@code null}
          * @return 新选项，永不为 {@code null}
          */
-        private Options withOfficialMap(RetailOfficialMapSupport.Session officialMap) {
-            Objects.requireNonNull(officialMap, "officialMap");
+        private Options withRetailMap(RetailMapSession retailMap) {
+            Objects.requireNonNull(retailMap, "retailMap");
             return new Options(
                     output,
                     scenario,
@@ -865,12 +865,12 @@ public final class SimPngCommand {
                     explicitSize,
                     retailDir,
                     mapName,
-                    officialMap.embeddedSpec(),
+                    retailMap.embeddedSpec(),
                     rules,
                     explicitTicks,
                     placePlan,
-                    officialMap.padOriginX(),
-                    officialMap.padOriginY());
+                    retailMap.padOriginX(),
+                    retailMap.padOriginY());
         }
 
         /**

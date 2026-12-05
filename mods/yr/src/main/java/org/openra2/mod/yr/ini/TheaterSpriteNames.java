@@ -69,7 +69,7 @@ public final class TheaterSpriteNames {
     }
 
     /**
-     * 判断官方 YR/RA2 渲染是否应对该艺术名做 NewTheater 字母替换。
+     * 判断 RA2/YR 渲染是否应对该艺术名做 NewTheater 字母替换。
      *
      * <p>对齐 ccmaps-net {@code Drawable.LoadFromArtEssential}：引擎不低于 RA2 时把 {@code NewTheater}
      * 强制为真，再由 {@code ApplyNewTheaterIfNeeded} 仅在名称第二个字母属于 {@code A}/{@code T}/{@code U}/{@code
@@ -79,7 +79,7 @@ public final class TheaterSpriteNames {
      * @param artName 艺术节名或图像名，可为 {@code null}
      * @return 若应替换第二个字母返回 {@code true}
      */
-    public static boolean officialAppliesNewTheater(String artName) {
+    public static boolean appliesNewTheater(String artName) {
         if (artName == null || artName.isBlank()) {
             return false;
         }

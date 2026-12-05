@@ -1,0 +1,82 @@
+package org.openra2.tools.inspect;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Objects;
+import org.openra2.assets.AssetFormatException;
+import org.openra2.assets.retail.RetailMapLocator;
+import org.openra2.assets.retail.RetailMixLibrary;
+import org.openra2.mod.yr.map.MapDocument;
+import org.openra2.mod.yr.map.MapDocumentReader;
+import org.openra2.renderer.scene.MemorySceneAssets;
+import org.openra2.sim.scenario.SyntheticWorldSpec;
+
+/** 把零售目录下的完整地图、地形外观与物件层装配为可渲染且可供模拟嵌入的场景会话。 */
+public final class RetailMapLoader {
+
+    /** 禁止实例化。 */
+    private RetailMapLoader() {}
+
+    /**
+     * 从指定或默认零售地图加载完整地形、覆层、建筑与单位，并为场景规格挑选可玩区域内的可行走锚点。
+     *
+     * @param library 已打开的零售 MIX 资源库，不得为 {@code null}
+     * @param retailDirectory 零售资源目录，不得为 {@code null}
+     * @param mapName 逻辑地图名；为 {@code null} 时按默认候选查找
+     * @param spec 场景规格，不得为 {@code null}
+     * @param assets 场景资源构建器，不得为 {@code null}
+     * @return 完整的地图加载会话，永不为 {@code null}
+     * @throws NullPointerException 若任一必选参数为 {@code null}
+     * @throws IOException 若读取档案失败
+     * @throws IllegalStateException 若找不到地图、无法选取锚点或必要图像缺失
+     * @throws AssetFormatException 若地图或模板格式非法
+     */
+    public static RetailMapSession load(
+            RetailMixLibrary library,
+            Path retailDirectory,
+            String mapName,
+            SyntheticWorldSpec spec,
+            MemorySceneAssets.Builder assets)
+            throws IOException {
+        Objects.requireNonNull(library, "library");
+        Objects.requireNonNull(retailDirectory, "retailDirectory");
+        Objects.requireNonNull(spec, "spec");
+        Objects.requireNonNull(assets, "assets");
+        RetailMapLocator.LocatedMap located =
+                mapName == null
+                        ? RetailMapLocator.requireDefault(retailDirectory)
+                        : RetailMapLocator.require(retailDirectory, mapName);
+        MapDocument document =
+                MapDocumentReader.parse(
+                        located.logicalName(), located.sourceLabel(), located.body());
+        RetailTerrainAssembler.TerrainResult terrain =
+                RetailTerrainAssembler.assemble(library, located, document, spec, assets);
+        RetailMapObjectAssembler.ObjectAssemblyResult objects =
+                RetailMapObjectAssembler.loadMapObjects(
+                        library,
+                        assets,
+                        document,
+                        terrain.profile(),
+                        terrain.grid(),
+                        terrain.templates(),
+                        terrain.terrainPalette());
+        return new RetailMapSession(
+                located,
+                document,
+                terrain.tilesets(),
+                terrain.map(),
+                terrain.appearance(),
+                terrain.embeddedSpec(),
+                terrain.pad().originX(),
+                terrain.pad().originY(),
+                terrain.uniqueTemplates(),
+                terrain.waterCells(),
+                terrain.loadedTemplates(),
+                objects.sprites(),
+                objects.loadedNames(),
+                objects.overlayCells(),
+                objects.terrainObjects(),
+                objects.shadows(),
+                objects.skipped());
+    }
+}

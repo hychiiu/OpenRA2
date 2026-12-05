@@ -13,11 +13,11 @@ import org.openra2.core.api.AssetKind;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.SpriteDraw;
 import org.openra2.renderer.api.TerrainDraw;
+import org.openra2.renderer.palette.ShadowPalette;
 import org.openra2.renderer.scene.ArgbImage;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoSceneFrames;
 import org.openra2.renderer.scene.MemorySceneAssets;
-import org.openra2.renderer.scene.OfficialShadowPalette;
 import org.openra2.renderer.scene.SyntheticIsoScenes;
 
 final class SoftwareIsoSceneRendererTest {
@@ -57,7 +57,7 @@ final class SoftwareIsoSceneRendererTest {
     }
 
     @Test
-    void officialShadowPaletteDarkensDestinationByHalf() {
+    void shadowPaletteDarkensDestinationByHalf() {
         AssetId spriteId = AssetId.of(AssetKind.SHP, "shadow-mask.shp");
         byte[] frame = new byte[16];
         for (int i = 0; i < frame.length; i++) {
@@ -68,7 +68,7 @@ final class SoftwareIsoSceneRendererTest {
         int[] greens = new int[256];
         int[] blues = new int[256];
         reds[1] = 255;
-        PalFile shadowPal = PalFile.ofRgb(OfficialShadowPalette.ID, reds, greens, blues);
+        PalFile shadowPal = PalFile.ofRgb(ShadowPalette.ID, reds, greens, blues);
         AssetId solidId = AssetId.of(AssetKind.PAL, "solid.pal");
         PalFile solidPal = PalFile.ofRgb(solidId, reds, greens, blues);
         MemorySceneAssets assets =
@@ -87,7 +87,7 @@ final class SoftwareIsoSceneRendererTest {
                                         2.0f,
                                         2.0f,
                                         0,
-                                        OfficialShadowPalette.ID,
+                                        ShadowPalette.ID,
                                         SpriteDraw.NO_FACTION_COLOR))
                         .build();
         DrawPlan solidPlan =
@@ -108,7 +108,7 @@ final class SoftwareIsoSceneRendererTest {
                             new IsoRenderRequest(shadowPlan, assets, 8, 8, background, 1.0f));
             assertEquals(background, darkened.pixel(0, 0), "遮罩外应保持背景");
             int expected = 0xFF000000 | (0x80 / 2) << 16 | (0xC0 / 2) << 8 | (0x40 / 2);
-            assertEquals(expected, darkened.pixel(2, 2), "官方阴影应把目标 RGB 整除 2");
+            assertEquals(expected, darkened.pixel(2, 2), "阴影应把目标 RGB 整除 2");
             assertEquals(expected, darkened.pixel(5, 5));
             ArgbImage covered =
                     renderer.render(

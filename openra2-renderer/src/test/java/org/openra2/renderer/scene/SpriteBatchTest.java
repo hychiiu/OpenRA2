@@ -17,6 +17,7 @@ import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.SpriteDraw;
 import org.openra2.renderer.api.TerrainDraw;
+import org.openra2.renderer.palette.ShadowPalette;
 
 final class SpriteBatchTest {
 
@@ -124,7 +125,7 @@ final class SpriteBatchTest {
     }
 
     @Test
-    void encodesOfficialShadowDarkenFlagInInstanceBytes() {
+    void encodesShadowDarkenFlagInInstanceBytes() {
         AssetId spriteId = AssetId.of(AssetKind.SHP, "shadow-flag.shp");
         AssetId solidPalId = AssetId.of(AssetKind.PAL, "solid-flag.pal");
         byte[] pixels = new byte[16];
@@ -140,7 +141,7 @@ final class SpriteBatchTest {
                 new MemorySceneAssets.Builder()
                         .addSprite(sprite)
                         .addPalette(PalFile.ofRgb(solidPalId, reds, greens, blues))
-                        .addPalette(PalFile.ofRgb(OfficialShadowPalette.ID, reds, greens, blues))
+                        .addPalette(PalFile.ofRgb(ShadowPalette.ID, reds, greens, blues))
                         .build();
         DrawPlan plan =
                 DrawPlan.builder()
@@ -160,7 +161,7 @@ final class SpriteBatchTest {
                                         12.0f,
                                         12.0f,
                                         1,
-                                        OfficialShadowPalette.ID,
+                                        ShadowPalette.ID,
                                         SpriteDraw.NO_FACTION_COLOR))
                         .build();
 

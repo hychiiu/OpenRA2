@@ -11,13 +11,13 @@ import org.junit.jupiter.api.Test;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.retail.RetailPaths;
 import org.openra2.core.api.UnitRules;
+import org.openra2.mod.yr.ini.ArtEntry;
 import org.openra2.mod.yr.ini.CompositeIniSource;
-import org.openra2.mod.yr.ini.ImportedYrContent;
+import org.openra2.mod.yr.ini.ImportedIniContent;
 import org.openra2.mod.yr.ini.IniDocument;
 import org.openra2.mod.yr.ini.IniParser;
 import org.openra2.mod.yr.ini.IniSection;
-import org.openra2.mod.yr.ini.YrArtEntry;
-import org.openra2.mod.yr.ini.YrIniValues;
+import org.openra2.mod.yr.ini.IniValueParser;
 
 final class RetailIniImportTest {
 
@@ -27,7 +27,7 @@ final class RetailIniImportTest {
                 RetailPaths.find().isPresent(),
                 "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版规则导入校验");
         RetailMixLibrary library = RetailMixLibrary.open(RetailPaths.require());
-        ImportedYrContent imported = RetailIniDocuments.load(library);
+        ImportedIniContent imported = RetailIniDocuments.load(library);
         IniDocument rules = mergedRules(library);
         IniDocument art = parseEntry(library, "art.ini");
 
@@ -48,7 +48,7 @@ final class RetailIniImportTest {
         assertEquals(1, first.footprintWidth());
         assertEquals(1, first.footprintHeight());
 
-        YrArtEntry plantArt = imported.art("GAPOWR");
+        ArtEntry plantArt = imported.art("GAPOWR");
         assertEquals("gtpowr.shp", plantArt.temperateIdleNames().get(0));
         assertEquals("ggpowr.shp", plantArt.temperateIdleNames().get(1));
         assertFalse(plantArt.temperateIdleNames().contains("gapowr.shp"));
@@ -63,7 +63,7 @@ final class RetailIniImportTest {
     }
 
     private static void assertUnitMatches(
-            ImportedYrContent imported,
+            ImportedIniContent imported,
             IniDocument rules,
             IniDocument art,
             String logicalId,
@@ -91,7 +91,7 @@ final class RetailIniImportTest {
                         .orElse(null);
         if (artSection != null && artSection.get("Foundation").isPresent()) {
             int[] foundation =
-                    YrIniValues.parseFoundation(artSection.get("Foundation").orElseThrow());
+                    IniValueParser.parseFoundation(artSection.get("Foundation").orElseThrow());
             assertEquals(foundation[0], unit.footprintWidth(), logicalId + " width");
             assertEquals(foundation[1], unit.footprintHeight(), logicalId + " height");
         } else if (!structure) {
@@ -115,11 +115,11 @@ final class RetailIniImportTest {
     }
 
     private static void assertCameoMatches(
-            ImportedYrContent imported,
+            ImportedIniContent imported,
             IniDocument art,
             RetailMixLibrary library,
             String logicalId) {
-        YrArtEntry entry = imported.art(logicalId);
+        ArtEntry entry = imported.art(logicalId);
         IniSection section =
                 art.section(entry.image()).or(() -> art.section(logicalId)).orElseThrow();
         String expected = section.get("Cameo").orElse("").strip();

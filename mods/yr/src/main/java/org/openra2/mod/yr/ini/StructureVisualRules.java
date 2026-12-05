@@ -1,0 +1,285 @@
+package org.openra2.mod.yr.ini;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+
+/** 解析地图预放建筑的主体图像、叠加动画列表、废墟与损毁状态以及条件生命阈值。 */
+public final class StructureVisualRules {
+
+    /** 规则 {@code ConditionYellow} 缺失时的缺省健康阈值（128/256）。 */
+    public static final int DEFAULT_CONDITION_YELLOW = 128;
+
+    /** 规则 {@code ConditionRed} 缺失时的缺省健康阈值（64/256）。 */
+    public static final int DEFAULT_CONDITION_RED = 64;
+
+    private static final String[] ANIM_SLOTS = {
+        "IdleAnim", "SuperAnim", "ActiveAnimFour", "ActiveAnimThree", "ActiveAnimTwo", "ActiveAnim"
+    };
+
+    /** 禁止实例化。 */
+    private StructureVisualRules() {}
+
+    /**
+     * 按建筑状态收集应绘制的主体图像与活动动画逻辑名。
+     *
+     * @param typeName 建筑类型名
+     * @param rules 规则文档，可为 {@code null}
+     * @param art 艺术表文档，可为 {@code null}
+     * @param damaged 是否处于损坏状态
+     * @param rubble 是否作为废墟绘制（废墟只画主体不叠动画）
+     * @return 有序去重的逻辑图像名列表，主体在前、叠加动画在后
+     */
+    public static List<String> structureImages(
+            String typeName, IniDocument rules, IniDocument art, boolean damaged, boolean rubble) {
+        LinkedHashSet<String> images = new LinkedHashSet<>();
+        images.add(typeName);
+        if (art == null) {
+            return List.copyOf(images);
+        }
+        Optional<IniSection> artSection = art.section(typeName);
+        if (artSection.isEmpty() && rules != null) {
+            Optional<IniSection> ruleSection = rules.section(typeName);
+            if (ruleSection.isPresent()) {
+                String listed = ruleSection.get().get("Image").orElse("").strip();
+                if (!listed.isEmpty()) {
+                    artSection = art.section(listed);
+                }
+            }
+        }
+        if (artSection.isEmpty()) {
+            return List.copyOf(images);
+        }
+        IniSection section = artSection.get();
+        addIfPresent(images, section.get("Image").orElse(""));
+        if (rubble) {
+            return List.copyOf(images);
+        }
+        for (int i = 0; i < ANIM_SLOTS.length; i++) {
+            addStructureAnim(images, section, ANIM_SLOTS[i], damaged);
+        }
+        return List.copyOf(images);
+    }
+
+    /**
+     * 读取建筑某叠加动画槽位的 {@code *ZAdjust}，若建筑节未声明则回退读取动画节自身的 {@code ZAdjust}。
+     *
+     * @param art 艺术表文档，可为 {@code null}
+     * @param typeName 建筑类型名
+     * @param animName 动画逻辑名
+     * @return {@code ZAdjust} 值；未声明时返回 0
+     */
+    public static int structureAnimZAdjust(IniDocument art, String typeName, String animName) {
+        if (art == null || animName == null || animName.isBlank()) {
+            return 0;
+        }
+        Optional<IniSection> building = art.section(typeName);
+        if (building.isPresent()) {
+            IniSection section = building.get();
+            for (int i = 0; i < ANIM_SLOTS.length; i++) {
+                String listed = section.get(ANIM_SLOTS[i]).orElse("").strip();
+                if (listed.equalsIgnoreCase(animName)) {
+                    OptionalInt value = section.getInt(ANIM_SLOTS[i] + "ZAdjust");
+                    if (value.isPresent()) {
+                        return value.getAsInt();
+                    }
+                    break;
+                }
+            }
+        }
+        Optional<IniSection> anim = art.section(animName);
+        if (anim.isPresent()) {
+            OptionalInt value = anim.get().getInt("ZAdjust");
+            if (value.isPresent()) {
+                return value.getAsInt();
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * 解析地图 {@code [Structures]} 行的 Health 字段，缺失或非法时缺省为满血 256。
+     *
+     * @param fields 已按逗号拆分的记录字段，可为 {@code null}
+     * @return Health 值
+     */
+    public static int parseStructureHealth(String[] fields) {
+        if (fields == null || fields.length < 3 || !isDecimal(fields[2].strip())) {
+            return 256;
+        }
+        return Integer.parseInt(fields[2].strip());
+    }
+
+    /**
+     * 读取规则 {@code [AudioVisual]} 中的百分比条件阈值并换算至 0–256 刻度。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @param key {@code ConditionYellow} 或 {@code ConditionRed}
+     * @param defaultValue 缺省阈值
+     * @return 换算后的阈值
+     */
+    public static int conditionThreshold(IniDocument rules, String key, int defaultValue) {
+        if (rules == null || key == null || key.isBlank()) {
+            return defaultValue;
+        }
+        Optional<IniSection> section = rules.section("AudioVisual");
+        if (section.isEmpty() || !section.get().contains(key)) {
+            return defaultValue;
+        }
+        String raw = section.get().get(key).orElse("").strip();
+        if (raw.endsWith("%")) {
+            raw = raw.substring(0, raw.length() - 1).strip();
+        }
+        if (!isDecimal(raw)) {
+            return defaultValue;
+        }
+        return 256 * Integer.parseInt(raw) / 100;
+    }
+
+    /**
+     * 判断建筑生命是否已降为废墟状态。
+     *
+     * @param health 建筑当前生命
+     * @return 若生命为 0 返回 {@code true}
+     */
+    public static boolean isStructureRubble(int health) {
+        return health == 0;
+    }
+
+    /**
+     * 判断建筑主体 SHP 是否具备完整废墟帧并应按废墟形态绘制（{@code Health == 0 && frameCount >= 8}）。
+     *
+     * @param health 建筑生命
+     * @param frameCount SHP 总帧数（含阴影半段）
+     * @return 若应以废墟帧及地形盘绘制返回 {@code true}
+     */
+    public static boolean isRubbleSprite(int health, int frameCount) {
+        return isStructureRubble(health) && frameCount >= 8;
+    }
+
+    /**
+     * 判断废墟建筑是否跳过 {@code DamageFireOffset} 火焰绘制（仅当主体本身至少有 8 个方向/状态帧时跳过）。
+     *
+     * @param health 建筑生命
+     * @param frameCount SHP 总帧数（含阴影半段）
+     * @return 若应跳过火焰返回 {@code true}
+     */
+    public static boolean skipsDamageFires(int health, int frameCount) {
+        return isStructureRubble(health) && structureBodyFrameCount(frameCount) >= 8;
+    }
+
+    /**
+     * 计算建筑 SHP 的主体帧数：偶数帧资源后半段为阴影帧。
+     *
+     * @param frameCount SHP 总帧数
+     * @return 主体帧数
+     */
+    public static int structureBodyFrameCount(int frameCount) {
+        if (frameCount >= 2 && (frameCount & 1) == 0) {
+            return frameCount / 2;
+        }
+        return Math.max(0, frameCount);
+    }
+
+    /**
+     * 判断建筑主体是否应切换为损坏帧。
+     *
+     * @param health 建筑当前生命
+     * @param yellow {@code ConditionYellow} 阈值
+     * @param red {@code ConditionRed} 阈值
+     * @param occupied 规则 {@code CanBeOccupied}
+     * @param techLevel 规则 {@code TechLevel}
+     * @return 若应绘制损坏帧返回 {@code true}
+     */
+    public static boolean isStructureDamaged(
+            int health, int yellow, int red, boolean occupied, int techLevel) {
+        if (health > yellow) {
+            return false;
+        }
+        if (health > red && occupied && techLevel < 1) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 返回正常或受损状态下的建筑主体帧号。
+     *
+     * @param frameCount SHP 总帧数
+     * @param damaged 是否受损
+     * @return 主体帧号
+     */
+    public static int structureBodyFrame(int frameCount, boolean damaged) {
+        if (damaged && frameCount > 1) {
+            return 1;
+        }
+        return 0;
+    }
+
+    /**
+     * 返回建筑废墟主体帧号 {@code (frameCount / 2) - 1}。
+     *
+     * @param frameCount SHP 总帧数，应不少于 8
+     * @return 废墟帧号
+     */
+    public static int structureRubbleFrame(int frameCount) {
+        return (frameCount / 2) - 1;
+    }
+
+    /**
+     * 读取指定类型规则节中的整数键值，缺失时返回缺省值。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @param typeName 类型名，可为 {@code null}
+     * @param key 键名，不得为 {@code null}
+     * @param defaultValue 缺省值
+     * @return 读出的整数或 {@code defaultValue}
+     */
+    public static int rulesInt(IniDocument rules, String typeName, String key, int defaultValue) {
+        if (rules == null || typeName == null || typeName.isBlank()) {
+            return defaultValue;
+        }
+        Optional<IniSection> section = rules.section(typeName);
+        if (section.isEmpty()) {
+            return defaultValue;
+        }
+        return section.get().getInt(key, defaultValue);
+    }
+
+    private static void addStructureAnim(
+            Set<String> images, IniSection section, String slot, boolean damaged) {
+        if (damaged) {
+            String damagedName = section.get(slot + "Damaged").orElse("").strip();
+            if (!damagedName.isEmpty()) {
+                images.add(damagedName);
+                return;
+            }
+        }
+        addIfPresent(images, section.get(slot).orElse(""));
+    }
+
+    private static void addIfPresent(Set<String> images, String raw) {
+        String name = raw.strip();
+        if (!name.isEmpty()) {
+            images.add(name);
+        }
+    }
+
+    private static boolean isDecimal(String raw) {
+        if (raw.isEmpty()) {
+            return false;
+        }
+        int i = 0;
+        if (raw.charAt(0) == '-' && raw.length() > 1) {
+            i = 1;
+        }
+        for (; i < raw.length(); i++) {
+            if (raw.charAt(i) < '0' || raw.charAt(i) > '9') {
+                return false;
+            }
+        }
+        return true;
+    }
+}

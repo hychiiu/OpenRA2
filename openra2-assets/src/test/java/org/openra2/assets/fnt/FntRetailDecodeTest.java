@@ -14,7 +14,7 @@ import org.openra2.core.api.AssetKind;
 final class FntRetailDecodeTest {
 
     @Test
-    void decodesOfficialCacheFontsWithoutStoringGlyphPixels() throws IOException {
+    void decodesRetailCacheFontsWithoutStoringGlyphPixels() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
                 "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版字体校验");

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Predicate;
 
 /**
  * 按原版单元格变体挑选规则，在同一图块条目的字母后缀模板之间选择画面。
@@ -103,16 +104,29 @@ public final class TileVariantLattice {
      * @throws NullPointerException 若任一参数为 {@code null}
      */
     public static List<String> available(String entryName, Map<String, ?> templates) {
-        Objects.requireNonNull(entryName, "entryName");
         Objects.requireNonNull(templates, "templates");
-        if (!templates.containsKey(entryName)) {
+        return available(entryName, templates::containsKey);
+    }
+
+    /**
+     * 按存在性谓词列出某一基本条目的可用变体，顺序为无后缀、{@code a}、{@code b}……直到缺档。
+     *
+     * @param entryName 基本条目名，不得为 {@code null}
+     * @param hasTemplate 判断条目名是否存在的谓词，不得为 {@code null}
+     * @return 变体名列表，至少在基本条目存在时含一项，否则为空
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public static List<String> available(String entryName, Predicate<String> hasTemplate) {
+        Objects.requireNonNull(entryName, "entryName");
+        Objects.requireNonNull(hasTemplate, "hasTemplate");
+        if (!hasTemplate.test(entryName)) {
             return List.of();
         }
         List<String> names = new ArrayList<>();
         names.add(entryName);
         for (char letter = 'a'; letter <= 'z'; letter++) {
             String candidate = lettered(entryName, letter);
-            if (!templates.containsKey(candidate)) {
+            if (!hasTemplate.test(candidate)) {
                 break;
             }
             names.add(candidate);
@@ -121,7 +135,7 @@ public final class TileVariantLattice {
     }
 
     /**
-     * 按官方格网为指定等距格挑选变体条目名。没有可用变体时返回原名。
+     * 按标准变体格网为指定等距格挑选变体条目名。没有可用变体时返回原名。
      *
      * @param entryName 基本条目名，不得为 {@code null}
      * @param isoX 等距 X
@@ -131,7 +145,23 @@ public final class TileVariantLattice {
      * @throws NullPointerException 若 {@code entryName} 或 {@code templates} 为 {@code null}
      */
     public static String choose(String entryName, int isoX, int isoY, Map<String, ?> templates) {
-        List<String> names = available(entryName, templates);
+        Objects.requireNonNull(templates, "templates");
+        return choose(entryName, isoX, isoY, templates::containsKey);
+    }
+
+    /**
+     * 按标准变体格网和存在性谓词为指定等距格挑选变体条目名。没有可用变体时返回原名。
+     *
+     * @param entryName 基本条目名，不得为 {@code null}
+     * @param isoX 等距 X
+     * @param isoY 等距 Y
+     * @param hasTemplate 判断条目名是否存在的谓词，不得为 {@code null}
+     * @return 选中的条目名，永不为 {@code null}
+     * @throws NullPointerException 若 {@code entryName} 或 {@code hasTemplate} 为 {@code null}
+     */
+    public static String choose(
+            String entryName, int isoX, int isoY, Predicate<String> hasTemplate) {
+        List<String> names = available(entryName, hasTemplate);
         if (names.isEmpty()) {
             return entryName;
         }

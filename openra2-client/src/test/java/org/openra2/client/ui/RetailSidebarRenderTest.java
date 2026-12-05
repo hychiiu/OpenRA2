@@ -36,7 +36,7 @@ import org.openra2.sim.scenario.SyntheticWorldSpec;
 final class RetailSidebarRenderTest {
 
     @Test
-    void loadsOfficialChromeCameosAndRendersThemInsteadOfSyntheticText() throws IOException {
+    void loadsRetailChromeCameosAndRendersThemInsteadOfSyntheticText() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
                 "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版侧边栏渲染校验");
@@ -124,8 +124,7 @@ final class RetailSidebarRenderTest {
         assertTrue(containsSpriteAt(uiPlan, RetailUiAssets.SIDE3_ID, left, gridBottom));
         assertTrue(containsSpriteAt(uiPlan, RetailUiAssets.ADDON_ID, left, gridBottom));
         assertTrue(
-                cameoInOfficialGrid(
-                        uiPlan, RetailUiAssets.cameoId("powricon.shp"), left, cameoRows));
+                cameoInRetailGrid(uiPlan, RetailUiAssets.cameoId("powricon.shp"), left, cameoRows));
 
         ArgbImage image = new ArgbImage(width, height, 0xFF000000);
         try (SoftwareIsoSceneRenderer renderer = new SoftwareIsoSceneRenderer()) {
@@ -182,8 +181,8 @@ final class RetailSidebarRenderTest {
      */
     @ParameterizedTest(name = "{0}x{1}")
     @CsvSource({"640, 480", "800, 600", "960, 720", "1280, 720", "1024, 768", "1920, 1080"})
-    void officialGeometryStaysAnchoredAcrossWindowSizes(int width, int height) throws IOException {
-        RetailUiAssets.Bundle ui = loadOfficialUi();
+    void retailGeometryStaysAnchoredAcrossWindowSizes(int width, int height) throws IOException {
+        RetailUiAssets.Bundle ui = loadRetailUi();
         WorldView view = placementView(ui);
         SnapshotUserInterface sidebar =
                 new SnapshotUserInterface(width, height, 0, -1, ui.skin(), ui.cameosByType());
@@ -196,7 +195,7 @@ final class RetailSidebarRenderTest {
         DrawPlan.Builder uiBuilder = new DrawPlan.Builder();
         sidebar.contribute(view, uiBuilder);
         DrawPlan uiPlan = uiBuilder.build();
-        assertOfficialGeometry(uiPlan, left, height);
+        assertRetailGeometry(uiPlan, left, height);
         ArgbImage image = new ArgbImage(width, height, 0xFF000000);
         try (SoftwareIsoSceneRenderer renderer = new SoftwareIsoSceneRenderer()) {
             renderer.renderOverlay(image, uiPlan, ui.assets());
@@ -213,8 +212,8 @@ final class RetailSidebarRenderTest {
      */
     @ParameterizedTest(name = "worldZoom={0}")
     @ValueSource(floats = {0.5f, 1.0f, 1.5f, 2.0f})
-    void worldZoomDoesNotScaleOrShiftOfficialChrome(float worldZoom) throws IOException {
-        RetailUiAssets.Bundle ui = loadOfficialUi();
+    void worldZoomDoesNotScaleOrShiftRetailChrome(float worldZoom) throws IOException {
+        RetailUiAssets.Bundle ui = loadRetailUi();
         WorldView view = placementView(ui);
         int width = 960;
         int height = 720;
@@ -224,7 +223,7 @@ final class RetailSidebarRenderTest {
         DrawPlan.Builder uiBuilder = new DrawPlan.Builder();
         sidebar.contribute(view, uiBuilder);
         DrawPlan uiPlan = uiBuilder.build();
-        assertOfficialGeometry(uiPlan, left, height);
+        assertRetailGeometry(uiPlan, left, height);
         // 界面叠画路径固定使用缩放 1，与战场 zoom 无关；此处显式打包以核对目标矩形未被放大。
         SpriteBatch batch = SpriteBatch.pack(uiPlan, ui.assets(), 1.0f);
         assertUnscaledChrome(batch, left, worldZoom);
@@ -242,7 +241,7 @@ final class RetailSidebarRenderTest {
      * @return 资源包
      * @throws IOException 若读取失败
      */
-    private static RetailUiAssets.Bundle loadOfficialUi() throws IOException {
+    private static RetailUiAssets.Bundle loadRetailUi() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
                 "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过原版侧边栏渲染校验");
@@ -272,13 +271,13 @@ final class RetailSidebarRenderTest {
     }
 
     /**
-     * 断言绘制计划中的铬件、页签、修理/出售、图标网格、电力格和资金数字相对侧边栏原点符合官方几何。
+     * 断言绘制计划中的铬件、页签、修理/出售、图标网格、电力格和资金数字相对侧边栏原点符合原版几何。
      *
      * @param plan 界面绘制计划
      * @param left 侧边栏左缘
      * @param height 窗口高度
      */
-    private static void assertOfficialGeometry(DrawPlan plan, int left, int height) {
+    private static void assertRetailGeometry(DrawPlan plan, int left, int height) {
         assertTrue(containsSpriteAt(plan, RetailUiAssets.CREDITS_ID, left, 0));
         assertTrue(containsSpriteAt(plan, RetailUiAssets.TOP_ID, left, 16));
         assertTrue(containsSpriteAt(plan, RetailUiAssets.DIPLOBTN_ID, left + 11, 20));
@@ -321,8 +320,7 @@ final class RetailSidebarRenderTest {
             assertTrue(
                     containsSpriteAt(plan, RetailUiAssets.SCROLL_UP_ID, left + 85, gridBottom + 7));
             assertTrue(
-                    cameoInOfficialGrid(
-                            plan, RetailUiAssets.cameoId("giicon.shp"), left, cameoRows));
+                    cameoInRetailGrid(plan, RetailUiAssets.cameoId("giicon.shp"), left, cameoRows));
             assertPowerPipsAnchored(plan, left, gridBottom);
         }
         assertCreditsDigitsInPlate(plan, left);
@@ -476,7 +474,7 @@ final class RetailSidebarRenderTest {
      * @param rows 可见行数
      * @return 若坐标对齐返回 {@code true}
      */
-    private static boolean cameoInOfficialGrid(DrawPlan plan, AssetId id, int left, int rows) {
+    private static boolean cameoInRetailGrid(DrawPlan plan, AssetId id, int left, int rows) {
         for (SpriteDraw draw : plan.sprites()) {
             if (!draw.sprite().equals(id)) {
                 continue;

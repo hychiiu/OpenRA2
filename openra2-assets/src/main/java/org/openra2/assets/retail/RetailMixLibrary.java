@@ -187,7 +187,7 @@ public final class RetailMixLibrary {
         openNestedArchives(ra2, NESTED_ARCHIVES, names, archives);
         openNestedArchives(ra2, THEATER_NESTED_ARCHIVES, names, archives);
         openSideArchives(root, names, archives);
-        openYrArchives(root, names, archives);
+        openExpansionArchives(root, names, archives);
         if (archives.isEmpty()) {
             throw new AssetFormatException("在 " + RetailPaths.PRIMARY_MIX + " 中找不到预览所需的内嵌 MIX");
         }
@@ -345,8 +345,8 @@ public final class RetailMixLibrary {
      * @param archives 已打开档案列表
      * @throws IOException 若读取失败
      */
-    private static void openYrArchives(Path root, List<String> names, List<OpenedArchive> archives)
-            throws IOException {
+    private static void openExpansionArchives(
+            Path root, List<String> names, List<OpenedArchive> archives) throws IOException {
         Path path = root.resolve(YR_PRIMARY_MIX);
         if (!Files.isRegularFile(path) || !Files.isReadable(path)) {
             return;

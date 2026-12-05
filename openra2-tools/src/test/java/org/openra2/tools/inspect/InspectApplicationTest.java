@@ -577,7 +577,7 @@ final class InspectApplicationTest {
     }
 
     @Test
-    void retailPngFailsClearlyWhenNamedOfficialMapIsMissing() throws IOException {
+    void retailPngFailsClearlyWhenNamedRetailMapIsMissing() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
                 "未找到原版资源目录（例如 GitHub CI 无 /workspace/yr-retail），跳过缺失地图名校验");
@@ -592,12 +592,12 @@ final class InspectApplicationTest {
                                     "--retail-dir",
                                     RetailPaths.require().toString(),
                                     "--map",
-                                    "NoSuchOfficialMap"
+                                    "NoSuchRetailMap"
                                 },
                                 new PrintWriter(new StringWriter(), true),
                                 new PrintWriter(error, true));
         assertEquals(InspectApplication.EXIT_FAILURE, code, error.toString());
-        assertTrue(error.toString().contains("NoSuchOfficialMap"), error.toString());
+        assertTrue(error.toString().contains("NoSuchRetailMap"), error.toString());
         assertTrue(
                 error.toString().contains("找不到") || error.toString().contains("未在零售目录"),
                 error.toString());
@@ -673,7 +673,7 @@ final class InspectApplicationTest {
     }
 
     @Test
-    void retailPngRendersASecondOfficialMapAtADifferentSize() throws IOException {
+    void retailPngRendersASecondRetailMapAtADifferentSize() throws IOException {
         assumeTrue(
                 RetailPaths.find().isPresent(),
                 "未找到原版游戏目录（例如 GitHub CI 无 /workspace/yr-retail），跳过第二张官方图校验");

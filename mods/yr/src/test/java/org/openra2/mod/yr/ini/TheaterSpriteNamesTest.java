@@ -43,7 +43,7 @@ final class TheaterSpriteNamesTest {
     }
 
     @Test
-    void desertAndLunarAndSnowUseOfficialLetters() {
+    void desertAndLunarAndSnowUseTheaterLetters() {
         assertEquals(
                 "gdsand.shp",
                 TheaterSpriteNames.objectCandidates(
@@ -68,18 +68,18 @@ final class TheaterSpriteNamesTest {
     }
 
     @Test
-    void officialAppliesNewTheaterIgnoresArtNoFlagAndUsesLetter() {
-        assertTrue(TheaterSpriteNames.officialAppliesNewTheater("CAGARD01"));
-        assertTrue(TheaterSpriteNames.officialAppliesNewTheater("cawash18"));
-        assertTrue(TheaterSpriteNames.officialAppliesNewTheater("GAPOWR"));
-        assertFalse(TheaterSpriteNames.officialAppliesNewTheater("E1"));
-        assertFalse(TheaterSpriteNames.officialAppliesNewTheater("X"));
-        assertFalse(TheaterSpriteNames.officialAppliesNewTheater(""));
+    void appliesNewTheaterIgnoresArtNoFlagAndUsesLetter() {
+        assertTrue(TheaterSpriteNames.appliesNewTheater("CAGARD01"));
+        assertTrue(TheaterSpriteNames.appliesNewTheater("cawash18"));
+        assertTrue(TheaterSpriteNames.appliesNewTheater("GAPOWR"));
+        assertFalse(TheaterSpriteNames.appliesNewTheater("E1"));
+        assertFalse(TheaterSpriteNames.appliesNewTheater("X"));
+        assertFalse(TheaterSpriteNames.appliesNewTheater(""));
         // 城市图即使艺术节写 NewTheater=no，查找顺序仍应先 u 再 g，不能先落到雪地 ca*。
         List<String> names =
                 TheaterSpriteNames.objectCandidates(
                         "CAGARD01",
-                        TheaterSpriteNames.officialAppliesNewTheater("CAGARD01"),
+                        TheaterSpriteNames.appliesNewTheater("CAGARD01"),
                         TheaterProfile.URBAN.newTheaterChar(),
                         ".urb");
         assertEquals("cugard01.shp", names.get(0));

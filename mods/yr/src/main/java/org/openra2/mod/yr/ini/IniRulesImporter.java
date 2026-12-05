@@ -30,5 +30,5 @@ public interface IniRulesImporter {
      * @throws IOException 若读取失败
      * @throws IllegalArgumentException 若文本可以读取但无法转换为合法规则
      */
-    ImportedYrContent importAll(IniSource source) throws IOException;
+    ImportedIniContent importAll(IniSource source) throws IOException;
 }
