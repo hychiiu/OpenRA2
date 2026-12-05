@@ -2,6 +2,7 @@
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 1) flat in uint fragPaletteRow;
+layout(location = 2) flat in uint fragDarkenDestination;
 layout(location = 0) out vec4 outColor;
 
 layout(set = 0, binding = 0) uniform sampler2D indexAtlas;
@@ -13,5 +14,10 @@ void main() {
     if (index == 0u) {
         discard;
     }
-    outColor = texelFetch(palettes, ivec2(int(index), int(fragPaletteRow)), 0);
+    if (fragDarkenDestination != 0u) {
+        outColor = vec4(0.0, 0.0, 0.0, 0.5);
+        return;
+    }
+    vec4 color = texelFetch(palettes, ivec2(int(index), int(fragPaletteRow)), 0);
+    outColor = vec4(color.rgb, 1.0);
 }

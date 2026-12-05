@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -176,6 +177,61 @@ final class DeterministicSimulationTest {
         assertThrows(
                 NullPointerException.class,
                 () -> simulation.load(SyntheticWorldSpec.standard(), null));
+    }
+
+    @Test
+    void repathsAroundNewlyBlockedCachedWaypoint() {
+        SyntheticWorldSpec spec =
+                new SyntheticWorldSpec(
+                        SyntheticWorldSpec.MAP_ID,
+                        6,
+                        6,
+                        new int[] {0, 1},
+                        new int[] {1, 3},
+                        new int[] {2, 1},
+                        SyntheticWorldSpec.DEFAULT_SEED);
+        Simulation simulation = new DeterministicSimulation();
+        simulation.load(spec, SyntheticRules.standard());
+        int[] ids = simulation.view().entityIds();
+        int unitA = ids[0];
+        int unitB = ids[1];
+
+        // tick 0: A 走向 (4,2) 缓存直线路径 (2,2)->(3,2)->(4,2)；同时 B 移动到 (3,2) 阻挡 A 的后续缓存格。
+        simulation.step(
+                CommandBatch.of(
+                        0,
+                        List.of(
+                                ScenarioCommands.move(0, 0, unitA, 4, 2),
+                                ScenarioCommands.move(0, 1, unitB, 3, 2))));
+        stepEmptyUntil(simulation, 120);
+
+        WorldView end = simulation.view();
+        EntityView finalA = end.entity(unitA);
+        EntityView finalB = end.entity(unitB);
+        assertEquals(Fixed16.fromInt(3), finalB.x());
+        assertEquals(Fixed16.fromInt(2), finalB.y());
+        assertEquals(Fixed16.fromInt(4), finalA.x());
+        assertEquals(Fixed16.fromInt(2), finalA.y());
+        assertEquals(unitA, end.map().occupantId(4, 2));
+        assertEquals(unitB, end.map().occupantId(3, 2));
+    }
+
+    @Test
+    void reusesImmutableMapAndFogViewsWhenUnchangedAcrossIdleTicks() {
+        Simulation simulation = loadedSimulation();
+        WorldView tick0 = simulation.view();
+        simulation.step(CommandBatch.empty(0));
+        WorldView tick1 = simulation.view();
+        assertNotSame(tick0, tick1);
+        assertSame(tick0.map(), tick1.map());
+        assertSame(tick0.fog(), tick1.fog());
+
+        int entityId = tick1.entityIds()[0];
+        simulation.step(moveBatch(1, entityId, 3, 1));
+        WorldView tick2 = simulation.view();
+        assertNotSame(tick1.map(), tick2.map());
+        assertFalse(tick1.map().isOccupied(2, 1));
+        assertTrue(tick2.map().isOccupied(2, 1));
     }
 
     private static Simulation loadedSimulation() {

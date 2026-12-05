@@ -28,11 +28,25 @@ public final class GridPathfinder implements Pathfinder {
 
     private static final int UNSET = -1;
 
+    /** 单个查询最多接受的目标格数量：终点自身，或终点周围至多 8 个邻格。 */
+    private static final int MAX_GOALS = 8;
+
     private final GameMap map;
     private final Passability passability;
+    private final int mapWidth;
+    private final int[] goalIndices;
+    private final int[] goalStamps;
+    private final int[] gScores;
+    private final int[] gStamps;
+    private final int[] parents;
+    private final int[] closedStamps;
+    private final CellHeap openHeap;
+    private int currentStamp;
 
     /**
      * 绑定地图与通过性。占用情况由 {@link Passability} 一并考虑。
+     *
+     * <p>工作区数组在构造时一次性分配，并按版本号复用，避免每次寻路在大地图上重复分配整图数组。本类不是线程安全的，只能由模拟线程访问。
      *
      * @param map 地图，不得为 {@code null}
      * @param passability 通过性，不得为 {@code null}
@@ -41,6 +55,44 @@ public final class GridPathfinder implements Pathfinder {
     public GridPathfinder(GameMap map, Passability passability) {
         this.map = Objects.requireNonNull(map, "map");
         this.passability = Objects.requireNonNull(passability, "passability");
+        this.mapWidth = map.width();
+        int mapSize = mapWidth * map.height();
+        this.goalIndices = new int[MAX_GOALS];
+        this.goalStamps = new int[mapSize];
+        this.gScores = new int[mapSize];
+        this.gStamps = new int[mapSize];
+        this.parents = new int[mapSize];
+        this.closedStamps = new int[mapSize];
+        this.openHeap = new CellHeap(mapSize);
+        this.currentStamp = 0;
+    }
+
+    /**
+     * 在常数时间内判断单位当前起点是否已经站在可接受的目标位置上。
+     *
+     * <p>目的地可进入时仅起点等于目的地才视为已到达；目的地不可进入时，站在其任意可达八邻格即视为已到达。该判定与 {@link #findPath(PathQuery)}
+     * 的目标集定义完全一致，用于避免调用方仅仅为了判断是否到达而触发完整寻路。
+     *
+     * @param origin 起点单元格，不得为 {@code null}
+     * @param destination 目的地单元格，不得为 {@code null}
+     * @param unitTypeId 单位类型标识
+     * @return 若起点已在可接受目标位置上返回 {@code true}
+     * @throws NullPointerException 若任一坐标为 {@code null}
+     * @throws IllegalArgumentException 若起点或目的地越界，或单位类型未知
+     */
+    public boolean isStandingAtAcceptableGoal(CellRef origin, CellRef destination, int unitTypeId) {
+        Objects.requireNonNull(origin, "origin");
+        Objects.requireNonNull(destination, "destination");
+        if (!map.inBounds(origin.x(), origin.y())
+                || !map.inBounds(destination.x(), destination.y())) {
+            throw new IllegalArgumentException("寻路单元格越界: " + origin + " -> " + destination);
+        }
+        passability.isPassable(origin.x(), origin.y(), unitTypeId);
+        if (canStandAsGoal(destination.x(), destination.y(), origin, unitTypeId)) {
+            return origin.x() == destination.x() && origin.y() == destination.y();
+        }
+        return chebyshev(origin.x(), origin.y(), destination.x(), destination.y()) == 1
+                && GridGameMap.isWalkableTerrain(map.terrainId(origin.x(), origin.y()));
     }
 
     @Override
@@ -55,33 +107,32 @@ public final class GridPathfinder implements Pathfinder {
         }
         // 通过性查询会校验单位类型是否已知。
         passability.isPassable(origin.x(), origin.y(), unitTypeId);
-        boolean[] goals = markGoals(origin, destination, unitTypeId);
-        if (goals[index(origin.x(), origin.y())]) {
+        int stamp = nextStamp();
+        int goalCount = markGoals(origin, destination, unitTypeId, stamp);
+        if (goalCount == 0) {
+            return Optional.empty();
+        }
+        int start = index(origin.x(), origin.y());
+        if (goalStamps[start] == stamp) {
             return Optional.of(Path.empty());
         }
-        int width = map.width();
-        int height = map.height();
-        int size = width * height;
-        int[] gScore = new int[size];
-        int[] parent = new int[size];
-        boolean[] closed = new boolean[size];
-        Arrays.fill(gScore, Integer.MAX_VALUE);
-        Arrays.fill(parent, UNSET);
-        int start = index(origin.x(), origin.y());
-        gScore[start] = 0;
-        CellHeap open = new CellHeap(size);
-        open.push(start, heuristicToGoals(origin.x(), origin.y(), goals), 0);
-        while (!open.isEmpty()) {
-            int current = open.pop();
-            if (closed[current]) {
+        gStamps[start] = stamp;
+        gScores[start] = 0;
+        parents[start] = UNSET;
+        openHeap.clear();
+        openHeap.push(start, heuristicToGoals(origin.x(), origin.y(), goalCount), 0);
+        while (!openHeap.isEmpty()) {
+            int current = openHeap.pop();
+            if (closedStamps[current] == stamp) {
                 continue;
             }
-            if (goals[current]) {
-                return Optional.of(reconstruct(current, start, parent));
+            if (goalStamps[current] == stamp) {
+                return Optional.of(reconstruct(current, start));
             }
-            closed[current] = true;
-            int currentX = current % width;
-            int currentY = current / width;
+            closedStamps[current] = stamp;
+            int currentX = current % mapWidth;
+            int currentY = current / mapWidth;
+            int tentative = gScores[current] + 1;
             for (int dir = 0; dir < NEIGHBOR_DX.length; dir++) {
                 int nextX = currentX + NEIGHBOR_DX[dir];
                 int nextY = currentY + NEIGHBOR_DY[dir];
@@ -89,16 +140,17 @@ public final class GridPathfinder implements Pathfinder {
                     continue;
                 }
                 int next = index(nextX, nextY);
-                if (closed[next] || !canTraverse(nextX, nextY, origin, unitTypeId)) {
+                if (closedStamps[next] == stamp || !canTraverse(nextX, nextY, origin, unitTypeId)) {
                     continue;
                 }
-                int tentative = gScore[current] + 1;
-                if (tentative < gScore[next]) {
-                    gScore[next] = tentative;
-                    parent[next] = current;
-                    open.push(
+                int knownScore = gStamps[next] == stamp ? gScores[next] : Integer.MAX_VALUE;
+                if (tentative < knownScore) {
+                    gStamps[next] = stamp;
+                    gScores[next] = tentative;
+                    parents[next] = current;
+                    openHeap.push(
                             next,
-                            tentative + heuristicToGoals(nextX, nextY, goals),
+                            tentative + heuristicToGoals(nextX, nextY, goalCount),
                             lineDeviation(
                                     nextX,
                                     nextY,
@@ -113,27 +165,49 @@ public final class GridPathfinder implements Pathfinder {
     }
 
     /**
+     * 分配本次寻路的版本号；在溢出前统一清零版本表以保持正确性。
+     *
+     * @return 正版本号
+     */
+    private int nextStamp() {
+        if (currentStamp == Integer.MAX_VALUE) {
+            Arrays.fill(goalStamps, 0);
+            Arrays.fill(gStamps, 0);
+            Arrays.fill(closedStamps, 0);
+            currentStamp = 0;
+        }
+        currentStamp++;
+        return currentStamp;
+    }
+
+    /**
      * 标记本次查询可以接受的终点：可进入的目标格，或在目标不可进入时它周围的可达邻格。
      *
      * @param origin 起点
      * @param destination 查询终点
      * @param unitTypeId 单位类型
-     * @return 与地图等长的目标标记
+     * @param stamp 本次查询的版本号
+     * @return 目标数量，位于 {@code [0, MAX_GOALS]}
      */
-    private boolean[] markGoals(CellRef origin, CellRef destination, int unitTypeId) {
-        boolean[] goals = new boolean[map.width() * map.height()];
+    private int markGoals(CellRef origin, CellRef destination, int unitTypeId, int stamp) {
         if (canStandAsGoal(destination.x(), destination.y(), origin, unitTypeId)) {
-            goals[index(destination.x(), destination.y())] = true;
-            return goals;
+            int goalIndex = index(destination.x(), destination.y());
+            goalStamps[goalIndex] = stamp;
+            goalIndices[0] = goalIndex;
+            return 1;
         }
+        int count = 0;
         for (int dir = 0; dir < NEIGHBOR_DX.length; dir++) {
             int nextX = destination.x() + NEIGHBOR_DX[dir];
             int nextY = destination.y() + NEIGHBOR_DY[dir];
             if (map.inBounds(nextX, nextY) && canStandAsGoal(nextX, nextY, origin, unitTypeId)) {
-                goals[index(nextX, nextY)] = true;
+                int goalIndex = index(nextX, nextY);
+                goalStamps[goalIndex] = stamp;
+                goalIndices[count] = goalIndex;
+                count++;
             }
         }
-        return goals;
+        return count;
     }
 
     /**
@@ -169,21 +243,18 @@ public final class GridPathfinder implements Pathfinder {
     }
 
     /**
-     * 返回到任一目标格的最小切比雪夫启发值。
+     * 返回到任一目标格的最小切比雪夫启发值。仅遍历至多 {@link #MAX_GOALS} 个紧凑目标下标，保持常数时间。
      *
      * @param cellX 当前 X
      * @param cellY 当前 Y
-     * @param goals 目标标记
+     * @param goalCount 本次查询的目标格数量
      * @return 启发距离
      */
-    private int heuristicToGoals(int cellX, int cellY, boolean[] goals) {
+    private int heuristicToGoals(int cellX, int cellY, int goalCount) {
         int best = Integer.MAX_VALUE;
-        int width = map.width();
-        for (int i = 0; i < goals.length; i++) {
-            if (!goals[i]) {
-                continue;
-            }
-            int distance = chebyshev(cellX, cellY, i % width, i / width);
+        for (int i = 0; i < goalCount; i++) {
+            int goalIndex = goalIndices[i];
+            int distance = chebyshev(cellX, cellY, goalIndex % mapWidth, goalIndex / mapWidth);
             if (distance < best) {
                 best = distance;
             }
@@ -196,17 +267,16 @@ public final class GridPathfinder implements Pathfinder {
      *
      * @param goal 命中的目标下标
      * @param start 起点下标
-     * @param parent 父结点表
      * @return 路径
      */
-    private Path reconstruct(int goal, int start, int[] parent) {
+    private Path reconstruct(int goal, int start) {
         List<CellRef> reversed = new ArrayList<>();
         int current = goal;
         while (current != start) {
-            int cellX = current % map.width();
-            int cellY = current / map.width();
+            int cellX = current % mapWidth;
+            int cellY = current / mapWidth;
             reversed.add(new CellRef(cellX, cellY));
-            current = parent[current];
+            current = parents[current];
             if (current == UNSET) {
                 throw new IllegalStateException("寻路回溯时遇到断裂的父结点链");
             }
@@ -226,7 +296,7 @@ public final class GridPathfinder implements Pathfinder {
      * @return 下标
      */
     private int index(int cellX, int cellY) {
-        return cellY * map.width() + cellX;
+        return cellY * mapWidth + cellX;
     }
 
     /**
@@ -381,6 +451,11 @@ public final class GridPathfinder implements Pathfinder {
                 index = best;
             }
             return result;
+        }
+
+        /** 清空堆内元素，复用底层数组。 */
+        private void clear() {
+            size = 0;
         }
 
         /**

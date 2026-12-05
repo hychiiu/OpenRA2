@@ -17,6 +17,7 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
     private final int height;
     private final byte[] explored;
     private final byte[] visible;
+    private long revision;
 
     /**
      * 构造一份全图已探索且当前可见的迷雾表。
@@ -39,6 +40,7 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
         this.visible = new byte[size];
         Arrays.fill(this.explored, (byte) 1);
         Arrays.fill(this.visible, (byte) 1);
+        this.revision = 0L;
     }
 
     /**
@@ -57,6 +59,7 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
         this.height = height;
         this.explored = explored;
         this.visible = visible;
+        this.revision = 0L;
     }
 
     /**
@@ -92,6 +95,15 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
     }
 
     /**
+     * 返回迷雾修订版本号。每次探索或可见性变化都会递增，供快照复用判断。
+     *
+     * @return 修订版本号，恒为非负
+     */
+    public long revision() {
+        return revision;
+    }
+
+    /**
      * 复制一份只读快照，之后对本实例的写入不会影响副本。
      *
      * @return 快照，永不为 {@code null}
@@ -118,8 +130,11 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
     @Override
     public void reveal(int playerId, int cellX, int cellY) {
         int index = index(playerId, cellX, cellY);
-        explored[index] = 1;
-        visible[index] = 1;
+        if (explored[index] != 1 || visible[index] != 1) {
+            explored[index] = 1;
+            visible[index] = 1;
+            revision++;
+        }
     }
 
     @Override
@@ -128,6 +143,7 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
         int start = playerId * width * height;
         int end = start + width * height;
         Arrays.fill(visible, start, end, (byte) 0);
+        revision++;
     }
 
     /**

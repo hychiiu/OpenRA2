@@ -130,6 +130,90 @@ final class GridPathfinderTest {
         assertTrue(path.isEmpty());
     }
 
+    @Test
+    void isStandingAtAcceptableGoalHandlesOpenAndOccupiedDestinations() {
+        GridGameMap map = GridGameMap.checkerboard(MAP_ID, 6, 6);
+        CellOccupancy occupancy = new CellOccupancy(6, 6);
+        occupancy.occupy(4, 2, 99);
+        GridPathfinder pathfinder =
+                new GridPathfinder(
+                        map, new GridPassability(map, occupancy, SyntheticRules.standard()));
+
+        assertTrue(
+                pathfinder.isStandingAtAcceptableGoal(
+                        new CellRef(1, 1), new CellRef(1, 1), SyntheticRules.UNIT_TYPE_ID));
+        assertFalse(
+                pathfinder.isStandingAtAcceptableGoal(
+                        new CellRef(1, 1), new CellRef(2, 1), SyntheticRules.UNIT_TYPE_ID));
+        assertTrue(
+                pathfinder.isStandingAtAcceptableGoal(
+                        new CellRef(3, 2), new CellRef(4, 2), SyntheticRules.UNIT_TYPE_ID));
+        assertTrue(
+                pathfinder.isStandingAtAcceptableGoal(
+                        new CellRef(3, 1), new CellRef(4, 2), SyntheticRules.UNIT_TYPE_ID));
+        assertFalse(
+                pathfinder.isStandingAtAcceptableGoal(
+                        new CellRef(2, 2), new CellRef(4, 2), SyntheticRules.UNIT_TYPE_ID));
+    }
+
+    @Test
+    void reusesWorkspaceCorrectlyAcrossRepeatedLargeMapQueries() {
+        int size = 128;
+        int wallLength = 100;
+        int[] blockedXs = new int[wallLength];
+        int[] blockedYs = new int[wallLength];
+        for (int i = 0; i < wallLength; i++) {
+            blockedXs[i] = 64;
+            blockedYs[i] = i;
+        }
+        GridGameMap map =
+                GridGameMap.checkerboardWithBlocked(MAP_ID, size, size, blockedXs, blockedYs);
+        CellOccupancy occupancy = new CellOccupancy(size, size);
+        occupancy.occupy(120, 10, 42);
+        GridPathfinder pathfinder =
+                new GridPathfinder(
+                        map, new GridPassability(map, occupancy, SyntheticRules.standard()));
+
+        Path first =
+                pathfinder
+                        .findPath(
+                                new PathQuery(
+                                        new CellRef(4, 10),
+                                        new CellRef(120, 10),
+                                        SyntheticRules.UNIT_TYPE_ID))
+                        .orElseThrow();
+        assertFalse(first.isEmpty());
+        for (CellRef cell : first.cells()) {
+            assertFalse(cell.x() == 64 && cell.y() < wallLength, "大地图路径穿过了墙体: " + cell);
+        }
+        CellRef end = first.cells().get(first.length() - 1);
+        assertTrue(
+                pathfinder.isStandingAtAcceptableGoal(
+                        end, new CellRef(120, 10), SyntheticRules.UNIT_TYPE_ID));
+
+        // 连续多次复用同一寻路器工作区，验证无脏状态且结果与首次完全一致。
+        for (int run = 0; run < 20; run++) {
+            Path repeated =
+                    pathfinder
+                            .findPath(
+                                    new PathQuery(
+                                            new CellRef(4, 10),
+                                            new CellRef(120, 10),
+                                            SyntheticRules.UNIT_TYPE_ID))
+                            .orElseThrow();
+            assertEquals(first, repeated);
+        }
+        Path reverse =
+                pathfinder
+                        .findPath(
+                                new PathQuery(
+                                        new CellRef(120, 120),
+                                        new CellRef(4, 4),
+                                        SyntheticRules.UNIT_TYPE_ID))
+                        .orElseThrow();
+        assertEquals(new CellRef(4, 4), reverse.cells().get(reverse.length() - 1));
+    }
+
     private static GridPathfinder walledPathfinder() {
         int[] blockedXs = new int[6];
         int[] blockedYs = new int[6];

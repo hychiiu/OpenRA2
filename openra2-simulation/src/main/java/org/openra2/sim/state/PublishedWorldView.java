@@ -52,18 +52,20 @@ public final class PublishedWorldView implements WorldView {
             entityIds[i] = unit.id();
             entities[i] = new PublishedEntityView(unit);
         }
-        PublishedEconomyView[] economies = new PublishedEconomyView[state.playerCount()];
-        PublishedProductionQueueView[] productions =
-                new PublishedProductionQueueView[state.playerCount()];
-        PublishedPlacementQueueView[] placements =
-                new PublishedPlacementQueueView[state.playerCount()];
-        for (int playerId = 0; playerId < state.playerCount(); playerId++) {
+        int playerCount = state.playerCount();
+        int[] supplied = new int[playerCount];
+        int[] consumed = new int[playerCount];
+        state.accumulatePower(supplied, consumed);
+        PublishedEconomyView[] economies = new PublishedEconomyView[playerCount];
+        PublishedProductionQueueView[] productions = new PublishedProductionQueueView[playerCount];
+        PublishedPlacementQueueView[] placements = new PublishedPlacementQueueView[playerCount];
+        for (int playerId = 0; playerId < playerCount; playerId++) {
             economies[playerId] =
                     new PublishedEconomyView(
                             playerId,
                             state.economy().resources(playerId),
-                            state.powerSupplied(playerId),
-                            state.powerConsumed(playerId));
+                            supplied[playerId],
+                            consumed[playerId]);
             productions[playerId] =
                     new PublishedProductionQueueView(playerId, state.productionQueue(playerId));
             placements[playerId] =
@@ -79,10 +81,10 @@ public final class PublishedWorldView implements WorldView {
         }
         return new PublishedWorldView(
                 state.clock().tick(),
-                state.playerCount(),
+                playerCount,
                 state.publishedChecksum(),
-                new PublishedMapView(state.map(), state.occupancy()),
-                state.fog().snapshot(),
+                state.captureMapView(),
+                state.captureFogView(),
                 entityIds,
                 entities,
                 projectileIds,

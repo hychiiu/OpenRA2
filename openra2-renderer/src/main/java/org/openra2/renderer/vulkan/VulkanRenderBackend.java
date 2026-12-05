@@ -18,6 +18,7 @@ import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_STORE_OP_DONT_CARE;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_STORE_OP_STORE;
 import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_ONE;
+import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
 import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_ZERO;
 import static org.lwjgl.vulkan.VK10.VK_BLEND_OP_ADD;
 import static org.lwjgl.vulkan.VK10.VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
@@ -468,7 +469,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                         .stride((int) INSTANCE_STRIDE)
                         .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
                 VkVertexInputAttributeDescription.Buffer attributes =
-                        VkVertexInputAttributeDescription.calloc(4, stack);
+                        VkVertexInputAttributeDescription.calloc(5, stack);
                 attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32_SFLOAT).offset(0);
                 attributes
                         .get(1)
@@ -483,6 +484,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                         .format(VK_FORMAT_R32G32B32A32_SFLOAT)
                         .offset(16);
                 attributes.get(3).location(3).binding(1).format(VK_FORMAT_R32_UINT).offset(32);
+                attributes.get(4).location(4).binding(1).format(VK_FORMAT_R32_UINT).offset(36);
                 VkPipelineVertexInputStateCreateInfo vertexInput =
                         VkPipelineVertexInputStateCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO)
@@ -509,6 +511,8 @@ public final class VulkanRenderBackend implements RenderBackend {
                         VkPipelineMultisampleStateCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO)
                                 .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
+                // 混合公式：dstRGB * (1 - srcA) + srcRGB。不透明精灵输出 alpha=1 直接覆盖，
+                // 官方阴影实例输出 (0,0,0,0.5) 使目标像素减半，与软件路径保持一致。
                 VkPipelineColorBlendAttachmentState.Buffer blendAttachment =
                         VkPipelineColorBlendAttachmentState.calloc(1, stack)
                                 .colorWriteMask(
@@ -516,10 +520,13 @@ public final class VulkanRenderBackend implements RenderBackend {
                                                 | VK_COLOR_COMPONENT_G_BIT
                                                 | VK_COLOR_COMPONENT_B_BIT
                                                 | VK_COLOR_COMPONENT_A_BIT)
-                                .blendEnable(false)
+                                .blendEnable(true)
                                 .srcColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                                .dstColorBlendFactor(VK_BLEND_FACTOR_ZERO)
-                                .colorBlendOp(VK_BLEND_OP_ADD);
+                                .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+                                .colorBlendOp(VK_BLEND_OP_ADD)
+                                .srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
+                                .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                                .alphaBlendOp(VK_BLEND_OP_ADD);
                 VkPipelineColorBlendStateCreateInfo colorBlend =
                         VkPipelineColorBlendStateCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO)

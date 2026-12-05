@@ -136,6 +136,29 @@ public final class GridGameMap implements GameMap {
     }
 
     /**
+     * 返回单元格总数。
+     *
+     * @return 总格数，等于 {@code width * height}
+     */
+    public int cellCount() {
+        return terrainIds.length;
+    }
+
+    /**
+     * 按行优先下标直接读取地形标识，供内部校验和遍历避免分配副本数组。
+     *
+     * @param linearIndex 行优先下标，必须位于 {@code [0, cellCount())}
+     * @return 地形标识
+     * @throws IllegalArgumentException 若下标越界
+     */
+    public int terrainIdAtIndex(int linearIndex) {
+        if (linearIndex < 0 || linearIndex >= terrainIds.length) {
+            throw new IllegalArgumentException("地形下标越界: " + linearIndex);
+        }
+        return terrainIds[linearIndex];
+    }
+
+    /**
      * 复制地形数组，供快照使用。
      *
      * @return 行优先副本，永不为 {@code null}

@@ -4,11 +4,13 @@ import java.util.Objects;
 import org.openra2.core.api.Command;
 import org.openra2.core.math.Angle;
 import org.openra2.core.math.Fixed16;
+import org.openra2.sim.pathfinding.CellRef;
+import org.openra2.sim.pathfinding.Path;
 
 /**
  * 模拟线程上的可变单位状态。
  *
- * <p>位置使用定点，朝向使用确定性角度。移动订单与占格由同一对象跟踪，避免指令阶段与移动阶段各持一份不一致的状态。
+ * <p>位置使用定点，朝向使用确定性角度。移动订单与占格由同一对象跟踪，避免指令阶段与移动阶段各持一份不一致的状态。已规划路径作为派生缓存保存在单位上，仅在移动过程中减少重复寻路，不写入存档或校验和。
  */
 public final class MobileUnit {
 
@@ -32,6 +34,8 @@ public final class MobileUnit {
     private int attackTargetId;
     private boolean attackMove;
     private int weaponCooldown;
+    private Path cachedPath;
+    private int cachedPathIndex;
 
     /**
      * 在指定单元格生成一个满血存活的单位。
@@ -276,7 +280,7 @@ public final class MobileUnit {
     }
 
     /**
-     * 设置移动目标单元格。
+     * 设置移动目标单元格，同时清除旧的缓存路径。
      *
      * @param cellX 目标 X
      * @param cellY 目标 Y
@@ -284,16 +288,58 @@ public final class MobileUnit {
     public void setDestination(int cellX, int cellY) {
         this.destX = cellX;
         this.destY = cellY;
+        clearCachedPath();
     }
 
     /**
-     * 清除移动目标。
+     * 清除移动目标与缓存路径。
      *
      * <p>只结束移动订单，不改变攻击目标、攻击移动标记或武器冷却。射程内停火前的移动取消必须保留攻击状态，供随后的攻击阶段使用。
      */
     public void clearDestination() {
         this.destX = Command.NO_CELL;
         this.destY = Command.NO_CELL;
+        clearCachedPath();
+    }
+
+    /**
+     * 返回缓存路径中的下一路点；若无缓存或已走完则返回 {@code null}。
+     *
+     * @return 下一路点，可能为 {@code null}
+     */
+    public CellRef nextCachedWaypoint() {
+        if (cachedPath == null || cachedPathIndex >= cachedPath.length()) {
+            return null;
+        }
+        return cachedPath.cells().get(cachedPathIndex);
+    }
+
+    /**
+     * 保存新规划的路径并把路点游标重置到起点。
+     *
+     * @param path 路径，不得为 {@code null}
+     * @throws NullPointerException 若 {@code path} 为 {@code null}
+     */
+    public void setCachedPath(Path path) {
+        this.cachedPath = Objects.requireNonNull(path, "path");
+        this.cachedPathIndex = 0;
+    }
+
+    /** 将缓存路径游标前进一步；到达末尾后释放缓存引用。 */
+    public void advanceCachedPath() {
+        if (cachedPath == null) {
+            return;
+        }
+        cachedPathIndex++;
+        if (cachedPathIndex >= cachedPath.length()) {
+            clearCachedPath();
+        }
+    }
+
+    /** 清除缓存路径，促使下一次需要预定格时重新规划。 */
+    public void clearCachedPath() {
+        this.cachedPath = null;
+        this.cachedPathIndex = 0;
     }
 
     /**
@@ -448,6 +494,7 @@ public final class MobileUnit {
     public void markDead() {
         this.alive = false;
         this.health = 0;
+        clearCachedPath();
     }
 
     /**
@@ -504,5 +551,6 @@ public final class MobileUnit {
         this.attackTargetId = attackTargetId;
         this.attackMove = attackMove;
         this.weaponCooldown = weaponCooldown;
+        clearCachedPath();
     }
 }

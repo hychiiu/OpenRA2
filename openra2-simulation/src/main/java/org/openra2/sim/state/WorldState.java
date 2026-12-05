@@ -24,10 +24,8 @@ import org.openra2.sim.economy.PlayerLedger;
 import org.openra2.sim.economy.ProductionJob;
 import org.openra2.sim.economy.ProductionQueue;
 import org.openra2.sim.pathfinding.CellRef;
-import org.openra2.sim.pathfinding.GridMovementStrategy;
 import org.openra2.sim.pathfinding.GridPathfinder;
 import org.openra2.sim.pathfinding.MovementMath;
-import org.openra2.sim.pathfinding.MovementStrategy;
 import org.openra2.sim.pathfinding.Path;
 import org.openra2.sim.pathfinding.PathQuery;
 import org.openra2.sim.save.BinaryGameSave;
@@ -72,6 +70,10 @@ public final class WorldState implements SimulationContext {
     private int nextUnitId;
     private int nextProjectileId;
     private long publishedChecksum;
+    private PublishedMapView cachedMapView;
+    private long cachedOccupancyRevision = -1L;
+    private ExploredFogOfWar cachedFogSnapshot;
+    private long cachedFogRevision = -1L;
     private Mission mission;
     private MissionStatus missionStatus = MissionStatus.NONE;
     private boolean[] objectiveSatisfied = new boolean[0];
@@ -604,8 +606,8 @@ public final class WorldState implements SimulationContext {
     /**
      * 按已规划路径推进所有需要移动的单位。
      *
-     * <p>每帧每个单位最多预定并走近一格。攻击命令在目标超出射程时会把目的地设为目标当前格；攻击移动在射程内发现敌对单位时会暂停移动以便开火。路径由确定性 A*
-     * 计算，从而绕开障碍与被占用格。
+     * <p>每帧每个单位最多预定并走近一格。攻击命令在目标超出射程时会把目的地设为目标当前格；攻击移动在射程内发现敌对单位时会暂停移动以便开火。单位会缓存已规划的 A*
+     * 路径并在沿途复用，仅在缓存为空、走到尽头或下一格被阻塞时重新寻路。
      */
     public void moveUnits() {
         int ticksPerSecond = clock.ticksPerSecond();
@@ -623,38 +625,22 @@ public final class WorldState implements SimulationContext {
                 unit.clearDestination();
                 continue;
             }
-            if (!unit.hasReservedCell()) {
-                Optional<Path> found = findPathToDestination(unit);
-                if (found.isEmpty()) {
-                    continue;
-                }
-                Path path = found.get();
-                if (path.isEmpty()) {
-                    unit.clearDestination();
-                    continue;
-                }
-                CellRef next = path.cells().get(0);
-                if (!passability.canEnter(next.x(), next.y(), unit.typeId(), unit.id())) {
-                    continue;
-                }
-                if (occupancy.occupantId(next.x(), next.y()) != unit.id()) {
-                    occupancy.occupy(next.x(), next.y(), unit.id());
-                }
-                unit.setReserved(next.x(), next.y());
+            if (!unit.hasReservedCell() && !reserveNextCell(unit)) {
+                continue;
             }
             Fixed16 speedPerTick =
                     MovementMath.speedPerTick(rules.unit(unit.typeId()).maxSpeed(), ticksPerSecond);
-            MovementStrategy strategy = new GridMovementStrategy(speedPerTick);
-            Path stepPath = new Path(List.of(new CellRef(unit.reservedX(), unit.reservedY())));
-            MovementStrategy.MovementStep step =
-                    strategy.step(new PublishedEntityView(unit), stepPath);
-            int signX = step.x().subtract(unit.x()).signum();
-            int signY = step.y().subtract(unit.y()).signum();
-            unit.setPosition(step.x(), step.y());
+            Fixed16 targetX = Fixed16.fromInt(unit.reservedX());
+            Fixed16 targetY = Fixed16.fromInt(unit.reservedY());
+            Fixed16 nextX = MovementMath.approach(unit.x(), targetX, speedPerTick);
+            Fixed16 nextY = MovementMath.approach(unit.y(), targetY, speedPerTick);
+            int signX = nextX.subtract(unit.x()).signum();
+            int signY = nextY.subtract(unit.y()).signum();
+            unit.setPosition(nextX, nextY);
             if (signX != 0 || signY != 0) {
                 unit.setHeading(MovementMath.headingFor(signX, signY));
             }
-            if (step.remaining().isEmpty()) {
+            if (nextX.equals(targetX) && nextY.equals(targetY)) {
                 if (unit.occupiedX() != unit.reservedX() || unit.occupiedY() != unit.reservedY()) {
                     occupancy.release(unit.occupiedX(), unit.occupiedY(), unit.id());
                 }
@@ -664,6 +650,55 @@ public final class WorldState implements SimulationContext {
                 }
             }
         }
+    }
+
+    /**
+     * 为单位预定下一格：优先消费缓存路径中的下一路点，仅在缓存缺失或遇阻时重新寻路。
+     *
+     * @param unit 单位
+     * @return 若成功预定下一格返回 {@code true}
+     */
+    private boolean reserveNextCell(MobileUnit unit) {
+        CellRef next = unit.nextCachedWaypoint();
+        if (next != null
+                && chebyshev(unit.occupiedX(), unit.occupiedY(), next.x(), next.y()) == 1
+                && passability.canEnter(next.x(), next.y(), unit.typeId(), unit.id())) {
+            occupyReservation(unit, next.x(), next.y());
+            unit.advanceCachedPath();
+            return true;
+        }
+        unit.clearCachedPath();
+        Optional<Path> found = findPathToDestination(unit);
+        if (found.isEmpty()) {
+            return false;
+        }
+        Path path = found.get();
+        if (path.isEmpty()) {
+            unit.clearDestination();
+            return false;
+        }
+        CellRef step = path.cells().get(0);
+        if (!passability.canEnter(step.x(), step.y(), unit.typeId(), unit.id())) {
+            return false;
+        }
+        unit.setCachedPath(path);
+        occupyReservation(unit, step.x(), step.y());
+        unit.advanceCachedPath();
+        return true;
+    }
+
+    /**
+     * 把目标格登记为该单位的预定格。
+     *
+     * @param unit 单位
+     * @param cellX 格 X
+     * @param cellY 格 Y
+     */
+    private void occupyReservation(MobileUnit unit, int cellX, int cellY) {
+        if (occupancy.occupantId(cellX, cellY) != unit.id()) {
+            occupancy.occupy(cellX, cellY, unit.id());
+        }
+        unit.setReserved(cellX, cellY);
     }
 
     /**
@@ -902,6 +937,53 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
+     * 捕获一份不可变地图快照；若占用表自上次捕获以来没有变动，则直接复用已有不可变实例。
+     *
+     * @return 地图快照，永不为 {@code null}
+     */
+    public PublishedMapView captureMapView() {
+        long revision = occupancy.revision();
+        if (cachedMapView == null || cachedOccupancyRevision != revision) {
+            cachedMapView = new PublishedMapView(map, occupancy);
+            cachedOccupancyRevision = revision;
+        }
+        return cachedMapView;
+    }
+
+    /**
+     * 捕获一份不可变迷雾快照；若迷雾自上次捕获以来没有变动，则直接复用已有不可变实例。
+     *
+     * @return 迷雾快照，永不为 {@code null}
+     */
+    public ExploredFogOfWar captureFogView() {
+        long revision = fog.revision();
+        if (cachedFogSnapshot == null || cachedFogRevision != revision) {
+            cachedFogSnapshot = fog.snapshot();
+            cachedFogRevision = revision;
+        }
+        return cachedFogSnapshot;
+    }
+
+    /**
+     * 单遍遍历存活单位，同时统计全部玩家的供电量与耗电量。
+     *
+     * @param suppliedOut 长度为 {@link #playerCount()} 的供电输出数组
+     * @param consumedOut 长度为 {@link #playerCount()} 的耗电输出数组
+     */
+    void accumulatePower(int[] suppliedOut, int[] consumedOut) {
+        for (int i = 0; i < units.size(); i++) {
+            MobileUnit unit = units.get(i);
+            if (!unit.isAlive()) {
+                continue;
+            }
+            int owner = unit.ownerId();
+            UnitRules unitRules = rules.unit(unit.typeId());
+            suppliedOut[owner] += unitRules.powerSupplied();
+            consumedOut[owner] += unitRules.powerConsumed();
+        }
+    }
+
+    /**
      * 对当前可变状态做一次确定性校验和。
      *
      * @return 校验和
@@ -912,13 +994,13 @@ public final class WorldState implements SimulationContext {
         checksum.updateInt(playerCount);
         checksum.updateInt(map.width());
         checksum.updateInt(map.height());
-        int[] terrainIds = map.copyTerrainIds();
-        for (int i = 0; i < terrainIds.length; i++) {
-            checksum.updateInt(terrainIds[i]);
+        int terrainCells = map.cellCount();
+        for (int i = 0; i < terrainCells; i++) {
+            checksum.updateInt(map.terrainIdAtIndex(i));
         }
-        int[] occupantIds = occupancy.copyOccupantIds();
-        for (int i = 0; i < occupantIds.length; i++) {
-            checksum.updateInt(occupantIds[i]);
+        int occupancyCells = occupancy.cellCount();
+        for (int i = 0; i < occupancyCells; i++) {
+            checksum.updateInt(occupancy.occupantIdAtIndex(i));
         }
         for (int playerId = 0; playerId < playerCount; playerId++) {
             checksum.updateInt(economy.resources(playerId));
@@ -1309,16 +1391,25 @@ public final class WorldState implements SimulationContext {
     }
 
     /**
-     * 按标识查找单位。
+     * 按标识二分查找单位。单位列表始终按标识严格升序维护。
      *
      * @param entityId 实体标识
      * @return 单位；找不到时为 {@code null}
      */
     private MobileUnit findUnit(int entityId) {
-        for (int i = 0; i < units.size(); i++) {
-            MobileUnit unit = units.get(i);
-            if (unit.id() == entityId) {
-                return unit;
+        int low = 0;
+        int high = units.size() - 1;
+        while (low <= high) {
+            int mid = (low + high) >>> 1;
+            MobileUnit candidate = units.get(mid);
+            int candidateId = candidate.id();
+            if (candidateId == entityId) {
+                return candidate;
+            }
+            if (candidateId < entityId) {
+                low = mid + 1;
+            } else {
+                high = mid - 1;
             }
         }
         return null;
@@ -1341,7 +1432,8 @@ public final class WorldState implements SimulationContext {
     /**
      * 若单位已经站在可接受的目标位置上，则视为到达。
      *
-     * <p>目的地可进入时必须踏上目的地本身；目的地被占用或为障碍时，站在其可达邻格即为到达。该约定与 {@link GridPathfinder} 一致。
+     * <p>目的地可进入时必须踏上目的地本身；目的地被占用或为障碍时，站在其可达邻格即为到达。该判定直接委托给 {@link
+     * GridPathfinder#isStandingAtAcceptableGoal}，时间复杂度为 O(1)，不触发寻路。
      *
      * @param unit 单位
      * @return 若已到达返回 {@code true}
@@ -1354,8 +1446,10 @@ public final class WorldState implements SimulationContext {
                 || !unit.y().equals(Fixed16.fromInt(unit.occupiedY()))) {
             return false;
         }
-        Optional<Path> found = findPathToDestination(unit);
-        return found.isPresent() && found.get().isEmpty();
+        return pathfinder.isStandingAtAcceptableGoal(
+                new CellRef(unit.occupiedX(), unit.occupiedY()),
+                new CellRef(unit.destX(), unit.destY()),
+                unit.typeId());
     }
 
     /**

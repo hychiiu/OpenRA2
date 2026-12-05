@@ -12,6 +12,7 @@ public final class CellOccupancy implements Occupancy {
     private final int width;
     private final int height;
     private final int[] occupantIds;
+    private long revision;
 
     /**
      * 构造一张全空的占用表。
@@ -28,6 +29,7 @@ public final class CellOccupancy implements Occupancy {
         this.height = height;
         this.occupantIds = new int[width * height];
         Arrays.fill(this.occupantIds, NO_ENTITY);
+        this.revision = 0L;
     }
 
     /**
@@ -46,6 +48,38 @@ public final class CellOccupancy implements Occupancy {
      */
     public int height() {
         return height;
+    }
+
+    /**
+     * 返回单元格总数。
+     *
+     * @return 总格数，等于 {@code width * height}
+     */
+    public int cellCount() {
+        return occupantIds.length;
+    }
+
+    /**
+     * 返回占用表修订版本号。每次成功占用或释放都会单调递增，供快照复用判断。
+     *
+     * @return 修订版本号，恒为非负
+     */
+    public long revision() {
+        return revision;
+    }
+
+    /**
+     * 按行优先下标直接读取占用者标识，供内部校验和遍历避免分配副本数组。
+     *
+     * @param linearIndex 行优先下标，必须位于 {@code [0, cellCount())}
+     * @return 占用者标识，空闲时为 {@link #NO_ENTITY}
+     * @throws IllegalArgumentException 若下标越界
+     */
+    public int occupantIdAtIndex(int linearIndex) {
+        if (linearIndex < 0 || linearIndex >= occupantIds.length) {
+            throw new IllegalArgumentException("占用下标越界: " + linearIndex);
+        }
+        return occupantIds[linearIndex];
     }
 
     @Override
@@ -70,6 +104,7 @@ public final class CellOccupancy implements Occupancy {
                     "单元格 " + cellX + "," + cellY + " 已被实体 " + current + " 占用");
         }
         occupantIds[index] = entityId;
+        revision++;
     }
 
     @Override
@@ -84,6 +119,7 @@ public final class CellOccupancy implements Occupancy {
                     "单元格 " + cellX + "," + cellY + " 并非由实体 " + entityId + " 占用，当前为 " + current);
         }
         occupantIds[index] = NO_ENTITY;
+        revision++;
     }
 
     /**

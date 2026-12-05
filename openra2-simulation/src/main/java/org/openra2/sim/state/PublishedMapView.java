@@ -5,27 +5,30 @@ import org.openra2.core.api.MapView;
 import org.openra2.sim.world.CellOccupancy;
 import org.openra2.sim.world.GridGameMap;
 
-/** 一份发布后不再改变的地图快照，包含当时的地形与占格。 */
+/**
+ * 一份发布后不再改变的地图快照，包含当时的地形与占格。
+ *
+ * <p>{@link GridGameMap} 构造后地形不可变，因此直接共享其只读引用而不再逐帧复制整张地形数组；占格表仍按当前帧状态复制。
+ */
 public final class PublishedMapView implements MapView {
 
+    private final GridGameMap map;
     private final int width;
     private final int height;
-    private final int[] terrainIds;
     private final int[] occupantIds;
 
     /**
-     * 从可变地图与占用表复制一份快照。
+     * 从不可变地形地图与可变占用表构造一份快照。
      *
      * @param map 地图，不得为 {@code null}
      * @param occupancy 占用表，不得为 {@code null}
      * @throws NullPointerException 若任一参数为 {@code null}
      */
     public PublishedMapView(GridGameMap map, CellOccupancy occupancy) {
-        Objects.requireNonNull(map, "map");
+        this.map = Objects.requireNonNull(map, "map");
         Objects.requireNonNull(occupancy, "occupancy");
         this.width = map.width();
         this.height = map.height();
-        this.terrainIds = map.copyTerrainIds();
         this.occupantIds = occupancy.copyOccupantIds();
     }
 
@@ -46,7 +49,7 @@ public final class PublishedMapView implements MapView {
 
     @Override
     public int terrainId(int cellX, int cellY) {
-        return terrainIds[index(cellX, cellY)];
+        return map.terrainId(cellX, cellY);
     }
 
     @Override

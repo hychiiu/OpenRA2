@@ -97,9 +97,13 @@ public final class SpriteBatch {
         PaletteTable paletteTable = new PaletteTable(uniquePalettes);
         List<SpriteInstance> instances = new ArrayList<>();
         for (TerrainDraw draw : plan.terrain()) {
+            AtlasKey key =
+                    draw.extraOnly()
+                            ? AtlasKey.tileExtra(draw.tile(), draw.column(), draw.row())
+                            : AtlasKey.tile(draw.tile(), draw.column(), draw.row());
             instances.add(
                     instance(
-                            atlas.region(AtlasKey.tile(draw.tile(), draw.column(), draw.row())),
+                            atlas.region(key),
                             draw.screenX(),
                             draw.screenY(),
                             zoom,
@@ -157,7 +161,7 @@ public final class SpriteBatch {
 
     /**
      * 把实例数据按顶点布局写成小端字节：{@code dest(vec4)}、{@code uv(vec4)}、{@code paletteRow(uint)}、{@code
-     * darkenDestination(uint)}。后一项为 1 时软件路径按官方阴影把目标 RGB 整除 2。
+     * darkenDestination(uint)}。后一项为 1 时软件与 Vulkan 路径均按官方阴影把目标 RGB 减半。
      *
      * <p>UV 使用图集归一化坐标，覆盖子矩形的左上到右下边缘，由光栅化在像素中心取样。
      *
