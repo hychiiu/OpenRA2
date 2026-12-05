@@ -1,46 +1,29 @@
 package org.openra2.renderer.vulkan;
 
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import org.openra2.core.api.AssetBytes;
-import org.openra2.renderer.api.BufferDescriptor;
-import org.openra2.renderer.api.BufferUsage;
-import org.openra2.renderer.api.DrawIndexedCommand;
-import org.openra2.renderer.api.FrameToken;
-import org.openra2.renderer.api.GpuBuffer;
-import org.openra2.renderer.api.GpuImage;
-import org.openra2.renderer.api.GpuPipeline;
-import org.openra2.renderer.api.ImageDescriptor;
-import org.openra2.renderer.api.ImageFormat;
-import org.openra2.renderer.api.PipelineDescriptor;
 import org.openra2.renderer.api.RenderException;
 import org.openra2.renderer.scene.ArgbImage;
-import org.openra2.renderer.scene.IndexAtlas;
+import org.openra2.renderer.scene.GpuCacheStats;
+import org.openra2.renderer.scene.GpuSceneRenderer;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoSceneRenderer;
-import org.openra2.renderer.scene.PaletteTable;
-import org.openra2.renderer.scene.SpriteBatch;
 
 /**
- * 把调色盘精灵批提交给 Vulkan 的等距场景渲染器。
+ * 基于持久化多页图集、常驻调色盘表与 {@link VulkanRenderBackend} 的 Vulkan 等距场景渲染器。
  *
- * <p>只通过 {@link org.openra2.renderer.api.RenderBackend} 访问 GPU，不把 {@code vk*} 暴露给上层。
+ * <p>实际批打包、增量同步与环形实例缓冲管理均委托给后端无关的 {@link GpuSceneRenderer}，本类仅负责封装 Vulkan 后端构造与窗口呈现入口。
  */
 public final class VulkanIsoSceneRenderer implements IsoSceneRenderer {
 
     /** 单位四边形的顶点着色器资源名。 */
-    public static final String VERTEX_SHADER = "palette_sprite.vert";
+    public static final String VERTEX_SHADER = GpuSceneRenderer.VERTEX_SHADER;
 
     /** 调色盘查找的片段着色器资源名。 */
-    public static final String FRAGMENT_SHADER = "palette_sprite.frag";
+    public static final String FRAGMENT_SHADER = GpuSceneRenderer.FRAGMENT_SHADER;
 
     private final VulkanRenderBackend backend;
-    private final GpuPipeline pipeline;
-    private final GpuBuffer vertexBuffer;
-    private final GpuBuffer indexBuffer;
+    private final GpuSceneRenderer delegate;
     private boolean closed;
 
     /**
@@ -61,96 +44,66 @@ public final class VulkanIsoSceneRenderer implements IsoSceneRenderer {
     }
 
     /**
-     * 用已经创建的后端构造渲染器，并创建共享的四边形与管线。
+     * 用已经创建的后端构造渲染器，初始化持久化 GPU 场景管线与图集缓存。
      *
-     * @param backend 后端，不得为 {@code null}，所有权转移给本实例
+     * @param backend Vulkan 后端，不得为 {@code null}，所有权转移给本实例
      * @throws NullPointerException 若 {@code backend} 为 {@code null}
-     * @throws RenderException 若无法创建管线或缓冲
+     * @throws RenderException 若无法创建管线或基础缓冲
      */
     public VulkanIsoSceneRenderer(VulkanRenderBackend backend) {
         this.backend = Objects.requireNonNull(backend, "backend");
-        this.pipeline =
-                backend.createPipeline(
-                        new PipelineDescriptor("palette-sprite", VERTEX_SHADER, FRAGMENT_SHADER));
-        this.vertexBuffer =
-                backend.createBuffer(new BufferDescriptor(8L * Float.BYTES, BufferUsage.VERTEX));
-        this.indexBuffer = backend.createBuffer(new BufferDescriptor(12L, BufferUsage.INDEX));
-        backend.writeBuffer(vertexBuffer, 0L, new AssetBytes(quadVertices()));
-        backend.writeBuffer(indexBuffer, 0L, new AssetBytes(quadIndices()));
+        this.delegate = new GpuSceneRenderer(backend, "vulkan");
+    }
+
+    /**
+     * 以零读回方式向窗口表面呈现一帧场景，不在 CPU 侧等待像素回读。
+     *
+     * @param request 渲染请求，不得为 {@code null}
+     * @throws NullPointerException 若 {@code request} 为 {@code null}
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public void present(IsoRenderRequest request) {
+        Objects.requireNonNull(request, "request");
+        ensureOpen();
+        delegate.present(request);
     }
 
     @Override
     public ArgbImage render(IsoRenderRequest request) {
         Objects.requireNonNull(request, "request");
         ensureOpen();
-        if (request.width() != backend.width() || request.height() != backend.height()) {
-            backend.resize(request.width(), request.height());
-        }
-        SpriteBatch batch = SpriteBatch.pack(request.plan(), request.assets(), request.zoom());
-        IndexAtlas atlas = batch.atlas();
-        PaletteTable palettes = batch.palettes();
-        GpuImage atlasImage =
-                backend.createImage(
-                        new ImageDescriptor(atlas.width(), atlas.height(), ImageFormat.R8_UINT));
-        GpuImage paletteImage =
-                backend.createImage(
-                        new ImageDescriptor(
-                                palettes.width(),
-                                palettes.paletteCount(),
-                                ImageFormat.R8G8B8A8_UNORM));
-        GpuBuffer instanceBuffer =
-                backend.createBuffer(
-                        new BufferDescriptor(
-                                (long) batch.instanceCount()
-                                        * org.openra2.renderer.scene.SpriteInstance.strideInBytes(),
-                                BufferUsage.VERTEX));
-        try {
-            backend.writeImage(atlasImage, new AssetBytes(atlas.indicesCopy()));
-            backend.writeImage(paletteImage, new AssetBytes(palettes.rgbaCopy()));
-            ByteBuffer instances = batch.instanceBytes();
-            byte[] instanceBytes = new byte[instances.remaining()];
-            instances.get(instanceBytes);
-            backend.writeBuffer(instanceBuffer, 0L, new AssetBytes(instanceBytes));
-            int background = request.backgroundArgb();
-            backend.setClearColor(
-                    channel(background, 16), channel(background, 8), channel(background, 0), 1.0f);
-            FrameToken frame = backend.beginFrame();
-            try {
-                backend.bindSampledImages(List.of(atlasImage, paletteImage));
-                backend.drawIndexedInstanced(
-                        new DrawIndexedCommand(
-                                pipeline,
-                                vertexBuffer,
-                                instanceBuffer,
-                                indexBuffer,
-                                6,
-                                batch.instanceCount(),
-                                0,
-                                0,
-                                0));
-            } catch (RuntimeException exception) {
-                // 已经 beginFrame，必须配对结束，否则后端无法安全关闭。
-                backend.endFrame(frame);
-                throw exception;
-            }
-            backend.endFrame(frame);
-            return ArgbImage.fromRgba(
-                    request.width(), request.height(), backend.readColorPixels().toByteArray());
-        } finally {
-            instanceBuffer.close();
-            paletteImage.close();
-            atlasImage.close();
-        }
+        return delegate.render(request);
     }
 
     @Override
     public String backendName() {
-        return "vulkan";
+        return delegate.backendName();
     }
 
     @Override
     public boolean usesGpu() {
-        return true;
+        return delegate.usesGpu();
+    }
+
+    /**
+     * 返回当前累计的 GPU 缓存与上传统计快照。
+     *
+     * @return 统计快照，永不为 {@code null}
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public GpuCacheStats cacheStats() {
+        ensureOpen();
+        return delegate.cacheStats();
+    }
+
+    /**
+     * 释放并清空常驻图集与调色盘表，供切换地图时清理显存。
+     *
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public void clearCache() {
+        ensureOpen();
+        delegate.clearCache();
     }
 
     /**
@@ -169,10 +122,7 @@ public final class VulkanIsoSceneRenderer implements IsoSceneRenderer {
         if (closed) {
             return;
         }
-        indexBuffer.close();
-        vertexBuffer.close();
-        pipeline.close();
-        backend.close();
+        delegate.close();
         closed = true;
     }
 
@@ -181,46 +131,5 @@ public final class VulkanIsoSceneRenderer implements IsoSceneRenderer {
         if (closed) {
             throw new IllegalStateException("Vulkan 等距渲染器已经关闭");
         }
-    }
-
-    /**
-     * 提取不透明背景的 0–1 颜色分量。
-     *
-     * @param argb 颜色
-     * @param shift 位移
-     * @return 分量
-     */
-    private static float channel(int argb, int shift) {
-        return ((argb >>> shift) & 0xFF) / 255.0f;
-    }
-
-    /**
-     * 单位四边形的四个顶点：左上、右上、右下、左下。
-     *
-     * @return 小端 float 字节
-     */
-    private static byte[] quadVertices() {
-        ByteBuffer buffer = ByteBuffer.allocate(32).order(ByteOrder.LITTLE_ENDIAN);
-        buffer.putFloat(0.0f).putFloat(0.0f);
-        buffer.putFloat(1.0f).putFloat(0.0f);
-        buffer.putFloat(1.0f).putFloat(1.0f);
-        buffer.putFloat(0.0f).putFloat(1.0f);
-        return buffer.array();
-    }
-
-    /**
-     * 两个三角形的 16 位索引。
-     *
-     * @return 小端索引字节
-     */
-    private static byte[] quadIndices() {
-        ByteBuffer buffer = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
-        buffer.putShort((short) 0);
-        buffer.putShort((short) 1);
-        buffer.putShort((short) 2);
-        buffer.putShort((short) 2);
-        buffer.putShort((short) 3);
-        buffer.putShort((short) 0);
-        return buffer.array();
     }
 }

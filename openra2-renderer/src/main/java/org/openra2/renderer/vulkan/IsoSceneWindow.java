@@ -74,7 +74,7 @@ public final class IsoSceneWindow {
                             VulkanRenderBackend.createForGlfwWindow(
                                     window, request.width(), request.height()))) {
                 while (!glfwWindowShouldClose(window)) {
-                    renderer.render(request);
+                    renderer.present(request);
                     glfwPollEvents();
                 }
             }

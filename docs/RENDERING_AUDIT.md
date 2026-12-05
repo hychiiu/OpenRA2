@@ -7,7 +7,7 @@
 
 ## 1. 当前渲染管线总览
 
-OpenRA2 目前采用「**场景装配 → 投影排序 → 单图集批打包 → 软件 / Vulkan 双后端**」的四段式管线：
+OpenRA2 目前采用「**场景装配 → 投影排序 → 增量多页合批 → 持久化 GPU / 软件双后端**」的四段式管线：
 
 ```text
 WorldView / 零售地图
@@ -15,10 +15,10 @@ WorldView / 零售地图
 IsoScene (CellPlacement + SpritePlacement)
    ↓ IsoSceneBuilder.buildCentered / buildLookingAt
 DrawPlan (TerrainDraw + SpriteDraw，按 z 与 sortY 画家算法排序)
-   ↓ SpriteBatch.pack
-SpriteBatch (单张 R8_UINT IndexAtlas + 单张 RGBA8 PaletteTable + 40B SpriteInstance[])
+   ↓ PagedSpriteBatch.pack（缓存优先命中 PagedIndexAtlas 与 ResidentPaletteTable）
+PagedSpriteBatch (多页 R8_UINT PagedIndexAtlas + 常驻 RGBA8 ResidentPaletteTable + 同页 DrawRun[] + 40B SpriteInstance[])
    ↓
-SoftwareIsoSceneRenderer (CPU 最近邻栅格化)  |  VulkanIsoSceneRenderer (LWJGL Vulkan 实例化四边形)
+SoftwareIsoSceneRenderer (CPU 最近邻多页栅格化)  |  GpuSceneRenderer → VulkanRenderBackend (双帧并行 / 缓存描述符 / 增量区域上传 / 离屏回读或零回读窗口呈现)
 ```
 
 ---
@@ -51,31 +51,31 @@ SoftwareIsoSceneRenderer (CPU 最近邻栅格化)  |  VulkanIsoSceneRenderer (LW
 
 | 编号 | 严重度 | 位置 | 问题描述 | 状态 / 计划修复里程碑 |
 |------|--------|------|----------|----------------------|
-| **R-03** | 🔴 极高 | `VulkanIsoSceneRenderer.java:89-143`<br>`VulkanRenderBackend.java:396-437, 684-706, 725-769` | **每帧全量重建 GPU 资源并强制 CPU 回读阻塞**：每次 `render()` 都重新运行 `SpriteBatch.pack()`，创建新的 `atlasImage` / `paletteImage` / `instanceBuffer`，同步创建 staging buffer 上传，渲染结束后立即销毁；`endFrame()` 无论是否处于窗口模式都无条件执行 `copyColorToReadback()` 与 `device.waitFence(frameFence)`，且 `bindSampledImages()` 每次分配描述符集，无法支撑实时 60/144 FPS 窗口运行。 | **M12** |
-| **R-04** | 🔴 高 | `IsoSceneBuilder.java:130-222`<br>`WorldViewIsoScene.java:97-129` | **零视口裁剪（Frustum Culling）**：无论窗口多小，每帧都会遍历并提交整张地图的所有单元格和所有实体精灵到 `DrawPlan` 与 `SpriteBatch`，大地图（如 256×256 以上）CPU 构批耗时随地图总面积线性爆炸。 | **M12** |
-| **R-05** | 🔴 高 | `AtlasPacker.java:22, 68-71` | **单图集 4096×4096 硬上限**：`SpriteBatch` 强制把全场景打包进单张纹理。真实 YR 对局包含大量地形、建筑多帧动画、步兵/载具 32 朝向、炮塔、VXL 光栅图与特效，单张 4096 纹理很快溢出报错，必须升级为多页持久化纹理图集（Paged Atlas / Texture Array）+ 按需驻留/LRU 淘汰。 | **M12** |
-| **R-06** | 🟠 中高 | `IsoSceneBuilder.java:203-205` | **精灵深度排序锚点语义偏差且缺少像素级深度缓冲**：`collectSprites()` 使用画布顶边 `anchorY = top.y - height/2` 计算 `sortY = anchorY + elevationOffset`，而不是使用单元格落脚点（footpoint `top.y`）。这导致同一格或相邻格中**更高的精灵反而算出更小的 `sortY` 而被画到矮精灵后面**，迫使上层（如 `MapLayerDepths`）硬编码大量 `z` 阶梯（`DAMAGE_FIRE_Z`、`STRUCTURE_ANIM_Z` 等）来手工补救；此外尚未解析/消费 `TMP` 图块的 `zData`/`extraZData`，无法实现原版悬崖/桥梁/高大建筑的像素级遮挡。 | **M12** |
+| **R-03** | 🔴 极高 | `GpuSceneRenderer.java`<br>`VulkanIsoSceneRenderer.java`<br>`VulkanRenderBackend.java`<br>`VulkanFrameSlot.java`<br>`VulkanDescriptorCache.java`<br>`IsoSceneWindow.java` | **持久化 GPU 管线、零回读窗口呈现与帧并行**：已在 M12-2 通过 `GpuSceneRenderer`、`VulkanFrameSlot`、`VulkanDescriptorCache` 与 `VulkanRenderBackend` 双模式改造彻底消除每帧重建与窗口回读阻塞：窗口模式启用 2 槽位 Frames-in-Flight（信号量同步交换链、无 `readbackBuffer`、无 `copyColorToReadback()` 与呈现 `waitFence()`），描述符集按 `(atlasView, paletteView)` 持久缓存，图像上传复用专用传输命令与中转缓冲按脏行区 `writeImageRegion` 同步，每槽位环形实例缓冲跨帧复用，`IsoSceneWindow` 改为调用 `present()`。 | ✅ **M12-2 已完成（2026-12-05）** |
+| **R-04** | 🔴 高 | `IsoSceneBuilder.java:130-222`<br>`WorldViewIsoScene.java:97-129` | **零视口裁剪（Frustum Culling）**：无论窗口多小，每帧都会遍历并提交整张地图的所有单元格和所有实体精灵到 `DrawPlan` 与 `SpriteBatch`，大地图（如 256×256 以上）CPU 构批耗时随地图总面积线性爆炸。 | **M12-3** |
+| **R-05** | 🔴 高 | `PagedIndexAtlas.java`<br>`ResidentPaletteTable.java`<br>`PagedSpriteBatch.java` | **多页持久化图集与常驻调色盘表**：已在 M12-2 解除单张 4096×4096 硬上限：引入 2048×2048（可配 `64..4096`）多页货架图集 `PagedIndexAtlas`（缓存优先命中跳过解包、每页跟踪 `DirtyRowRange`）与只增不减的 `ResidentPaletteTable`（初始 64 行翻倍扩容、行下标稳态），`PagedSpriteBatch` 按页归并连续 `DrawRun` 并保持画家算法顺序，软件渲染同步支持 `rasterize(PagedSpriteBatch, ...)` 一致性验证。 | ✅ **M12-2 已完成（2026-12-05）** |
+| **R-06** | 🟠 中高 | `IsoSceneBuilder.java:203-205` | **精灵深度排序锚点语义偏差且缺少像素级深度缓冲**：`collectSprites()` 使用画布顶边 `anchorY = top.y - height/2` 计算 `sortY = anchorY + elevationOffset`，而不是使用单元格落脚点（footpoint `top.y`）。这导致同一格或相邻格中**更高的精灵反而算出更小的 `sortY` 而被画到矮精灵后面**，迫使上层（如 `MapLayerDepths`）硬编码大量 `z` 阶梯（`DAMAGE_FIRE_Z`、`STRUCTURE_ANIM_Z` 等）来手工补救；此外尚未解析/消费 `TMP` 图块的 `zData`/`extraZData`，无法实现原版悬崖/桥梁/高大建筑的像素级遮挡。 | **M12-4** |
 | **R-07** | 🟠 中高 | `openra2-assets` (`vxl.VplFile`)<br>`openra2-renderer` (`voxel.*`, `palette.*`, `terrain.*`, `TacticalOffsetProjection`)<br>`mods/yr` (`ini.*`, `map.*`)<br>`openra2-tools` (`RetailMapLoader`, `RetailTerrainAssembler`, `RetailMapObjectAssembler`) | **核心渲染代码自 `openra2-tools` 回迁与模块职责解耦**：已将 `VplFile` 迁至 `openra2-assets`，将 `VoxelRasterizer`/`VoxelLighting`/`VoxelNormals`/`VoxelRaster`、`ShadowPalette`/`HouseColorHsv`/`HouseColorPaletteRemapper`/`AmbientPaletteLighting`、`TacticalOffsetProjection` 及 `IsoGridBounds`/`IsoMapTerrainAppearance`/`TerrainCliffFaceBuilder`/`TerrainUnderlayBuilder` 迁至 `openra2-renderer`，将纯 INI/地图规则（`HouseColorRules`、`DamageFireRules`、`OverlayVisualRules`、`StructureVisualRules`、`UnitVisualRules`、`MapLightingSpec`、`TerrainLatResolver` 等）迁入 `mods/yr`，并将原上帝类拆分为 `RetailMapLoader`/`RetailTerrainAssembler`/`RetailMapObjectAssembler`/`ScenarioPadSelector`/`RetailMapSession`/`MapLayerDepths`，同步完成仓库级领域命名规范化（消除 `Official*` 与冗余 `Yr*` 前缀）。 | ✅ **M12-1 已完成（2026-12-05）** |
-| **R-08** | 🟡 中 | `WorldViewIsoScene.java`<br>`SpriteBatch.java`<br>`palette_sprite.frag` | **实时游戏视觉要素缺失**：尚未接入 `(prevWorldView, currWorldView, alpha)` 渲染插值、动画帧随时间推进、建筑/地图逐格 `[Lighting]` 与 `LightPost` 染色、战争迷雾/黑幕（Shroud/Fog）边缘遮罩，以及半透明/加法混合管线（激光、光棱、磁暴、超时空、`AlphaImage` 聚光灯等）。 | **M12–M13** |
+| **R-08** | 🟡 中 | `WorldViewIsoScene.java`<br>`PagedSpriteBatch.java`<br>`palette_sprite.frag` | **实时游戏视觉要素缺失**：尚未接入 `(prevWorldView, currWorldView, alpha)` 渲染插值、动画帧随时间推进、建筑/地图逐格 `[Lighting]` 与 `LightPost` 染色、战争迷雾/黑幕（Shroud/Fog）边缘遮罩，以及半透明/加法混合管线（激光、光棱、磁暴、超时空、`AlphaImage` 聚光灯等）。 | **M12-4 / M13** |
 
 ---
 
 ## 4. OpenRA2 vs OpenRA vs 原版 `gamemd.exe` 渲染对比
 
-| 维度 | 原版 `gamemd.exe` (DirectDraw) | OpenRA (OpenGL 3 / ANGLE) | OpenRA2 当前状态 (M12-1) | OpenRA2 目标演进 (M12+) |
-|------|-------------------------------|---------------------------|--------------------------|-------------------------|
-| **底层图形 API** | DirectDraw 7 CPU 软件合成 + 16位色表面 | OpenGL 3 / ANGLE（跨平台但受旧 GL 状态机与驱动开销约束） | LWJGL Vulkan + 软件双后端（后端能力领先，尚未持久化） | **持久化 Vulkan 主渲染**（多帧并行飞行、零回读呈现）+ 软件离屏黄金帧回归验证 |
-| **图集与纹理管理** | 运行时内存表面逐个 Blit | 持久化多页 `SheetBuilder`（通常 2048×2048 多页常驻 GPU） | 每帧从零打包单张 ≤4096 `IndexAtlas`，帧末销毁 | 多页持久化 `R8_UINT` 索引图集 + `Texture2DArray` / 多页批提交 + 持久化调色盘表 |
-| **调色盘与阵营色** | 8位索引表面 + 预生成多套 16位色查找表（含亮度级与阵营 Remap） | GPU 着色器调色盘查找（`PaletteTexture` + `Remap`） | 与 OpenRA 路线一致：GPU `R8_UINT` + `RGBA8` 调色盘表，`HouseColorPaletteRemapper` / `AmbientPaletteLighting` 已归位 `openra2-renderer` | 保持 GPU 调色盘查表，增加逐实例/逐格 `Lighting` 染色系数与多色阶雾效 |
-| **VXL 体素渲染** | 软件体素光栅化 + `voxels.vpl` 查表 + 预缓存方向帧 | 实时 3D VXL Mesh/Shader 渲染（现代光照，但观感略偏离原版像素风） | `VoxelRasterizer`（`openra2-renderer`）按 `VplFile`（`openra2-assets`）+ 8.8 定点步进精确还原原版像素观感 | **保留原版 `voxels.vpl` 精确像素还原优势**，在 `openra2-renderer` 中实现**按需 32/64 朝向图集缓存**（运行时零逐帧软件光栅化） |
-| **深度与遮挡** | 像素级 Z-Buffer（`TMP.zData` / `extraZData` + `ZAdjust`） | GPU Depth Buffer + `DepthSprite` 深度偏移 | 纯 2D 画家算法（`DrawPlan` 排序），且精灵 `sortY` 误用画布顶边 | 修正精灵脚点 `sortY` + 启用 Vulkan Depth Buffer 与 `TMP.zData` / `ZAdjust` 像素级深度写入 |
-| **阴影与半透明特效** | 专有 50% 暗化表（阴影）+ 半透明/加法表（激光/光棱/`AlphaImage`） | 着色器多混合模式（Alpha / Additive / Multiply / Shadow） | M11 已修复阴影 50% 暗化（软件与 Vulkan 一致）；尚缺加法/半透明/光照贴图管线 | 在 Vulkan 后端提供标准多管线变体（不透明/阴影、加法光效、Alpha 混合、`AlphaImage` 调制） |
-| **视口裁剪与大场面吞吐** | 仅遍历视口矩形覆盖的等距单元格 | 按视口 `CellRegion` 裁剪并收集 `IRenderable` | 无裁剪，全图提交 | 等距视口边界精确反算单元格范围 + 空间索引实体裁剪 + 双缓冲动态实例缓冲 |
-| **渲染插值与高刷** | 锁死游戏逻辑帧率（15–60 FPS 耦合） | 逻辑与渲染解耦，支持高刷与平滑插值 | 架构已支持三缓冲只读快照，但 `WorldViewIsoScene` 尚未消费前后两帧做插值 | `WorldViewInterpolator(prev, curr, alpha)` 在渲染层平滑插值实体、炮塔与弹道，支持 144Hz+ 无锯齿移动 |
+| 维度 | 原版 `gamemd.exe` (DirectDraw) | OpenRA (OpenGL 3 / ANGLE) | OpenRA2 当前状态 (M12-2) | OpenRA2 目标演进 (M12-3–M12-4) |
+|------|-------------------------------|---------------------------|--------------------------|--------------------------------|
+| **底层图形 API** | DirectDraw 7 CPU 软件合成 + 16位色表面 | OpenGL 3 / ANGLE（跨平台但受旧 GL 状态机与驱动开销约束） | **持久化 Vulkan 主渲染**：双帧并行飞行窗口呈现（零回读、缓存描述符、可复用暂存区）+ 离屏回读校验 + 软件双后端 | 补齐深度附件与多混合管线变体（M12-4） |
+| **图集与纹理管理** | 运行时内存表面逐个 Blit | 持久化多页 `SheetBuilder`（通常 2048×2048 多页常驻 GPU） | **已对等并超越**：`PagedIndexAtlas`（默认 2048×2048 多页货架 + `DirtyRowRange` 局部上传）+ `ResidentPaletteTable`（只增不减常驻表）+ `DrawRun` 按页归并提交 | M12-4 增加体素 32/64 朝向图集缓存（与多页图集无缝衔接） |
+| **调色盘与阵营色** | 8位索引表面 + 预生成多套 16位色查找表（含亮度级与阵营 Remap） | GPU 着色器调色盘查找（`PaletteTexture` + `Remap`） | 与 OpenRA 路线一致：GPU `R8_UINT` + 常驻 `RGBA8` 调色盘表，`HouseColorPaletteRemapper` / `AmbientPaletteLighting` 已归位 `openra2-renderer` | 保持 GPU 调色盘查表，增加逐实例/逐格 `Lighting` 染色系数与多色阶雾效 |
+| **VXL 体素渲染** | 软件体素光栅化 + `voxels.vpl` 查表 + 预缓存方向帧 | 实时 3D VXL Mesh/Shader 渲染（现代光照，但观感略偏离原版像素风） | `VoxelRasterizer`（`openra2-renderer`）按 `VplFile`（`openra2-assets`）+ 8.8 定点步进精确还原原版像素观感 | **保留原版 `voxels.vpl` 精确像素还原优势**，在 M12-4 实现**按需 32/64 朝向图集缓存**（运行时零逐帧软件光栅化） |
+| **深度与遮挡** | 像素级 Z-Buffer（`TMP.zData` / `extraZData` + `ZAdjust`） | GPU Depth Buffer + `DepthSprite` 深度偏移 | 纯 2D 画家算法（`DrawPlan` 排序），且精灵 `sortY` 误用画布顶边 | M12-4 修正精灵脚点 `sortY` + 启用 Vulkan Depth Buffer 与 `TMP.zData` / `ZAdjust` 像素级深度写入 |
+| **阴影与半透明特效** | 专有 50% 暗化表（阴影）+ 半透明/加法表（激光/光棱/`AlphaImage`） | 着色器多混合模式（Alpha / Additive / Multiply / Shadow） | M11 已修复阴影 50% 暗化（软件与 Vulkan 一致）；尚缺加法/半透明/光照贴图管线 | M12-4 在 Vulkan 后端提供标准多管线变体（不透明/阴影、加法光效、Alpha 混合、`AlphaImage` 调制） |
+| **视口裁剪与大场面吞吐** | 仅遍历视口矩形覆盖的等距单元格 | 按视口 `CellRegion` 裁剪并收集 `IRenderable` | 持久化合批与环形实例缓冲已就位，但 `IsoSceneBuilder` 仍全图提交 | M12-3 实现等距视口边界精确反算单元格范围 + 空间索引实体裁剪 |
+| **渲染插值与高刷** | 锁死游戏逻辑帧率（15–60 FPS 耦合） | 逻辑与渲染解耦，支持高刷与平滑插值 | GPU 呈现已解除回读阻塞；`WorldViewIsoScene` 尚未消费前后两帧做插值 | M12-4 实现 `WorldViewInterpolator(prev, curr, alpha)` 在渲染层平滑插值实体、炮塔与弹道，支持 144Hz+ 无锯齿移动 |
 
 ---
 
 ## 5. 核心结论
 
-1. **OpenRA2 在渲染底层选型上具备后发优势**：LWJGL Vulkan + 调色盘查表着色器 + `VoxelRasterizer`（`voxels.vpl` 原版级像素还原）的组合，在 M12-1 已正式归位 `openra2-renderer`；一旦补齐持久化 GPU 资源与视口裁剪，将在**原版画面还原度**与**现代显卡高帧率吞吐**两方面同时优于 OpenRA。
-2. **当前最大短板不在画质算法，而在实时架构**：静态离线渲染效果已经非常扎实（6 大剧场地图均已通过黄金预览），R-07 也已在 M12-1 解决；在进入实时可游玩客户端（M13）之前，必须在 **M12 后续子阶段**集中解决 **R-03（每帧重建+强制回读）、R-04（视口裁剪）、R-05（多页图集）与 R-06（深度排序/Z-Buffer）**。
+1. **OpenRA2 在渲染底层选型与吞吐骨架上已全面对齐现代引擎标准**：随着 M12-1 完成渲染核心归位、M12-2 完成多页增量图集 + 常驻调色盘表 + 持久化双帧并行 Vulkan 后端，稳态渲染帧已做到零纹理分配、零描述符分配与零像素回读阻塞。
+2. **M12 剩余收敛焦点非常明确**：紧接着在 **M12-3** 解决 **R-04（等距视口裁剪）**，并在 **M12-4** 收口 **R-06（脚点深度排序 + Vulkan Z-Buffer）**、体素朝向缓存、多混合模式管线与 **R-08 渲染插值**，即可让 `openra2-renderer` 具备支撑 M13 实时可玩高帧率客户端的完整能力。

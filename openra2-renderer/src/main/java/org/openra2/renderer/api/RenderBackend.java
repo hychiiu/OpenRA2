@@ -1,5 +1,6 @@
 package org.openra2.renderer.api;
 
+import java.nio.ByteBuffer;
 import java.util.List;
 import org.openra2.core.api.AssetBytes;
 
@@ -12,17 +13,63 @@ import org.openra2.core.api.AssetBytes;
 public interface RenderBackend extends AutoCloseable {
 
     /**
+     * 返回当前画布宽度（像素）。
+     *
+     * @return 宽度，恒为正
+     * @throws IllegalStateException 若后端已经关闭
+     */
+    int width();
+
+    /**
+     * 返回当前画布高度（像素）。
+     *
+     * @return 高度，恒为正
+     * @throws IllegalStateException 若后端已经关闭
+     */
+    int height();
+
+    /**
+     * 判断本后端是否支持渲染后读回颜色附件像素。
+     *
+     * <p>离屏渲染模式返回 {@code true}；零回读窗口呈现模式返回 {@code false}。
+     *
+     * @return 若支持像素读回返回 {@code true}
+     * @throws IllegalStateException 若后端已经关闭
+     */
+    boolean supportsReadback();
+
+    /**
+     * 返回后端支持的并发飞行帧槽位数量。
+     *
+     * @return 并发帧槽位数，恒为正（离屏为 1，窗口呈现通常为 2）
+     * @throws IllegalStateException 若后端已经关闭
+     */
+    int maxFramesInFlight();
+
+    /**
+     * 等待后端队列中所有已提交的 GPU 工作完成。
+     *
+     * <p>在释放或重建常驻 GPU 资源之前调用；不得在已开始但未结束的帧内部调用。
+     *
+     * @throws IllegalStateException 若后端已经关闭，或当前有未结束的帧
+     */
+    void waitIdle();
+
+    /**
      * 按描述创建一个 GPU 缓冲。
      *
      * @param descriptor 缓冲描述，不得为 {@code null}
      * @return 缓冲句柄，永不为 {@code null}
      * @throws NullPointerException 若 {@code descriptor} 为 {@code null}
-     * @throws IllegalStateException 若后端已经关闭
+     * @throws IllegalStateException 若后端已经关闭，或当前有未结束的帧
      */
     GpuBuffer createBuffer(BufferDescriptor descriptor);
 
     /**
      * 从 CPU 侧字节写入 GPU 缓冲的指定偏移处。
+     *
+     * <p>静态缓冲（如顶点、索引缓冲）通常在帧外写入；供当前活跃 {@link FrameToken#frameSlot()} 使用的动态实例环形缓冲可在 {@link
+     * #beginFrame()} 之后、{@link #endFrame(FrameToken)} 之前写入。
      *
      * @param buffer 目标缓冲，不得为 {@code null}，且必须由本后端创建
      * @param offset 起始偏移（字节），必须非负
@@ -34,12 +81,27 @@ public interface RenderBackend extends AutoCloseable {
     void writeBuffer(GpuBuffer buffer, long offset, AssetBytes data);
 
     /**
+     * 从 {@link ByteBuffer} 的当前可读区间 {@code [position, limit)} 写入 GPU 缓冲的指定偏移处。
+     *
+     * <p>本方法不会修改 {@code data} 的 position 与 limit；可在帧外写入静态缓冲，或在帧内写入属于当前活跃 {@link
+     * FrameToken#frameSlot()} 的动态缓冲。
+     *
+     * @param buffer 目标缓冲，不得为 {@code null}，且必须由本后端创建
+     * @param offset 起始偏移（字节），必须非负
+     * @param data 源字节缓冲，不得为 {@code null}
+     * @throws NullPointerException 若 {@code buffer} 或 {@code data} 为 {@code null}
+     * @throws IllegalArgumentException 若偏移为负，或写入区间超出缓冲大小，或缓冲不属于本后端
+     * @throws IllegalStateException 若后端或缓冲已经关闭
+     */
+    void writeBuffer(GpuBuffer buffer, long offset, ByteBuffer data);
+
+    /**
      * 按描述创建一个 GPU 图像。
      *
      * @param descriptor 图像描述，不得为 {@code null}
      * @return 图像句柄，永不为 {@code null}
      * @throws NullPointerException 若 {@code descriptor} 为 {@code null}
-     * @throws IllegalStateException 若后端已经关闭
+     * @throws IllegalStateException 若后端已经关闭，或当前有未结束的帧
      */
     GpuImage createImage(ImageDescriptor descriptor);
 
@@ -50,7 +112,7 @@ public interface RenderBackend extends AutoCloseable {
      * @return 管线句柄，永不为 {@code null}
      * @throws NullPointerException 若 {@code descriptor} 为 {@code null}
      * @throws IllegalArgumentException 若着色器无法解析
-     * @throws IllegalStateException 若后端已经关闭
+     * @throws IllegalStateException 若后端已经关闭，或当前有未结束的帧
      */
     GpuPipeline createPipeline(PipelineDescriptor descriptor);
 
@@ -107,6 +169,23 @@ public interface RenderBackend extends AutoCloseable {
     void writeImage(GpuImage image, AssetBytes pixels);
 
     /**
+     * 把紧密排列的像素更新到图像的子矩形区域 {@code [offsetX, offsetX + width) × [offsetY, offsetY + height)}
+     * 内，区域外像素保持不变。
+     *
+     * @param image 目标图像，不得为 {@code null}，且必须由本后端创建
+     * @param offsetX 目标区域左上角 X 坐标（像素），必须非负
+     * @param offsetY 目标区域左上角 Y 坐标（像素），必须非负
+     * @param width 目标区域宽度（像素），必须为正
+     * @param height 目标区域高度（像素），必须为正
+     * @param pixels 像素字节，不得为 {@code null}，长度必须等于格式规定的子区域紧密排列大小
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若子区域越界、尺寸非正、字节长度不匹配或图像不属于本后端
+     * @throws IllegalStateException 若后端或图像已经关闭，或当前有未结束的帧
+     */
+    void writeImageRegion(
+            GpuImage image, int offsetX, int offsetY, int width, int height, AssetBytes pixels);
+
+    /**
      * 设置随后 {@link #beginFrame()} 使用的清除色，分量位于 {@code [0, 1]}。
      *
      * @param red 红色
@@ -133,7 +212,7 @@ public interface RenderBackend extends AutoCloseable {
      * 在成功的 {@link #endFrame(FrameToken)} 之后，读回颜色附件中紧密排列的 {@link ImageFormat#R8G8B8A8_UNORM} 像素。
      *
      * @return 像素字节，永不为 {@code null}，长度为 {@code 宽 × 高 × 4}
-     * @throws IllegalStateException 若后端已经关闭，或尚未成功结束过一帧
+     * @throws IllegalStateException 若后端已经关闭、未启用像素读回（见 {@link #supportsReadback()}），或尚未成功结束过一帧
      */
     AssetBytes readColorPixels();
 

@@ -4,9 +4,11 @@ import static org.lwjgl.vulkan.KHRSurface.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 import static org.lwjgl.vulkan.KHRSurface.VK_PRESENT_MODE_FIFO_KHR;
 import static org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfaceCapabilitiesKHR;
 import static org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfaceFormatsKHR;
+import static org.lwjgl.vulkan.KHRSwapchain.VK_ERROR_OUT_OF_DATE_KHR;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
+import static org.lwjgl.vulkan.KHRSwapchain.VK_SUBOPTIMAL_KHR;
 import static org.lwjgl.vulkan.KHRSwapchain.vkAcquireNextImageKHR;
 import static org.lwjgl.vulkan.KHRSwapchain.vkCreateSwapchainKHR;
 import static org.lwjgl.vulkan.KHRSwapchain.vkDestroySwapchainKHR;
@@ -46,11 +48,14 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_UNDEFINED;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_VIEW_TYPE_2D;
 import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
 import static org.lwjgl.vulkan.VK10.VK_LOGIC_OP_COPY;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_BIND_POINT_GRAPHICS;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_POLYGON_MODE_FILL;
 import static org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 import static org.lwjgl.vulkan.VK10.VK_QUEUE_FAMILY_IGNORED;
@@ -61,10 +66,7 @@ import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_FRAGMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHADER_STAGE_VERTEX_BIT;
 import static org.lwjgl.vulkan.VK10.VK_SHARING_MODE_EXCLUSIVE;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
-import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -82,12 +84,10 @@ import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_SUBMIT_INFO;
-import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 import static org.lwjgl.vulkan.VK10.VK_SUBPASS_CONTENTS_INLINE;
 import static org.lwjgl.vulkan.VK10.VK_SUBPASS_EXTERNAL;
 import static org.lwjgl.vulkan.VK10.VK_VERTEX_INPUT_RATE_INSTANCE;
 import static org.lwjgl.vulkan.VK10.VK_VERTEX_INPUT_RATE_VERTEX;
-import static org.lwjgl.vulkan.VK10.vkAllocateDescriptorSets;
 import static org.lwjgl.vulkan.VK10.vkBeginCommandBuffer;
 import static org.lwjgl.vulkan.VK10.vkCmdBeginRenderPass;
 import static org.lwjgl.vulkan.VK10.vkCmdBindDescriptorSets;
@@ -103,19 +103,15 @@ import static org.lwjgl.vulkan.VK10.vkCmdPipelineBarrier;
 import static org.lwjgl.vulkan.VK10.vkCmdPushConstants;
 import static org.lwjgl.vulkan.VK10.vkCmdSetScissor;
 import static org.lwjgl.vulkan.VK10.vkCmdSetViewport;
-import static org.lwjgl.vulkan.VK10.vkCreateDescriptorPool;
 import static org.lwjgl.vulkan.VK10.vkCreateDescriptorSetLayout;
-import static org.lwjgl.vulkan.VK10.vkCreateFramebuffer;
 import static org.lwjgl.vulkan.VK10.vkCreateGraphicsPipelines;
 import static org.lwjgl.vulkan.VK10.vkCreateImageView;
 import static org.lwjgl.vulkan.VK10.vkCreatePipelineLayout;
 import static org.lwjgl.vulkan.VK10.vkCreateRenderPass;
 import static org.lwjgl.vulkan.VK10.vkCreateSampler;
 import static org.lwjgl.vulkan.VK10.vkCreateShaderModule;
-import static org.lwjgl.vulkan.VK10.vkDestroyDescriptorPool;
 import static org.lwjgl.vulkan.VK10.vkDestroyDescriptorSetLayout;
 import static org.lwjgl.vulkan.VK10.vkDestroyFence;
-import static org.lwjgl.vulkan.VK10.vkDestroyFramebuffer;
 import static org.lwjgl.vulkan.VK10.vkDestroyImageView;
 import static org.lwjgl.vulkan.VK10.vkDestroyPipelineLayout;
 import static org.lwjgl.vulkan.VK10.vkDestroyRenderPass;
@@ -125,8 +121,6 @@ import static org.lwjgl.vulkan.VK10.vkEndCommandBuffer;
 import static org.lwjgl.vulkan.VK10.vkFreeCommandBuffers;
 import static org.lwjgl.vulkan.VK10.vkQueueSubmit;
 import static org.lwjgl.vulkan.VK10.vkResetCommandBuffer;
-import static org.lwjgl.vulkan.VK10.vkResetDescriptorPool;
-import static org.lwjgl.vulkan.VK10.vkUpdateDescriptorSets;
 
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -144,14 +138,9 @@ import org.lwjgl.vulkan.VkBufferImageCopy;
 import org.lwjgl.vulkan.VkClearValue;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkCommandBufferBeginInfo;
-import org.lwjgl.vulkan.VkDescriptorImageInfo;
-import org.lwjgl.vulkan.VkDescriptorPoolCreateInfo;
-import org.lwjgl.vulkan.VkDescriptorPoolSize;
-import org.lwjgl.vulkan.VkDescriptorSetAllocateInfo;
 import org.lwjgl.vulkan.VkDescriptorSetLayoutBinding;
 import org.lwjgl.vulkan.VkDescriptorSetLayoutCreateInfo;
 import org.lwjgl.vulkan.VkExtent2D;
-import org.lwjgl.vulkan.VkFramebufferCreateInfo;
 import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo;
 import org.lwjgl.vulkan.VkImageBlit;
 import org.lwjgl.vulkan.VkImageMemoryBarrier;
@@ -183,7 +172,6 @@ import org.lwjgl.vulkan.VkSwapchainCreateInfoKHR;
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDescription;
 import org.lwjgl.vulkan.VkViewport;
-import org.lwjgl.vulkan.VkWriteDescriptorSet;
 import org.openra2.core.api.AssetBytes;
 import org.openra2.renderer.api.BufferDescriptor;
 import org.openra2.renderer.api.BufferUsage;
@@ -198,28 +186,31 @@ import org.openra2.renderer.api.RenderBackend;
 import org.openra2.renderer.api.RenderException;
 
 /**
- * Vulkan 图形后端：在离屏颜色附件上完成绘制，必要时再 blit 到交换链呈现。
+ * Vulkan 图形后端：严格隔离「离屏回读模式」与「零回读双帧并行窗口呈现模式」，并通过持久描述符缓存与可复用传输暂存区消除稳态帧中的每帧资源重建开销。
  *
  * <p>上层只能通过 {@link RenderBackend} 使用本类。本类型不是线程安全的，由客户端主线程持有。
  */
 public final class VulkanRenderBackend implements RenderBackend {
 
     private static final int SAMPLED_BINDING_COUNT = 2;
-    private static final int DESCRIPTOR_SETS = 16;
+    private static final int MAX_WINDOW_FRAMES_IN_FLIGHT = 2;
+    private static final long INITIAL_UPLOAD_STAGING_BYTES = 64L * 1024L;
     private static final long INSTANCE_STRIDE = 40L;
 
     private final VulkanDevice device;
+    private final boolean readbackEnabled;
     private final long renderPass;
     private final long sampler;
     private final long descriptorSetLayout;
     private final long pipelineLayout;
-    private final long descriptorPool;
-    private final VkCommandBuffer commandBuffer;
-    private final long frameFence;
+    private final VulkanDescriptorCache descriptorCache;
+    private final VulkanFrameSlot[] frameSlots;
+    private final VkCommandBuffer transferCommandBuffer;
+    private final long transferFence;
     private final List<AutoCloseable> owned = new ArrayList<>();
-    private final Set<GpuBuffer> knownBuffers = new LinkedHashSet<>();
-    private final Set<GpuImage> knownImages = new LinkedHashSet<>();
-    private final Set<GpuPipeline> knownPipelines = new LinkedHashSet<>();
+    private final Set<VulkanGpuBuffer> knownBuffers = new LinkedHashSet<>();
+    private final Set<VulkanGpuImage> knownImages = new LinkedHashSet<>();
+    private final Set<VulkanGpuPipeline> knownPipelines = new LinkedHashSet<>();
 
     private int width;
     private int height;
@@ -227,24 +218,28 @@ public final class VulkanRenderBackend implements RenderBackend {
     private float clearGreen;
     private float clearBlue;
     private float clearAlpha = 1.0f;
-    private VulkanGpuImage colorTarget;
-    private long framebuffer;
     private VulkanGpuBuffer readbackBuffer;
+    private VulkanGpuBuffer uploadStagingBuffer;
     private boolean colorReady;
     private FrameToken currentFrame;
+    private VulkanFrameSlot activeSlot;
     private long nextFrameSequence;
     private long boundDescriptorSet;
     private boolean closed;
 
     private long swapchain;
     private int swapchainFormat = VK_FORMAT_B8G8R8A8_UNORM;
+    private int swapchainWidth;
+    private int swapchainHeight;
     private long[] swapchainImages = new long[0];
     private long[] swapchainViews = new long[0];
     private int[] swapchainLayouts = new int[0];
+    private long[] swapchainRenderFinishedSemaphores = new long[0];
+    private long[] swapchainImagesInFlight = new long[0];
     private int currentSwapchainImage;
 
     /**
-     * 创建固定尺寸的离屏后端。
+     * 创建固定尺寸的离屏回读后端（单槽位同步提交，支持 {@link #readColorPixels()}）。
      *
      * @param width 宽度，必须为正
      * @param height 高度，必须为正
@@ -256,7 +251,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         requirePositiveSize(width, height);
         VulkanDevice created = VulkanDevice.createOffscreen();
         try {
-            return new VulkanRenderBackend(created, width, height);
+            return new VulkanRenderBackend(created, width, height, true, 1);
         } catch (RuntimeException exception) {
             created.close();
             throw exception;
@@ -264,7 +259,7 @@ public final class VulkanRenderBackend implements RenderBackend {
     }
 
     /**
-     * 为已经创建的、使用 {@code GLFW_NO_API} 的窗口创建可呈现的后端。
+     * 为已经创建的、使用 {@code GLFW_NO_API} 的窗口创建零回读双帧并行可呈现后端。
      *
      * @param window GLFW 窗口句柄，必须非 0
      * @param width 宽度，必须为正
@@ -280,7 +275,8 @@ public final class VulkanRenderBackend implements RenderBackend {
         requirePositiveSize(width, height);
         VulkanDevice created = VulkanDevice.createForGlfwWindow(window);
         try {
-            return new VulkanRenderBackend(created, width, height);
+            return new VulkanRenderBackend(
+                    created, width, height, false, MAX_WINDOW_FRAMES_IN_FLIGHT);
         } catch (RuntimeException exception) {
             created.close();
             throw exception;
@@ -288,49 +284,70 @@ public final class VulkanRenderBackend implements RenderBackend {
     }
 
     /**
-     * 完成渲染通道、离屏附件和描述符布局的创建。
+     * 完成渲染通道、并发帧槽位、描述符缓存和传输工具的初始化。
      *
      * @param device 已初始化的设备
      * @param width 宽度
      * @param height 高度
+     * @param readbackEnabled 是否启用颜色回读
+     * @param slotCount 并发帧槽位数
      */
-    private VulkanRenderBackend(VulkanDevice device, int width, int height) {
+    private VulkanRenderBackend(
+            VulkanDevice device, int width, int height, boolean readbackEnabled, int slotCount) {
         this.device = device;
         this.width = width;
         this.height = height;
+        this.readbackEnabled = readbackEnabled;
         this.renderPass = createRenderPass();
         this.sampler = createSampler();
         this.descriptorSetLayout = createDescriptorSetLayout();
         this.pipelineLayout = createPipelineLayout();
-        this.descriptorPool = createDescriptorPool();
-        this.commandBuffer = device.allocatePrimaryCommandBuffer();
-        this.frameFence = device.createFence(true);
-        createColorResources();
-        if (device.hasSurface()) {
+        this.descriptorCache = new VulkanDescriptorCache(device, descriptorSetLayout, sampler);
+        this.transferCommandBuffer = device.allocatePrimaryCommandBuffer();
+        this.transferFence = device.createFence(false);
+        this.frameSlots = new VulkanFrameSlot[slotCount];
+        boolean surface = device.hasSurface();
+        for (int i = 0; i < slotCount; i++) {
+            this.frameSlots[i] = new VulkanFrameSlot(device, width, height, renderPass, surface);
+        }
+        if (readbackEnabled) {
+            createReadbackBuffer();
+        }
+        if (surface) {
             createSwapchain();
         }
     }
 
-    /**
-     * 返回当前离屏画布宽度。
-     *
-     * @return 宽度
-     * @throws IllegalStateException 若后端已经关闭
-     */
+    @Override
     public int width() {
         ensureOpen();
         return width;
     }
 
-    /**
-     * 返回当前离屏画布高度。
-     *
-     * @return 高度
-     * @throws IllegalStateException 若后端已经关闭
-     */
+    @Override
     public int height() {
         ensureOpen();
         return height;
+    }
+
+    @Override
+    public boolean supportsReadback() {
+        ensureOpen();
+        return readbackEnabled;
+    }
+
+    @Override
+    public int maxFramesInFlight() {
+        ensureOpen();
+        return frameSlots.length;
+    }
+
+    @Override
+    public void waitIdle() {
+        ensureOpen();
+        ensureNoFrame("等待设备空闲");
+        device.waitIdle();
+        pruneClosedResources();
     }
 
     /**
@@ -349,6 +366,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         Objects.requireNonNull(descriptor, "descriptor");
         ensureOpen();
         ensureNoFrame("创建缓冲");
+        pruneIfStale();
         VulkanGpuBuffer buffer =
                 VulkanGpuBuffer.allocate(
                         device, descriptor.sizeInBytes(), descriptor.usage(), false);
@@ -362,7 +380,6 @@ public final class VulkanRenderBackend implements RenderBackend {
         Objects.requireNonNull(buffer, "buffer");
         Objects.requireNonNull(data, "data");
         ensureOpen();
-        ensureNoFrame("写入缓冲");
         VulkanGpuBuffer vulkanBuffer = requireBuffer(buffer);
         if (offset < 0L || offset > vulkanBuffer.sizeInBytes() - data.size()) {
             throw new IllegalArgumentException(
@@ -377,6 +394,15 @@ public final class VulkanRenderBackend implements RenderBackend {
     }
 
     @Override
+    public void writeBuffer(GpuBuffer buffer, long offset, ByteBuffer data) {
+        Objects.requireNonNull(buffer, "buffer");
+        Objects.requireNonNull(data, "data");
+        ensureOpen();
+        VulkanGpuBuffer vulkanBuffer = requireBuffer(buffer);
+        vulkanBuffer.write(offset, data);
+    }
+
+    @Override
     public GpuImage createImage(ImageDescriptor descriptor) {
         Objects.requireNonNull(descriptor, "descriptor");
         ensureOpen();
@@ -384,6 +410,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         if (descriptor.mipLevels() != 1) {
             throw new RenderException("本阶段只支持单层 mip 图像，实际为 " + descriptor.mipLevels());
         }
+        pruneIfStale();
         VulkanGpuImage image =
                 VulkanGpuImage.allocateSampled(
                         device, descriptor.width(), descriptor.height(), descriptor.format());
@@ -396,44 +423,72 @@ public final class VulkanRenderBackend implements RenderBackend {
     public void writeImage(GpuImage image, AssetBytes pixels) {
         Objects.requireNonNull(image, "image");
         Objects.requireNonNull(pixels, "pixels");
+        writeImageRegion(image, 0, 0, image.width(), image.height(), pixels);
+    }
+
+    @Override
+    public void writeImageRegion(
+            GpuImage image,
+            int offsetX,
+            int offsetY,
+            int regionWidth,
+            int regionHeight,
+            AssetBytes pixels) {
+        Objects.requireNonNull(image, "image");
+        Objects.requireNonNull(pixels, "pixels");
         ensureOpen();
         ensureNoFrame("写入图像");
         VulkanGpuImage vulkanImage = requireImage(image);
-        int expected = vulkanImage.format().packedSize(vulkanImage.width(), vulkanImage.height());
+        if (offsetX < 0
+                || offsetY < 0
+                || regionWidth <= 0
+                || regionHeight <= 0
+                || offsetX + regionWidth > vulkanImage.width()
+                || offsetY + regionHeight > vulkanImage.height()) {
+            throw new IllegalArgumentException(
+                    "图像更新区域越界: offset="
+                            + offsetX
+                            + ","
+                            + offsetY
+                            + ", region="
+                            + regionWidth
+                            + "x"
+                            + regionHeight
+                            + ", image="
+                            + vulkanImage.width()
+                            + "x"
+                            + vulkanImage.height());
+        }
+        int expected = vulkanImage.format().packedSize(regionWidth, regionHeight);
         if (pixels.size() != expected) {
-            throw new IllegalArgumentException("图像字节数应为 " + expected + "，实际为 " + pixels.size());
+            throw new IllegalArgumentException("图像区域字节数应为 " + expected + "，实际为 " + pixels.size());
         }
-        VulkanGpuBuffer staging =
-                VulkanGpuBuffer.allocate(device, pixels.size(), BufferUsage.UNIFORM, true);
-        try {
-            staging.write(0L, pixels.toByteArray());
-            submitOneTime(
-                    command -> {
-                        transition(command, vulkanImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-                        try (MemoryStack stack = MemoryStack.stackPush()) {
-                            VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
-                            region.bufferOffset(0);
-                            region.bufferRowLength(0);
-                            region.bufferImageHeight(0);
-                            region.imageSubresource()
-                                    .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
-                                    .mipLevel(0)
-                                    .baseArrayLayer(0)
-                                    .layerCount(1);
-                            region.imageOffset().set(0, 0, 0);
-                            region.imageExtent().set(vulkanImage.width(), vulkanImage.height(), 1);
-                            vkCmdCopyBufferToImage(
-                                    command,
-                                    staging.handle(),
-                                    vulkanImage.handle(),
-                                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                    region);
-                        }
-                        transition(command, vulkanImage, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                    });
-        } finally {
-            staging.close();
-        }
+        VulkanGpuBuffer staging = ensureUploadStaging(pixels.size());
+        staging.write(0L, pixels.toByteArray());
+        submitTransfer(
+                command -> {
+                    transition(command, vulkanImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+                    try (MemoryStack stack = MemoryStack.stackPush()) {
+                        VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
+                        region.bufferOffset(0);
+                        region.bufferRowLength(0);
+                        region.bufferImageHeight(0);
+                        region.imageSubresource()
+                                .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+                                .mipLevel(0)
+                                .baseArrayLayer(0)
+                                .layerCount(1);
+                        region.imageOffset().set(offsetX, offsetY, 0);
+                        region.imageExtent().set(regionWidth, regionHeight, 1);
+                        vkCmdCopyBufferToImage(
+                                command,
+                                staging.handle(),
+                                vulkanImage.handle(),
+                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                region);
+                    }
+                    transition(command, vulkanImage, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                });
     }
 
     @Override
@@ -441,6 +496,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         Objects.requireNonNull(descriptor, "descriptor");
         ensureOpen();
         ensureNoFrame("创建管线");
+        pruneIfStale();
         try (GlslShaderCompiler compiler = new GlslShaderCompiler()) {
             byte[] vertexSpirv =
                     compiler.compileResource(descriptor.vertexShader(), ShaderKind.VERTEX);
@@ -512,7 +568,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO)
                                 .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
                 // 混合公式：dstRGB * (1 - srcA) + srcRGB。不透明精灵输出 alpha=1 直接覆盖，
-                // 官方阴影实例输出 (0,0,0,0.5) 使目标像素减半，与软件路径保持一致。
+                // 阴影实例输出 (0,0,0,0.5) 使目标像素减半，与软件路径保持一致。
                 VkPipelineColorBlendAttachmentState.Buffer blendAttachment =
                         VkPipelineColorBlendAttachmentState.calloc(1, stack)
                                 .colorWriteMask(
@@ -577,23 +633,30 @@ public final class VulkanRenderBackend implements RenderBackend {
         if (currentFrame != null) {
             throw new IllegalStateException("上一帧尚未结束");
         }
-        device.waitAndReset(frameFence);
+        pruneIfStale();
+        int slotIndex = (int) (nextFrameSequence % frameSlots.length);
+        VulkanFrameSlot slot = frameSlots[slotIndex];
+        device.waitFence(slot.inFlightFence());
+        if (device.hasSurface()) {
+            currentSwapchainImage = acquireSwapchainImage(slot.imageAvailableSemaphore());
+            long inUseFence = swapchainImagesInFlight[currentSwapchainImage];
+            if (inUseFence != 0L && inUseFence != slot.inFlightFence()) {
+                device.waitFence(inUseFence);
+            }
+            swapchainImagesInFlight[currentSwapchainImage] = slot.inFlightFence();
+        }
+        device.resetFence(slot.inFlightFence());
         colorReady = false;
         boundDescriptorSet = 0L;
-        VulkanAvailability.check(
-                vkResetDescriptorPool(device.logicalDevice(), descriptorPool, 0),
-                "vkResetDescriptorPool");
+        VkCommandBuffer commandBuffer = slot.commandBuffer();
         vkResetCommandBuffer(commandBuffer, 0);
-        if (device.hasSurface()) {
-            acquireSwapchainImage();
-        }
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkCommandBufferBeginInfo beginInfo =
                     VkCommandBufferBeginInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO);
             VulkanAvailability.check(
                     vkBeginCommandBuffer(commandBuffer, beginInfo), "vkBeginCommandBuffer");
-            transition(commandBuffer, colorTarget, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            transition(commandBuffer, slot.colorTarget(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
             clear.get(0)
                     .color()
@@ -605,7 +668,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                     VkRenderPassBeginInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO)
                             .renderPass(renderPass)
-                            .framebuffer(framebuffer)
+                            .framebuffer(slot.framebuffer())
                             .pClearValues(clear);
             passBegin.renderArea().offset().set(0, 0);
             passBegin.renderArea().extent().set(width, height);
@@ -624,7 +687,8 @@ public final class VulkanRenderBackend implements RenderBackend {
             scissor.extent().set(width, height);
             vkCmdSetScissor(commandBuffer, 0, scissor);
         }
-        currentFrame = new FrameToken(nextFrameSequence++);
+        activeSlot = slot;
+        currentFrame = new FrameToken(nextFrameSequence++, slotIndex);
         return currentFrame;
     }
 
@@ -640,6 +704,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         if (boundDescriptorSet == 0L) {
             throw new IllegalStateException("绘制前必须先绑定采样图像");
         }
+        VkCommandBuffer commandBuffer = activeSlot.commandBuffer();
         try (MemoryStack stack = MemoryStack.stackPush()) {
             vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
             LongBuffer buffers = stack.mallocLong(2);
@@ -674,18 +739,21 @@ public final class VulkanRenderBackend implements RenderBackend {
     public void endFrame(FrameToken token) {
         Objects.requireNonNull(token, "token");
         ensureOpen();
-        if (currentFrame == null) {
+        if (currentFrame == null || activeSlot == null) {
             throw new IllegalStateException("当前没有未结束的帧");
         }
-        if (token.sequence() != currentFrame.sequence()) {
-            throw new IllegalArgumentException(
-                    "帧标记不匹配: " + token.sequence() + " != " + currentFrame.sequence());
+        if (!token.equals(currentFrame)) {
+            throw new IllegalArgumentException("帧标记不匹配: " + token + " != " + currentFrame);
         }
+        VulkanFrameSlot slot = activeSlot;
+        VkCommandBuffer commandBuffer = slot.commandBuffer();
         vkCmdEndRenderPass(commandBuffer);
-        colorTarget.setLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        copyColorToReadback();
+        slot.colorTarget().setLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+        if (readbackEnabled) {
+            copyColorToReadback(slot);
+        }
         if (device.hasSurface()) {
-            blitToSwapchain();
+            blitToSwapchain(slot);
         }
         VulkanAvailability.check(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
         try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -694,15 +762,29 @@ public final class VulkanRenderBackend implements RenderBackend {
                     VkSubmitInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_SUBMIT_INFO)
                             .pCommandBuffers(buffers);
+            if (device.hasSurface()) {
+                long renderFinishedSemaphore =
+                        swapchainRenderFinishedSemaphores[currentSwapchainImage];
+                submit.waitSemaphoreCount(1)
+                        .pWaitSemaphores(stack.longs(slot.imageAvailableSemaphore()))
+                        .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_TRANSFER_BIT))
+                        .pSignalSemaphores(stack.longs(renderFinishedSemaphore));
+                VulkanAvailability.check(
+                        vkQueueSubmit(device.graphicsQueue(), submit, slot.inFlightFence()),
+                        "vkQueueSubmit");
+                currentFrame = null;
+                activeSlot = null;
+                presentSwapchain(renderFinishedSemaphore);
+                return;
+            }
             VulkanAvailability.check(
-                    vkQueueSubmit(device.graphicsQueue(), submit, frameFence), "vkQueueSubmit");
+                    vkQueueSubmit(device.graphicsQueue(), submit, slot.inFlightFence()),
+                    "vkQueueSubmit");
         }
-        device.waitFence(frameFence);
+        device.waitFence(slot.inFlightFence());
         colorReady = true;
         currentFrame = null;
-        if (device.hasSurface()) {
-            presentSwapchain();
-        }
+        activeSlot = null;
     }
 
     @Override
@@ -733,44 +815,17 @@ public final class VulkanRenderBackend implements RenderBackend {
                             + " 张采样图像（索引图集与调色盘表），实际为 "
                             + images.size());
         }
-        List<VulkanGpuImage> vulkanImages = new ArrayList<>();
-        for (GpuImage image : images) {
-            Objects.requireNonNull(image, "images element");
-            vulkanImages.add(requireImage(image));
-        }
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            LongBuffer pSet = stack.mallocLong(1);
-            VkDescriptorSetAllocateInfo allocateInfo =
-                    VkDescriptorSetAllocateInfo.calloc(stack)
-                            .sType(VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO)
-                            .descriptorPool(descriptorPool)
-                            .pSetLayouts(stack.longs(descriptorSetLayout));
-            VulkanAvailability.check(
-                    vkAllocateDescriptorSets(device.logicalDevice(), allocateInfo, pSet),
-                    "vkAllocateDescriptorSets");
-            boundDescriptorSet = pSet.get(0);
-            for (int i = 0; i < vulkanImages.size(); i++) {
-                VulkanGpuImage image = vulkanImages.get(i);
-                VkDescriptorImageInfo.Buffer info = VkDescriptorImageInfo.calloc(1, stack);
-                info.sampler(sampler)
-                        .imageView(image.view())
-                        .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-                VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-                write.get(0)
-                        .sType(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET)
-                        .dstSet(boundDescriptorSet)
-                        .dstBinding(i)
-                        .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                        .descriptorCount(1)
-                        .pImageInfo(info);
-                vkUpdateDescriptorSets(device.logicalDevice(), write, null);
-            }
-        }
+        VulkanGpuImage first = requireImage(Objects.requireNonNull(images.get(0), "images[0]"));
+        VulkanGpuImage second = requireImage(Objects.requireNonNull(images.get(1), "images[1]"));
+        boundDescriptorSet = descriptorCache.getOrAllocate(first, second);
     }
 
     @Override
     public AssetBytes readColorPixels() {
         ensureOpen();
+        if (!readbackEnabled) {
+            throw new IllegalStateException("当前处于零回读窗口呈现模式，未启用颜色像素读回");
+        }
         if (!colorReady) {
             throw new IllegalStateException("尚未成功结束过一帧，无法读回颜色附件");
         }
@@ -787,8 +842,13 @@ public final class VulkanRenderBackend implements RenderBackend {
         device.waitIdle();
         this.width = newWidth;
         this.height = newHeight;
-        destroyColorResources();
-        createColorResources();
+        for (VulkanFrameSlot slot : frameSlots) {
+            slot.recreateColorTarget(width, height, renderPass);
+        }
+        if (readbackEnabled) {
+            destroyReadbackBuffer();
+            createReadbackBuffer();
+        }
         if (device.hasSurface()) {
             destroySwapchain();
             createSwapchain();
@@ -817,39 +877,35 @@ public final class VulkanRenderBackend implements RenderBackend {
         knownBuffers.clear();
         knownImages.clear();
         knownPipelines.clear();
-        destroyColorResources();
+        if (uploadStagingBuffer != null) {
+            uploadStagingBuffer.close();
+            uploadStagingBuffer = null;
+        }
+        destroyReadbackBuffer();
+        for (VulkanFrameSlot slot : frameSlots) {
+            slot.close();
+        }
         destroySwapchain();
-        vkDestroyDescriptorPool(device.logicalDevice(), descriptorPool, null);
+        descriptorCache.close();
         vkDestroyPipelineLayout(device.logicalDevice(), pipelineLayout, null);
         vkDestroyDescriptorSetLayout(device.logicalDevice(), descriptorSetLayout, null);
         vkDestroySampler(device.logicalDevice(), sampler, null);
         vkDestroyRenderPass(device.logicalDevice(), renderPass, null);
-        vkFreeCommandBuffers(device.logicalDevice(), device.commandPool(), commandBuffer);
-        vkDestroyFence(device.logicalDevice(), frameFence, null);
+        vkFreeCommandBuffers(device.logicalDevice(), device.commandPool(), transferCommandBuffer);
+        vkDestroyFence(device.logicalDevice(), transferFence, null);
         device.close();
         closed = true;
     }
 
-    /** 创建离屏颜色附件、帧缓冲和读回缓冲。 */
-    private void createColorResources() {
-        colorTarget = VulkanGpuImage.allocateColorTarget(device, width, height);
-        framebuffer = createFramebuffer(colorTarget.view());
+    /** 分配用于离屏读回的主机可见缓冲。 */
+    private void createReadbackBuffer() {
         readbackBuffer =
                 VulkanGpuBuffer.allocate(
                         device, (long) width * height * 4L, BufferUsage.UNIFORM, false);
     }
 
-    /** 销毁离屏颜色资源。 */
-    private void destroyColorResources() {
-        device.waitIdle();
-        if (framebuffer != 0L) {
-            vkDestroyFramebuffer(device.logicalDevice(), framebuffer, null);
-            framebuffer = 0L;
-        }
-        if (colorTarget != null) {
-            colorTarget.close();
-            colorTarget = null;
-        }
+    /** 释放读回缓冲。 */
+    private void destroyReadbackBuffer() {
         if (readbackBuffer != null) {
             readbackBuffer.close();
             readbackBuffer = null;
@@ -857,27 +913,67 @@ public final class VulkanRenderBackend implements RenderBackend {
     }
 
     /**
-     * 创建针对单张颜色附件的帧缓冲。
+     * 获取或按 2 的幂扩充可复用的图像传输中转缓冲。
      *
-     * @param view 颜色视图
-     * @return 帧缓冲
+     * @param requiredBytes 所需字节数
+     * @return 中转缓冲
      */
-    private long createFramebuffer(long view) {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkFramebufferCreateInfo createInfo =
-                    VkFramebufferCreateInfo.calloc(stack)
-                            .sType(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO)
-                            .renderPass(renderPass)
-                            .pAttachments(stack.longs(view))
-                            .width(width)
-                            .height(height)
-                            .layers(1);
-            LongBuffer pFramebuffer = stack.mallocLong(1);
-            VulkanAvailability.check(
-                    vkCreateFramebuffer(device.logicalDevice(), createInfo, null, pFramebuffer),
-                    "vkCreateFramebuffer");
-            return pFramebuffer.get(0);
+    private VulkanGpuBuffer ensureUploadStaging(int requiredBytes) {
+        if (uploadStagingBuffer != null && uploadStagingBuffer.sizeInBytes() >= requiredBytes) {
+            return uploadStagingBuffer;
         }
+        if (uploadStagingBuffer != null) {
+            uploadStagingBuffer.close();
+            uploadStagingBuffer = null;
+        }
+        long target = INITIAL_UPLOAD_STAGING_BYTES;
+        while (target < requiredBytes) {
+            target <<= 1;
+        }
+        uploadStagingBuffer = VulkanGpuBuffer.allocate(device, target, BufferUsage.UNIFORM, true);
+        return uploadStagingBuffer;
+    }
+
+    /** 仅在存在已关闭图像时才同步空闲并重置描述符缓存，平时只轻量化清理已销毁引用。 */
+    private void pruneIfStale() {
+        if (descriptorCache.hasClosedImages()) {
+            device.waitIdle();
+            descriptorCache.reset();
+        }
+        owned.removeIf(VulkanRenderBackend::isClosedResource);
+        knownBuffers.removeIf(VulkanGpuBuffer::isClosed);
+        knownImages.removeIf(VulkanGpuImage::isClosed);
+        knownPipelines.removeIf(VulkanGpuPipeline::isClosed);
+    }
+
+    /** 清理已关闭的资源引用与绑定过已关闭图像的描述符缓存。 */
+    private void pruneClosedResources() {
+        if (descriptorCache.hasClosedImages()) {
+            descriptorCache.reset();
+        }
+        owned.removeIf(VulkanRenderBackend::isClosedResource);
+        knownBuffers.removeIf(VulkanGpuBuffer::isClosed);
+        knownImages.removeIf(VulkanGpuImage::isClosed);
+        knownPipelines.removeIf(VulkanGpuPipeline::isClosed);
+    }
+
+    /**
+     * 判断被跟踪的资源是否已被调用方显式关闭。
+     *
+     * @param resource 资源
+     * @return 若已关闭返回 {@code true}
+     */
+    private static boolean isClosedResource(AutoCloseable resource) {
+        if (resource instanceof VulkanGpuBuffer buffer) {
+            return buffer.isClosed();
+        }
+        if (resource instanceof VulkanGpuImage image) {
+            return image.isClosed();
+        }
+        if (resource instanceof VulkanGpuPipeline pipeline) {
+            return pipeline.isClosed();
+        }
+        return false;
     }
 
     /**
@@ -1002,30 +1098,6 @@ public final class VulkanRenderBackend implements RenderBackend {
     }
 
     /**
-     * 创建描述符池。
-     *
-     * @return 描述符池
-     */
-    private long createDescriptorPool() {
-        try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(1, stack);
-            sizes.get(0)
-                    .type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
-                    .descriptorCount(DESCRIPTOR_SETS * SAMPLED_BINDING_COUNT);
-            VkDescriptorPoolCreateInfo createInfo =
-                    VkDescriptorPoolCreateInfo.calloc(stack)
-                            .sType(VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO)
-                            .pPoolSizes(sizes)
-                            .maxSets(DESCRIPTOR_SETS);
-            LongBuffer pPool = stack.mallocLong(1);
-            VulkanAvailability.check(
-                    vkCreateDescriptorPool(device.logicalDevice(), createInfo, null, pPool),
-                    "vkCreateDescriptorPool");
-            return pPool.get(0);
-        }
-    }
-
-    /**
      * 把字节编译为着色器模块。
      *
      * @param spirv SPIR-V
@@ -1047,9 +1119,14 @@ public final class VulkanRenderBackend implements RenderBackend {
         }
     }
 
-    /** 把颜色附件复制到主机可见的读回缓冲。 */
-    private void copyColorToReadback() {
-        transition(commandBuffer, colorTarget, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    /**
+     * 把当前槽位的颜色附件复制到主机可见的读回缓冲。
+     *
+     * @param slot 帧槽位
+     */
+    private void copyColorToReadback(VulkanFrameSlot slot) {
+        VkCommandBuffer commandBuffer = slot.commandBuffer();
+        transition(commandBuffer, slot.colorTarget(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkBufferImageCopy.Buffer region = VkBufferImageCopy.calloc(1, stack);
             region.bufferOffset(0);
@@ -1064,15 +1141,21 @@ public final class VulkanRenderBackend implements RenderBackend {
             region.imageExtent().set(width, height, 1);
             vkCmdCopyImageToBuffer(
                     commandBuffer,
-                    colorTarget.handle(),
+                    slot.colorTarget().handle(),
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     readbackBuffer.handle(),
                     region);
         }
     }
 
-    /** 把离屏颜色附件 blit 到当前交换链图像。 */
-    private void blitToSwapchain() {
+    /**
+     * 把当前槽位的离屏颜色附件 blit 到已获取的交换链图像。
+     *
+     * @param slot 帧槽位
+     */
+    private void blitToSwapchain(VulkanFrameSlot slot) {
+        VkCommandBuffer commandBuffer = slot.commandBuffer();
+        transition(commandBuffer, slot.colorTarget(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
         long dest = swapchainImages[currentSwapchainImage];
         transitionRaw(
                 commandBuffer,
@@ -1087,10 +1170,10 @@ public final class VulkanRenderBackend implements RenderBackend {
             blit.srcOffsets(0, VkOffset3D.calloc(stack).set(0, 0, 0));
             blit.srcOffsets(1, VkOffset3D.calloc(stack).set(width, height, 1));
             blit.dstOffsets(0, VkOffset3D.calloc(stack).set(0, 0, 0));
-            blit.dstOffsets(1, VkOffset3D.calloc(stack).set(width, height, 1));
+            blit.dstOffsets(1, VkOffset3D.calloc(stack).set(swapchainWidth, swapchainHeight, 1));
             vkCmdBlitImage(
                     commandBuffer,
-                    colorTarget.handle(),
+                    slot.colorTarget().handle(),
                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                     dest,
                     VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -1105,8 +1188,13 @@ public final class VulkanRenderBackend implements RenderBackend {
         swapchainLayouts[currentSwapchainImage] = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     }
 
-    /** 获取下一张交换链图像；过期时重建后再取。 */
-    private void acquireSwapchainImage() {
+    /**
+     * 通过信号量异步获取下一张交换链图像；仅在彻底过期时重建交换链，亚最优结果推迟到呈现后重建。
+     *
+     * @param signalSemaphore 图像就绪信号量
+     * @return 交换链图像下标
+     */
+    private int acquireSwapchainImage(long signalSemaphore) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             IntBuffer pIndex = stack.mallocInt(1);
             int result =
@@ -1114,13 +1202,11 @@ public final class VulkanRenderBackend implements RenderBackend {
                             device.logicalDevice(),
                             swapchain,
                             10_000_000_000L,
+                            signalSemaphore,
                             0L,
-                            frameFence,
                             pIndex);
-            if (result == org.lwjgl.vulkan.KHRSwapchain.VK_ERROR_OUT_OF_DATE_KHR
-                    || result == org.lwjgl.vulkan.KHRSwapchain.VK_SUBOPTIMAL_KHR) {
+            if (result == VK_ERROR_OUT_OF_DATE_KHR) {
                 device.waitIdle();
-                vkResetFencesSafe();
                 destroySwapchain();
                 createSwapchain();
                 result =
@@ -1128,41 +1214,33 @@ public final class VulkanRenderBackend implements RenderBackend {
                                 device.logicalDevice(),
                                 swapchain,
                                 10_000_000_000L,
+                                signalSemaphore,
                                 0L,
-                                frameFence,
                                 pIndex);
             }
-            VulkanAvailability.check(result, "vkAcquireNextImageKHR");
-            currentSwapchainImage = pIndex.get(0);
-            // acquire 使用了 frameFence，beginFrame 开头已经 waitAndReset，这里再次把它变成已信号后由后续 submit 使用。
-            device.waitAndReset(frameFence);
-        }
-    }
-
-    /** 在 acquire 重建路径中复位可能已被使用的围栏。 */
-    private void vkResetFencesSafe() {
-        try {
-            device.waitAndReset(frameFence);
-        } catch (RuntimeException exception) {
-            // 围栏尚未提交时等待会超时；此时它仍是未信号或已信号的已知状态，后面会重新等待。
-            if (!exception.getMessage().contains("vkWaitForFences")) {
-                throw exception;
+            if (result != VK_SUBOPTIMAL_KHR) {
+                VulkanAvailability.check(result, "vkAcquireNextImageKHR");
             }
+            return pIndex.get(0);
         }
     }
 
-    /** 把当前交换链图像呈现到窗口。 */
-    private void presentSwapchain() {
+    /**
+     * 提交交换链呈现并等待渲染完成信号量，期间不在 CPU 侧阻塞等待围栏。
+     *
+     * @param waitSemaphore 渲染完成信号量
+     */
+    private void presentSwapchain(long waitSemaphore) {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkPresentInfoKHR presentInfo =
                     VkPresentInfoKHR.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR)
+                            .pWaitSemaphores(stack.longs(waitSemaphore))
                             .pSwapchains(stack.longs(swapchain))
                             .swapchainCount(1)
                             .pImageIndices(stack.ints(currentSwapchainImage));
             int result = vkQueuePresentKHR(device.graphicsQueue(), presentInfo);
-            if (result == org.lwjgl.vulkan.KHRSwapchain.VK_ERROR_OUT_OF_DATE_KHR
-                    || result == org.lwjgl.vulkan.KHRSwapchain.VK_SUBOPTIMAL_KHR) {
+            if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
                 device.waitIdle();
                 destroySwapchain();
                 createSwapchain();
@@ -1172,7 +1250,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         }
     }
 
-    /** 创建或重建交换链及其视图。 */
+    /** 创建或重建交换链、图像视图及每图像呈现信号量。 */
     private void createSwapchain() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkSurfaceCapabilitiesKHR capabilities = VkSurfaceCapabilitiesKHR.calloc(stack);
@@ -1215,6 +1293,8 @@ public final class VulkanRenderBackend implements RenderBackend {
                                 capabilities.minImageExtent().height(),
                                 Math.min(height, capabilities.maxImageExtent().height()));
             }
+            this.swapchainWidth = extentWidth;
+            this.swapchainHeight = extentHeight;
             int imageCount = capabilities.minImageCount() + 1;
             if (capabilities.maxImageCount() > 0 && imageCount > capabilities.maxImageCount()) {
                 imageCount = capabilities.maxImageCount();
@@ -1228,11 +1308,8 @@ public final class VulkanRenderBackend implements RenderBackend {
                             .imageColorSpace(formats.get(0).colorSpace())
                             .imageArrayLayers(1)
                             .imageUsage(
-                                    org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT
-                                            | org.lwjgl
-                                                    .vulkan
-                                                    .VK10
-                                                    .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
+                                    VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                                            | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)
                             .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE)
                             .preTransform(capabilities.currentTransform())
                             .compositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
@@ -1253,12 +1330,16 @@ public final class VulkanRenderBackend implements RenderBackend {
             VulkanAvailability.check(
                     vkGetSwapchainImagesKHR(device.logicalDevice(), swapchain, swapCount, images),
                     "vkGetSwapchainImagesKHR");
-            swapchainImages = new long[swapCount.get(0)];
-            swapchainViews = new long[swapCount.get(0)];
-            swapchainLayouts = new int[swapCount.get(0)];
-            for (int i = 0; i < swapchainImages.length; i++) {
+            int length = swapCount.get(0);
+            swapchainImages = new long[length];
+            swapchainViews = new long[length];
+            swapchainLayouts = new int[length];
+            swapchainRenderFinishedSemaphores = new long[length];
+            swapchainImagesInFlight = new long[length];
+            for (int i = 0; i < length; i++) {
                 swapchainImages[i] = images.get(i);
                 swapchainLayouts[i] = VK_IMAGE_LAYOUT_UNDEFINED;
+                swapchainRenderFinishedSemaphores[i] = device.createSemaphore();
                 VkImageViewCreateInfo viewInfo =
                         VkImageViewCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO)
@@ -1285,13 +1366,14 @@ public final class VulkanRenderBackend implements RenderBackend {
         }
     }
 
-    /** 销毁交换链及其视图。 */
+    /** 销毁交换链、图像视图及呈现信号量。 */
     private void destroySwapchain() {
-        if (swapchainViews != null) {
-            for (long view : swapchainViews) {
-                if (view != 0L) {
-                    vkDestroyImageView(device.logicalDevice(), view, null);
-                }
+        for (long semaphore : swapchainRenderFinishedSemaphores) {
+            device.destroySemaphore(semaphore);
+        }
+        for (long view : swapchainViews) {
+            if (view != 0L) {
+                vkDestroyImageView(device.logicalDevice(), view, null);
             }
         }
         if (swapchain != 0L) {
@@ -1301,34 +1383,38 @@ public final class VulkanRenderBackend implements RenderBackend {
         swapchainImages = new long[0];
         swapchainViews = new long[0];
         swapchainLayouts = new int[0];
+        swapchainRenderFinishedSemaphores = new long[0];
+        swapchainImagesInFlight = new long[0];
+        swapchainWidth = 0;
+        swapchainHeight = 0;
     }
 
     /**
-     * 记录并提交一次性命令。
+     * 在专用传输命令缓冲上提交纹理更新并仅等待 {@link #transferFence} 完成，避免全局 {@code waitIdle}。
      *
      * @param recorder 录制回调
      */
-    private void submitOneTime(CommandRecorder recorder) {
-        device.waitIdle();
-        vkResetCommandBuffer(commandBuffer, 0);
+    private void submitTransfer(CommandRecorder recorder) {
+        vkResetCommandBuffer(transferCommandBuffer, 0);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkCommandBufferBeginInfo beginInfo =
                     VkCommandBufferBeginInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO)
                             .flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
             VulkanAvailability.check(
-                    vkBeginCommandBuffer(commandBuffer, beginInfo), "vkBeginCommandBuffer");
-            recorder.record(commandBuffer);
-            VulkanAvailability.check(vkEndCommandBuffer(commandBuffer), "vkEndCommandBuffer");
-            PointerBuffer buffers = stack.pointers(commandBuffer);
+                    vkBeginCommandBuffer(transferCommandBuffer, beginInfo), "vkBeginCommandBuffer");
+            recorder.record(transferCommandBuffer);
+            VulkanAvailability.check(
+                    vkEndCommandBuffer(transferCommandBuffer), "vkEndCommandBuffer");
+            PointerBuffer buffers = stack.pointers(transferCommandBuffer);
             VkSubmitInfo submit =
                     VkSubmitInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_SUBMIT_INFO)
                             .pCommandBuffers(buffers);
             VulkanAvailability.check(
-                    vkQueueSubmit(device.graphicsQueue(), submit, 0L), "vkQueueSubmit");
+                    vkQueueSubmit(device.graphicsQueue(), submit, transferFence), "vkQueueSubmit");
         }
-        device.waitIdle();
+        device.waitAndReset(transferFence);
     }
 
     /**
@@ -1447,7 +1533,7 @@ public final class VulkanRenderBackend implements RenderBackend {
      * @param action 操作说明
      */
     private void ensureFrame(String action) {
-        if (currentFrame == null) {
+        if (currentFrame == null || activeSlot == null) {
             throw new IllegalStateException("必须先开始一帧才能" + action);
         }
     }
@@ -1494,12 +1580,12 @@ public final class VulkanRenderBackend implements RenderBackend {
         }
     }
 
-    /** 一次性命令录制回调。 */
+    /** 传输命令录制回调。 */
     @FunctionalInterface
     private interface CommandRecorder {
 
         /**
-         * 向命令缓冲写入命令。
+         * 向命令缓冲写入传输命令。
          *
          * @param command 命令缓冲
          */

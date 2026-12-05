@@ -124,6 +124,40 @@ public final class IndexedBitmap {
     }
 
     /**
+     * 把位图索引逐行写入目标图集缓冲的指定位置，避免额外数组分配。
+     *
+     * @param destination 目标缓冲
+     * @param destinationStride 目标缓冲行跨度（像素）
+     * @param destinationX 目标左上角 X
+     * @param destinationY 目标左上角 Y
+     */
+    void copyTo(byte[] destination, int destinationStride, int destinationX, int destinationY) {
+        Objects.requireNonNull(destination, "destination");
+        if (destinationX < 0 || destinationY < 0 || destinationX + width > destinationStride) {
+            throw new IllegalArgumentException(
+                    "目标图集坐标或行跨度越界: x="
+                            + destinationX
+                            + ", y="
+                            + destinationY
+                            + ", stride="
+                            + destinationStride);
+        }
+        long endIndex =
+                (long) (destinationY + height - 1) * destinationStride + destinationX + width;
+        if (endIndex > destination.length) {
+            throw new IllegalArgumentException("目标图集缓冲长度不足: need=" + endIndex);
+        }
+        for (int row = 0; row < height; row++) {
+            System.arraycopy(
+                    indices,
+                    row * width,
+                    destination,
+                    (destinationY + row) * destinationStride + destinationX,
+                    width);
+        }
+    }
+
+    /**
      * 把一帧精灵展开为索引位图。
      *
      * @param sprite 精灵，不得为 {@code null}

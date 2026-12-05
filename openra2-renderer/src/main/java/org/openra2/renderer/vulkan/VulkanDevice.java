@@ -14,14 +14,17 @@ import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.vkAllocateCommandBuffers;
 import static org.lwjgl.vulkan.VK10.vkCreateCommandPool;
 import static org.lwjgl.vulkan.VK10.vkCreateDevice;
 import static org.lwjgl.vulkan.VK10.vkCreateFence;
 import static org.lwjgl.vulkan.VK10.vkCreateInstance;
+import static org.lwjgl.vulkan.VK10.vkCreateSemaphore;
 import static org.lwjgl.vulkan.VK10.vkDestroyCommandPool;
 import static org.lwjgl.vulkan.VK10.vkDestroyDevice;
 import static org.lwjgl.vulkan.VK10.vkDestroyInstance;
+import static org.lwjgl.vulkan.VK10.vkDestroySemaphore;
 import static org.lwjgl.vulkan.VK10.vkEnumerateDeviceExtensionProperties;
 import static org.lwjgl.vulkan.VK10.vkEnumeratePhysicalDevices;
 import static org.lwjgl.vulkan.VK10.vkGetDeviceQueue;
@@ -56,6 +59,7 @@ import org.lwjgl.vulkan.VkInstance;
 import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDevice;
 import org.lwjgl.vulkan.VkQueue;
+import org.lwjgl.vulkan.VkSemaphoreCreateInfo;
 import org.openra2.renderer.api.RenderException;
 
 /**
@@ -347,6 +351,16 @@ final class VulkanDevice implements AutoCloseable {
      */
     void waitAndReset(long fence) {
         waitFence(fence);
+        resetFence(fence);
+    }
+
+    /**
+     * 把已等待完成的围栏复位为未信号状态。
+     *
+     * @param fence 围栏
+     */
+    void resetFence(long fence) {
+        ensureOpen();
         VulkanAvailability.check(vkResetFences(logicalDevice, fence), "vkResetFences");
     }
 
@@ -359,6 +373,36 @@ final class VulkanDevice implements AutoCloseable {
         ensureOpen();
         VulkanAvailability.check(
                 vkWaitForFences(logicalDevice, fence, true, 10_000_000_000L), "vkWaitForFences");
+    }
+
+    /**
+     * 创建一个用于队列内部与呈现同步的信号量。
+     *
+     * @return 信号量句柄
+     */
+    long createSemaphore() {
+        ensureOpen();
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkSemaphoreCreateInfo createInfo =
+                    VkSemaphoreCreateInfo.calloc(stack)
+                            .sType(VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO);
+            LongBuffer pSemaphore = stack.mallocLong(1);
+            VulkanAvailability.check(
+                    vkCreateSemaphore(logicalDevice, createInfo, null, pSemaphore),
+                    "vkCreateSemaphore");
+            return pSemaphore.get(0);
+        }
+    }
+
+    /**
+     * 销毁非零信号量句柄。
+     *
+     * @param semaphore 信号量句柄，为 0 时忽略
+     */
+    void destroySemaphore(long semaphore) {
+        if (semaphore != 0L && !closed) {
+            vkDestroySemaphore(logicalDevice, semaphore, null);
+        }
     }
 
     /** 等待图形队列空闲。 */

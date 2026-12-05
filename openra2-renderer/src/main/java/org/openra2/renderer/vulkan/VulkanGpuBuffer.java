@@ -145,6 +145,35 @@ final class VulkanGpuBuffer implements GpuBuffer {
     }
 
     /**
+     * 把 {@link ByteBuffer} 的当前可读区间写入已映射的内存，不改动源缓冲游标。
+     *
+     * @param offset 偏移
+     * @param data 源字节缓冲
+     */
+    void write(long offset, ByteBuffer data) {
+        Objects.requireNonNull(data, "data");
+        ensureOpen();
+        int remaining = data.remaining();
+        if (offset < 0L || offset > sizeInBytes - remaining) {
+            throw new IllegalArgumentException(
+                    "写入区间超出缓冲: offset="
+                            + offset
+                            + ", size="
+                            + remaining
+                            + ", buffer="
+                            + sizeInBytes);
+        }
+        if (remaining == 0) {
+            return;
+        }
+        ByteBuffer view = data.slice();
+        mapped.clear();
+        mapped.position((int) offset);
+        mapped.put(view);
+        mapped.clear();
+    }
+
+    /**
      * 从已映射的内存读出字节。
      *
      * @param offset 偏移

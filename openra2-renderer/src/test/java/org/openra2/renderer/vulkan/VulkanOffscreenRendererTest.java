@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import org.junit.jupiter.api.Test;
 import org.openra2.renderer.api.TerrainDraw;
 import org.openra2.renderer.scene.ArgbImage;
+import org.openra2.renderer.scene.GpuCacheStats;
 import org.openra2.renderer.scene.IsoSceneFrames;
 import org.openra2.renderer.scene.SyntheticIsoScenes;
 import org.openra2.renderer.software.SoftwareIsoSceneRenderer;
@@ -27,7 +28,7 @@ final class VulkanOffscreenRendererTest {
     }
 
     @Test
-    void offscreenGpuImageMatchesSoftwareKeyPixelsWhenDeviceExists() {
+    void offscreenGpuImageMatchesSoftwareKeyPixelsAndReusesPersistentCache() {
         VulkanProbe probe = VulkanAvailability.probe();
         assumeTrue(probe.canRender(), probe.summary());
         IsoSceneFrames.PreparedScene prepared =
@@ -38,6 +39,7 @@ final class VulkanOffscreenRendererTest {
             software = renderer.render(prepared.request());
         }
         ArgbImage gpu;
+        ArgbImage secondFrame;
         try (VulkanIsoSceneRenderer renderer =
                 VulkanIsoSceneRenderer.tryCreateOffscreen(
                                 prepared.request().width(), prepared.request().height())
@@ -45,6 +47,14 @@ final class VulkanOffscreenRendererTest {
             gpu = renderer.render(prepared.request());
             assertEquals("vulkan", renderer.backendName());
             assertEquals(true, renderer.usesGpu());
+            GpuCacheStats firstStats = renderer.cacheStats();
+            secondFrame = renderer.render(prepared.request());
+            GpuCacheStats secondStats = renderer.cacheStats();
+            assertEquals(firstStats.totalAtlasUploads(), secondStats.totalAtlasUploads());
+            assertEquals(firstStats.totalPaletteUploads(), secondStats.totalPaletteUploads());
+            assertEquals(
+                    firstStats.totalTextureAllocations(), secondStats.totalTextureAllocations());
+            assertEquals(2L, secondStats.framesRendered());
         }
         assertEquals(software.width(), gpu.width());
         assertEquals(software.height(), gpu.height());
@@ -57,5 +67,6 @@ final class VulkanOffscreenRendererTest {
         int spriteY = Math.round(prepared.plan().sprites().get(0).screenY()) + 8;
         assertEquals(software.pixel(spriteX, spriteY), gpu.pixel(spriteX, spriteY));
         assertEquals(software.checksum(), gpu.checksum());
+        assertEquals(gpu.checksum(), secondFrame.checksum());
     }
 }

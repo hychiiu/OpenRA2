@@ -5,7 +5,10 @@ import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.scene.ArgbImage;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoSceneRenderer;
+import org.openra2.renderer.scene.PagedIndexAtlas;
+import org.openra2.renderer.scene.PagedSpriteBatch;
 import org.openra2.renderer.scene.PaletteTable;
+import org.openra2.renderer.scene.ResidentPaletteTable;
 import org.openra2.renderer.scene.SceneAssets;
 import org.openra2.renderer.scene.SpriteBatch;
 import org.openra2.renderer.scene.SpriteInstance;
@@ -13,8 +16,9 @@ import org.openra2.renderer.scene.SpriteInstance;
 /**
  * 使用最近邻采样的纯 CPU 等距场景渲染器。
  *
- * <p>它消费与 GPU 路径相同的 {@link SpriteBatch}，以便在没有 Vulkan 设备时仍能验收绘制计划、批打包和调色盘查找。索引 0 保持透明，不覆盖已经画上的像素。使用
- * {@link org.openra2.renderer.palette.ShadowPalette} 的精灵按阴影叠画规则把目标像素 RGB 各整除 2。
+ * <p>它消费与 GPU 路径相同的 {@link SpriteBatch} 与 {@link PagedSpriteBatch}，以便在没有 Vulkan
+ * 设备时仍能验收绘制计划、多页批打包和调色盘查找。索引 0 保持透明，不覆盖已经画上的像素。使用 {@link
+ * org.openra2.renderer.palette.ShadowPalette} 的精灵按阴影叠画规则把目标像素 RGB 各整除 2。
  */
 public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
 
@@ -48,6 +52,47 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         ensureOpen();
         ArgbImage image = new ArgbImage(width, height, backgroundArgb);
         blitBatch(image, batch);
+        return image;
+    }
+
+    /**
+     * 把多页增量精灵批按其所属图集页与常驻调色盘表栅格化到画布，用于与 GPU 多页批路径做像素级一致性验证。
+     *
+     * @param batch 多页精灵批，不得为 {@code null}
+     * @param atlas 多页索引图集，不得为 {@code null}
+     * @param palettes 常驻调色盘表，不得为 {@code null}
+     * @param width 画布宽度，必须为正
+     * @param height 画布高度，必须为正
+     * @param backgroundArgb 背景色
+     * @return 画布，永不为 {@code null}
+     * @throws NullPointerException 若任一对象参数为 {@code null}
+     * @throws IllegalArgumentException 若画布尺寸不是正数
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public ArgbImage rasterize(
+            PagedSpriteBatch batch,
+            PagedIndexAtlas atlas,
+            ResidentPaletteTable palettes,
+            int width,
+            int height,
+            int backgroundArgb) {
+        Objects.requireNonNull(batch, "batch");
+        Objects.requireNonNull(atlas, "atlas");
+        Objects.requireNonNull(palettes, "palettes");
+        ensureOpen();
+        ArgbImage image = new ArgbImage(width, height, backgroundArgb);
+        if (batch.isEmpty()) {
+            return image;
+        }
+        byte[] paletteRgba = palettes.copyRowsRgba(0, palettes.paletteCount());
+        int pageWidth = atlas.pageWidth();
+        for (PagedSpriteBatch.DrawRun run : batch.drawRuns()) {
+            byte[] pageAtlas = atlas.pageIndicesCopy(run.pageIndex());
+            for (int i = 0; i < run.instanceCount(); i++) {
+                SpriteInstance instance = batch.instances().get(run.firstInstance() + i);
+                blit(image, instance, pageAtlas, pageWidth, paletteRgba);
+            }
+        }
         return image;
     }
 
