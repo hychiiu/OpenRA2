@@ -8,6 +8,7 @@ import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_SUCCESS;
 import static org.lwjgl.vulkan.VK10.vkCreateInstance;
 import static org.lwjgl.vulkan.VK10.vkDestroyInstance;
+import static org.lwjgl.vulkan.VK10.vkEnumerateInstanceExtensionProperties;
 import static org.lwjgl.vulkan.VK10.vkEnumeratePhysicalDevices;
 import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
 import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceQueueFamilyProperties;
@@ -16,9 +17,11 @@ import static org.lwjgl.vulkan.VK11.VK_API_VERSION_1_1;
 import java.nio.IntBuffer;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.KHRPortabilityEnumeration;
 import org.lwjgl.vulkan.KHRSurface;
 import org.lwjgl.vulkan.VK;
 import org.lwjgl.vulkan.VkApplicationInfo;
+import org.lwjgl.vulkan.VkExtensionProperties;
 import org.lwjgl.vulkan.VkInstance;
 import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDevice;
@@ -160,6 +163,39 @@ public final class VulkanAvailability {
     }
 
     /**
+     * 检查当前 Vulkan 加载器是否支持指定实例扩展。
+     *
+     * @param extensionName 扩展名称，不得为 {@code null}
+     * @return 支持返回 {@code true}；加载器不支持或枚举失败返回 {@code false}
+     */
+    static boolean supportsInstanceExtension(String extensionName) {
+        if (extensionName == null) {
+            throw new NullPointerException("extensionName");
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            IntBuffer count = stack.ints(0);
+            if (vkEnumerateInstanceExtensionProperties((CharSequence) null, count, null)
+                            != VK_SUCCESS
+                    || count.get(0) == 0) {
+                return false;
+            }
+            try (VkExtensionProperties.Buffer properties =
+                    VkExtensionProperties.malloc(count.get(0))) {
+                if (vkEnumerateInstanceExtensionProperties((CharSequence) null, count, properties)
+                        != VK_SUCCESS) {
+                    return false;
+                }
+                for (int i = 0; i < properties.capacity(); i++) {
+                    if (extensionName.equals(properties.get(i).extensionNameString())) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+    }
+
+    /**
      * 创建仅用于探测的临时实例。
      *
      * @param stack 栈
@@ -182,6 +218,21 @@ public final class VulkanAvailability {
                 VkInstanceCreateInfo.calloc(stack)
                         .sType(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO)
                         .pApplicationInfo(applicationInfo);
+        if (supportsInstanceExtension(
+                KHRPortabilityEnumeration.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
+            PointerBuffer extensionNames = stack.mallocPointer(1);
+            extensionNames
+                    .put(
+                            stack.UTF8(
+                                    KHRPortabilityEnumeration
+                                            .VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
+                    .flip();
+            createInfo
+                    .flags(
+                            KHRPortabilityEnumeration
+                                    .VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR)
+                    .ppEnabledExtensionNames(extensionNames);
+        }
         PointerBuffer pInstance = stack.mallocPointer(1);
         check(vkCreateInstance(createInfo, null, pInstance), "vkCreateInstance");
         return new VkInstance(pInstance.get(0), createInfo);

@@ -1027,6 +1027,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                             .layout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
             subpass.pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS)
+                    .colorAttachmentCount(colorRef.remaining())
                     .pColorAttachments(colorRef)
                     .pDepthStencilAttachment(depthRef);
             VkSubpassDependency.Buffer dependency = VkSubpassDependency.calloc(1, stack);

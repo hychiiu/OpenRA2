@@ -1,6 +1,6 @@
 # OpenRA2 渲染管线全面审计报告（vs OpenRA & 原版 gamemd.exe）
 
-> 审计基准提交：`5a34697`（**M11** 修复 R-01/R-02；**M12** 已于 `2026-12-05` 全面完成 R-03 至 R-07 与 R-08 插值/多混合管线）
+> 审计基准提交：`5a34697`（**M11** 修复 R-01/R-02；**M12** 已于 `2026-12-05` 全面完成 R-03 至 R-07 与 R-08 插值/多混合管线；`2026-12-06` 已在 macOS Apple M1 / MoltenVK 1.4.2 真机完成 Vulkan 与软件后端像素级等价对齐并修复 `VkSubpassDescription.colorAttachmentCount` 遗漏缺陷）
 > 维护规则：每当 M13 完成剩余视觉改造或发现新渲染差异时，必须同步更新本文档并在 [ROADMAP.md](ROADMAP.md) 的「里程碑调整与偏差记录」中标注。
 
 ---
@@ -77,5 +77,5 @@ SoftwareIsoSceneRenderer (CPU 深度缓冲 + 5 种 BlendMode) | GpuSceneRenderer
 
 ## 5. 核心结论
 
-1. **M12（M12-1 至 M12-4）渲染基建全面收官**：随着核心渲染迁回、多页 `R8G8_UINT` 持久化图集、双帧并行零回读 Vulkan 呈现、等距视口精确裁剪、脚点 `sortY` + 像素级 `TMP.zData` 深度缓冲、32/64 朝向体素缓存、5 种 `BlendMode` 管线与 `WorldViewInterpolator` 全部落地并通过自动化验证，OpenRA2 的渲染后端已完全具备高帧率实时游戏与双后端像素对齐能力。
-2. **下一步进入 M13 实时可玩垂直切片**：在 M13 中将现有渲染管线接入 `openra2-client` 的 GLFW + Vulkan + OpenAL 主循环，并补全 **R-08** 剩余的动画时序推进、逐格 `[Lighting]`/`LightPost` 染色与战争迷雾（Shroud/Fog）边缘遮罩，同步在具备 Vulkan ICD 与原版 MIX 的本地环境下实测 128×128+ 官方地图的实时帧率。
+1. **M12（M12-1 至 M12-4）渲染基建全面收官并完成 macOS 真机 Vulkan 验证**：随着核心渲染迁回、多页 `R8G8_UINT` 持久化图集、双帧并行零回读 Vulkan 呈现、等距视口精确裁剪、脚点 `sortY` + 像素级 `TMP.zData` 深度缓冲、32/64 朝向体素缓存、5 种 `BlendMode` 管线与 `WorldViewInterpolator` 全部落地，并于 `2026-12-06` 接入 macOS `lwjgl-vulkan`（MoltenVK 1.4.2 / LWJGL 3.4.1）与便携性扩展、修复 `VulkanRenderBackend.createRenderPass()` 遗漏 `colorAttachmentCount` 缺陷后，已在 Apple M1（macOS 26.5）真机跑通 `VulkanOffscreenRendererTest`、`VulkanDepthBlendParityTest`（硬件深度与 5 种混合模式全像素对齐）及 `scene-png --backend vulkan/software` 等价校验（`checksum=6cd2bc73f00bbb28`）。
+2. **下一步进入 M13 实时可玩垂直切片**：在 M13 中将现有渲染管线接入 `openra2-client` 的 GLFW + Vulkan + OpenAL 主循环，并补全 **R-08** 剩余的动画时序推进、逐格 `[Lighting]`/`LightPost` 染色与战争迷雾（Shroud/Fog）边缘遮罩，同步在已就绪的 macOS Apple M1 真机环境及 Linux/Windows 环境下实测 128×128+ 官方地图的实时帧率。

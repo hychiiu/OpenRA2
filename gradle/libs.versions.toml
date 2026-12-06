@@ -5,7 +5,7 @@ slf4j = "2.0.16"
 logback = "1.5.16"
 errorprone = "2.36.0"
 checkstyle = "10.21.2"
-lwjgl = "3.3.6"
+lwjgl = "3.4.1"
 google-java-format = "1.25.2"
 
 [libraries]

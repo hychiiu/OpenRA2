@@ -18,4 +18,7 @@ dependencies {
     runtimeOnly(variantOf(libs.lwjgl.shaderc) { classifier(lwjglNatives) })
     runtimeOnly(variantOf(libs.lwjgl.vma) { classifier(lwjglNatives) })
     runtimeOnly(variantOf(libs.lwjgl.glfw) { classifier(lwjglNatives) })
+    if (lwjglNatives.startsWith("natives-macos")) {
+        runtimeOnly(variantOf(libs.lwjgl.vulkan) { classifier(lwjglNatives) })
+    }
 }

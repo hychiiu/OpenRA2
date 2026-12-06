@@ -43,12 +43,16 @@ import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.glfw.GLFWVulkan;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.util.vma.VmaAllocatorCreateInfo;
 import org.lwjgl.util.vma.VmaVulkanFunctions;
+import org.lwjgl.vulkan.KHRPortabilityEnumeration;
+import org.lwjgl.vulkan.KHRPortabilitySubset;
 import org.lwjgl.vulkan.KHRSurface;
 import org.lwjgl.vulkan.KHRSwapchain;
 import org.lwjgl.vulkan.VK;
@@ -487,7 +491,7 @@ final class VulkanDevice implements AutoCloseable {
     }
 
     /**
-     * 创建实例。
+     * 创建实例，并在支持便携性枚举扩展（如 macOS MoltenVK）时自动启用。
      *
      * @param extensions 扩展名
      * @return 实例
@@ -506,10 +510,19 @@ final class VulkanDevice implements AutoCloseable {
                             .pEngineName(stack.UTF8("OpenRA2"))
                             .engineVersion(VK_MAKE_VERSION(0, 1, 0))
                             .apiVersion(apiVersion);
+            Set<String> uniqueExtensions = new LinkedHashSet<>(extensions);
+            boolean portabilityEnumeration =
+                    VulkanAvailability.supportsInstanceExtension(
+                            KHRPortabilityEnumeration
+                                    .VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+            if (portabilityEnumeration) {
+                uniqueExtensions.add(
+                        KHRPortabilityEnumeration.VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+            }
             PointerBuffer extensionNames = null;
-            if (!extensions.isEmpty()) {
-                extensionNames = stack.mallocPointer(extensions.size());
-                for (String extension : extensions) {
+            if (!uniqueExtensions.isEmpty()) {
+                extensionNames = stack.mallocPointer(uniqueExtensions.size());
+                for (String extension : uniqueExtensions) {
                     extensionNames.put(stack.UTF8(extension));
                 }
                 extensionNames.flip();
@@ -519,6 +532,10 @@ final class VulkanDevice implements AutoCloseable {
                             .sType(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO)
                             .pApplicationInfo(applicationInfo)
                             .ppEnabledExtensionNames(extensionNames);
+            if (portabilityEnumeration) {
+                createInfo.flags(
+                        KHRPortabilityEnumeration.VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR);
+            }
             PointerBuffer pInstance = stack.mallocPointer(1);
             VulkanAvailability.check(
                     vkCreateInstance(createInfo, null, pInstance), "vkCreateInstance");
@@ -580,23 +597,24 @@ final class VulkanDevice implements AutoCloseable {
             if (count.get(0) == 0) {
                 return false;
             }
-            VkExtensionProperties.Buffer properties =
-                    VkExtensionProperties.malloc(count.get(0), stack);
-            VulkanAvailability.check(
-                    vkEnumerateDeviceExtensionProperties(
-                            device, (CharSequence) null, count, properties),
-                    "vkEnumerateDeviceExtensionProperties");
-            for (int i = 0; i < properties.capacity(); i++) {
-                if (extensionName.equals(properties.get(i).extensionNameString())) {
-                    return true;
+            try (VkExtensionProperties.Buffer properties =
+                    VkExtensionProperties.malloc(count.get(0))) {
+                VulkanAvailability.check(
+                        vkEnumerateDeviceExtensionProperties(
+                                device, (CharSequence) null, count, properties),
+                        "vkEnumerateDeviceExtensionProperties");
+                for (int i = 0; i < properties.capacity(); i++) {
+                    if (extensionName.equals(properties.get(i).extensionNameString())) {
+                        return true;
+                    }
                 }
+                return false;
             }
-            return false;
         }
     }
 
     /**
-     * 创建逻辑设备。
+     * 创建逻辑设备，按需启用交换链与便携性子集扩展（如 macOS MoltenVK）。
      *
      * @param selected 已选物理设备
      * @param swapchain 是否启用交换链扩展
@@ -610,10 +628,22 @@ final class VulkanDevice implements AutoCloseable {
                             .sType(VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO)
                             .queueFamilyIndex(selected.queueFamily)
                             .pQueuePriorities(priority);
-            PointerBuffer extensions = null;
+            List<String> deviceExtensions = new ArrayList<>();
             if (swapchain) {
-                extensions = stack.mallocPointer(1);
-                extensions.put(stack.UTF8(KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME)).flip();
+                deviceExtensions.add(KHRSwapchain.VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+            }
+            if (supportsExtension(
+                    selected.device,
+                    KHRPortabilitySubset.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME)) {
+                deviceExtensions.add(KHRPortabilitySubset.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
+            }
+            PointerBuffer extensions = null;
+            if (!deviceExtensions.isEmpty()) {
+                extensions = stack.mallocPointer(deviceExtensions.size());
+                for (String extension : deviceExtensions) {
+                    extensions.put(stack.UTF8(extension));
+                }
+                extensions.flip();
             }
             VkDeviceCreateInfo createInfo =
                     VkDeviceCreateInfo.calloc(stack)
