@@ -31,6 +31,9 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
     public ArgbImage render(IsoRenderRequest request) {
         Objects.requireNonNull(request, "request");
         ensureOpen();
+        if (request.plan().terrainCount() == 0 && request.plan().spriteCount() == 0) {
+            return new ArgbImage(request.width(), request.height(), request.backgroundArgb());
+        }
         SpriteBatch batch = SpriteBatch.pack(request.plan(), request.assets(), request.zoom());
         return rasterize(batch, request.width(), request.height(), request.backgroundArgb());
     }

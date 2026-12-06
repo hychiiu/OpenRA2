@@ -8,14 +8,15 @@ import org.openra2.core.api.EntityView;
 import org.openra2.core.api.MapView;
 import org.openra2.core.api.ProjectileView;
 import org.openra2.core.api.WorldView;
+import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.FixedConversions;
 
 /**
  * 把只读 {@link WorldView} 转成等距场景描述。
  *
  * <p>本类型只依赖核心快照契约与渲染资源标识，不引用 {@code openra2-simulation} 的实现。地形使用单元格上的 {@link MapView#terrainId(int,
- * int)} 映射到模板列。1×1 存活实体放到其定点世界坐标对应的浮点位置上。默认的四参数入口会在多格建筑的每一个单元格上各放一个精灵，以保持历史行为；{@link
- * #from(WorldView, IsoSceneBinding)} 可以改为按单位类型选择 SHP，并让一座多格建筑只在占地矩形的几何中心放一个精灵。尚未命中的弹道同样使用定点世界坐标。
+ * int)} 映射到模板列。1×1 存活实体放到其定点世界坐标对应的浮点位置上。实时窗口路径可调用 {@link #fromVisible}
+ * 按当前摄像机反算可见单元格与实体，避免对大地图执行全图遍历。
  */
 public final class WorldViewIsoScene {
 
@@ -23,7 +24,7 @@ public final class WorldViewIsoScene {
     private WorldViewIsoScene() {}
 
     /**
-     * 用给定的地形模板、调色盘和单位精灵装配场景。
+     * 用给定的地形模板、调色盘和单位精灵装配完整场景。
      *
      * @param world 只读快照，不得为 {@code null}
      * @param tileset 地形模板标识，不得为 {@code null}
@@ -38,7 +39,7 @@ public final class WorldViewIsoScene {
     }
 
     /**
-     * 用绑定中的地形、调色盘和按类型精灵装配场景。
+     * 用绑定中的地形、调色盘和按类型精灵装配完整场景。
      *
      * @param world 只读快照，不得为 {@code null}
      * @param binding 资源绑定，不得为 {@code null}
@@ -50,7 +51,7 @@ public final class WorldViewIsoScene {
     }
 
     /**
-     * 用绑定中的单位精灵和可选的逐格地形外观装配场景。
+     * 用绑定中的单位精灵和可选的逐格地形外观装配完整场景。
      *
      * <p>当 {@code terrain} 为 {@code null} 时，地形仍按 {@link MapView#terrainId(int, int)}
      * 映射到绑定中的默认模板列。否则使用调用方提供的模板与子图块，以便铺上从零售地图解码出的原版 TMP。
@@ -65,15 +66,83 @@ public final class WorldViewIsoScene {
             WorldView world, IsoSceneBinding binding, CellTerrainAppearance terrain) {
         Objects.requireNonNull(world, "world");
         Objects.requireNonNull(binding, "binding");
+        return assemble(world, binding, terrain, null);
+    }
+
+    /**
+     * 仅围绕 {@code camera} 视口覆盖范围装配可见地形、实体与弹道，用于实时大地图渲染避免全图遍历。
+     *
+     * @param world 只读快照，不得为 {@code null}
+     * @param camera 已定位的摄像机，不得为 {@code null}
+     * @param tileset 地形模板标识，不得为 {@code null}
+     * @param palette 调色盘标识，不得为 {@code null}
+     * @param unitSprite 单位精灵标识，不得为 {@code null}
+     * @return 视口内可见的场景，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public static IsoScene fromVisible(
+            WorldView world, Camera camera, AssetId tileset, AssetId palette, AssetId unitSprite) {
+        Objects.requireNonNull(camera, "camera");
+        return fromVisible(world, camera, IsoSceneBinding.uniform(tileset, palette, unitSprite));
+    }
+
+    /**
+     * 仅围绕 {@code camera} 视口覆盖范围装配可见地形、实体与弹道，用于实时大地图渲染避免全图遍历。
+     *
+     * @param world 只读快照，不得为 {@code null}
+     * @param camera 已定位的摄像机，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @return 视口内可见的场景，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public static IsoScene fromVisible(WorldView world, Camera camera, IsoSceneBinding binding) {
+        return fromVisible(world, camera, binding, null);
+    }
+
+    /**
+     * 仅围绕 {@code camera} 视口覆盖范围装配可见地形（含扩展高度与额外衔接立面）、实体与弹道。
+     *
+     * @param world 只读快照，不得为 {@code null}
+     * @param camera 已定位的摄像机，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @param terrain 逐格地形外观；为 {@code null} 时回退到绑定中的默认模板
+     * @return 视口内可见的场景，永不为 {@code null}
+     * @throws NullPointerException 若 {@code world}、{@code camera} 或 {@code binding} 为 {@code null}
+     */
+    public static IsoScene fromVisible(
+            WorldView world,
+            Camera camera,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain) {
+        Objects.requireNonNull(world, "world");
+        Objects.requireNonNull(camera, "camera");
+        Objects.requireNonNull(binding, "binding");
+        return assemble(world, binding, terrain, camera);
+    }
+
+    /**
+     * 统一装配全图场景或经视口粗筛的可见场景。
+     *
+     * @param world 只读快照
+     * @param binding 资源绑定
+     * @param terrain 可选逐格地形外观
+     * @param cullingCamera 可选裁剪摄像机；为 {@code null} 时收集全图
+     * @return 场景
+     */
+    private static IsoScene assemble(
+            WorldView world,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain,
+            Camera cullingCamera) {
         IsoScene.Builder builder = IsoScene.builder();
-        addTerrainCells(builder, world.map(), binding, terrain);
+        addTerrainCells(builder, world.map(), binding, terrain, cullingCamera);
         int[] entityIds = world.entityIds();
         for (int i = 0; i < entityIds.length; i++) {
             EntityView entity = world.entity(entityIds[i]);
             if (!entity.isAlive()) {
                 continue;
             }
-            addEntitySprites(builder, entity, binding, terrain);
+            addEntitySprites(builder, entity, binding, terrain, cullingCamera);
         }
         int[] projectileIds = world.projectileIds();
         IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
@@ -81,51 +150,113 @@ public final class WorldViewIsoScene {
             ProjectileView projectile = world.projectile(projectileIds[i]);
             float cellX = FixedConversions.toFloat(projectile.x());
             float cellY = FixedConversions.toFloat(projectile.y());
-            addChoice(builder, cellX, cellY, projectileChoice, terrain);
+            addChoice(builder, cellX, cellY, projectileChoice, terrain, cullingCamera);
         }
         return builder.build();
     }
 
     /**
-     * 按绑定或逐格外观写入地形单元格。
+     * 按绑定或逐格外观写入地形单元格；提供 {@code cullingCamera} 时只遍历视口区间。
      *
      * @param builder 场景构建器
      * @param map 地图视图
      * @param binding 资源绑定
      * @param terrain 可选的逐格外观
+     * @param cullingCamera 可选的裁剪摄像机
      */
     private static void addTerrainCells(
             IsoScene.Builder builder,
             MapView map,
             IsoSceneBinding binding,
-            CellTerrainAppearance terrain) {
-        for (int cellY = 0; cellY < map.height(); cellY++) {
-            for (int cellX = 0; cellX < map.width(); cellX++) {
-                if (terrain != null) {
-                    Optional<CellPlacement> placement = terrain.placement(cellX, cellY);
-                    if (placement.isPresent()) {
-                        builder.addCell(placement.get());
-                    }
-                    continue;
+            CellTerrainAppearance terrain,
+            Camera cullingCamera) {
+        if (cullingCamera == null) {
+            for (int cellY = 0; cellY < map.height(); cellY++) {
+                for (int cellX = 0; cellX < map.width(); cellX++) {
+                    addCell(builder, map, binding, terrain, cellX, cellY);
                 }
-                int tileColumn = binding.tileColumn(map.terrainId(cellX, cellY));
-                builder.addCell(
-                        new CellPlacement(
-                                cellX,
-                                cellY,
-                                binding.tileset(),
-                                tileColumn,
+            }
+            if (terrain != null) {
+                List<CellPlacement> extras = terrain.extraPlacements();
+                for (int i = 0; i < extras.size(); i++) {
+                    builder.addCell(extras.get(i));
+                }
+            }
+            return;
+        }
+
+        VisibleCellRange range =
+                terrain != null
+                        ? terrain.visibleCellRange(
+                                cullingCamera,
+                                map.width(),
+                                map.height(),
+                                IsoViewportCuller.DEFAULT_TERRAIN_MARGIN_PIXELS)
+                        : IsoViewportCuller.diamondCellRange(
+                                cullingCamera,
+                                map.width(),
+                                map.height(),
                                 0,
-                                0,
-                                binding.terrainPalette()));
+                                IsoViewportCuller.DEFAULT_TERRAIN_MARGIN_PIXELS);
+        if (!range.isEmpty()) {
+            for (int cellY = range.minCellY(); cellY <= range.maxCellY(); cellY++) {
+                int startX = range.rowMinX(cellY);
+                int endX = range.rowMaxX(cellY);
+                for (int cellX = startX; cellX <= endX; cellX++) {
+                    addCell(builder, map, binding, terrain, cellX, cellY);
+                }
             }
         }
         if (terrain != null) {
             List<CellPlacement> extras = terrain.extraPlacements();
             for (int i = 0; i < extras.size(); i++) {
-                builder.addCell(extras.get(i));
+                CellPlacement extra = extras.get(i);
+                if (IsoViewportCuller.isWorldPointVisible(
+                        cullingCamera,
+                        extra.cellX(),
+                        extra.cellY(),
+                        extra.elevation(),
+                        IsoViewportCuller.DEFAULT_TERRAIN_MARGIN_PIXELS)) {
+                    builder.addCell(extra);
+                }
             }
         }
+    }
+
+    /**
+     * 追加单个整数单元格的地形放置。
+     *
+     * @param builder 场景构建器
+     * @param map 地图视图
+     * @param binding 资源绑定
+     * @param terrain 可选逐格外观
+     * @param cellX 单元格 X
+     * @param cellY 单元格 Y
+     */
+    private static void addCell(
+            IsoScene.Builder builder,
+            MapView map,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain,
+            int cellX,
+            int cellY) {
+        if (terrain != null) {
+            Optional<CellPlacement> placement = terrain.placement(cellX, cellY);
+            if (placement.isPresent()) {
+                builder.addCell(placement.get());
+            }
+            return;
+        }
+        int tileColumn = binding.tileColumn(map.terrainId(cellX, cellY));
+        builder.addCell(
+                new CellPlacement(
+                        cellX,
+                        cellY,
+                        binding.tileset(),
+                        tileColumn,
+                        0,
+                        0,
+                        binding.terrainPalette()));
     }
 
     /**
@@ -135,12 +266,14 @@ public final class WorldViewIsoScene {
      * @param entity 实体
      * @param binding 资源绑定
      * @param terrain 可选的逐格外观，用于读取所在格高度
+     * @param cullingCamera 可选裁剪摄像机
      */
     private static void addEntitySprites(
             IsoScene.Builder builder,
             EntityView entity,
             IsoSceneBinding binding,
-            CellTerrainAppearance terrain) {
+            CellTerrainAppearance terrain,
+            Camera cullingCamera) {
         IsoSceneBinding.SpriteChoice choice = binding.choiceFor(entity);
         int width = entity.footprintWidth();
         int height = entity.footprintHeight();
@@ -150,7 +283,8 @@ public final class WorldViewIsoScene {
                     FixedConversions.toFloat(entity.x()),
                     FixedConversions.toFloat(entity.y()),
                     choice,
-                    terrain);
+                    terrain,
+                    cullingCamera);
             return;
         }
         int originX = entity.occupiedCellX();
@@ -158,34 +292,45 @@ public final class WorldViewIsoScene {
         if (binding.singleSpriteBuildings()) {
             float worldX = originX + (width - 1) * 0.5f;
             float worldY = originY + (height - 1) * 0.5f;
-            addChoice(builder, worldX, worldY, choice, terrain);
+            addChoice(builder, worldX, worldY, choice, terrain, cullingCamera);
             return;
         }
         for (int cellY = originY; cellY < originY + height; cellY++) {
             for (int cellX = originX; cellX < originX + width; cellX++) {
-                addChoice(builder, (float) cellX, (float) cellY, choice, terrain);
+                addChoice(builder, (float) cellX, (float) cellY, choice, terrain, cullingCamera);
             }
         }
     }
 
     /**
-     * 在矩形网格坐标对应的绘制世界位置叠画主体与可选的活动动画。
+     * 在矩形网格坐标对应的绘制世界位置叠画主体与可选的活动动画；提供裁剪摄像机时跳过视口外精灵。
      *
      * @param builder 场景构建器
      * @param cellX 矩形 X
      * @param cellY 矩形 Y
      * @param choice 精灵选择
-     * @param terrain 可选的逐格外观，用于读取所在格高度并换算官方世界坐标
+     * @param terrain 可选的逐格外观，用于读取所在格高度并换算世界坐标
+     * @param cullingCamera 可选裁剪摄像机
      */
     private static void addChoice(
             IsoScene.Builder builder,
             float cellX,
             float cellY,
             IsoSceneBinding.SpriteChoice choice,
-            CellTerrainAppearance terrain) {
+            CellTerrainAppearance terrain,
+            Camera cullingCamera) {
         float worldX = displayX(terrain, cellX, cellY);
         float worldY = displayY(terrain, cellX, cellY);
         int elevation = elevationAt(terrain, cellX, cellY);
+        if (cullingCamera != null
+                && !IsoViewportCuller.isWorldPointVisible(
+                        cullingCamera,
+                        worldX,
+                        worldY,
+                        elevation,
+                        IsoViewportCuller.DEFAULT_SPRITE_MARGIN_PIXELS)) {
+            return;
+        }
         builder.addSprite(
                 new SpritePlacement(
                         worldX,

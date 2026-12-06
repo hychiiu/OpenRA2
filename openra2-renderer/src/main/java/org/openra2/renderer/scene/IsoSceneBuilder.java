@@ -12,9 +12,9 @@ import org.openra2.renderer.api.SpriteDraw;
 import org.openra2.renderer.api.TerrainDraw;
 
 /**
- * 根据摄像机和资源，把 {@link IsoScene} 转成已经投影的 {@link DrawPlan}。
+ * 根据摄像机和资源，把 {@link IsoScene} 转成已经投影并经过视口裁剪的 {@link DrawPlan}。
  *
- * <p>地形图块的屏幕坐标是单元格菱形顶点再向左偏移半个图块宽度后的位图左上角。精灵把画布中心对齐到单元格菱形顶点（官方落点 Dx×30、(Dy-高度)×15），与原版 SHP
+ * <p>地形图块的屏幕坐标是单元格菱形顶点再向左偏移半个图块宽度后的位图左上角。精灵把画布中心对齐到单元格菱形顶点（原版落点 Dx×30、(Dy-高度)×15），与原版 SHP
  * 绘制一致。树木等大画布物件的像素往往只在画布上半，若把画布底边对到菱形中心，树脚会偏离所在格，看起来像种进水里；低桥 180×120 画布也会错位留出空隙。单元格高度按半个图块高度抬升屏幕
  * Y，地表、覆层、阴影、单位和建筑都使用所在格的高度；遮挡顺序仍按未抬升的深度 Y，以免高地格子仅仅因为上移就画到更靠前的格子前面。
  */
@@ -23,7 +23,30 @@ public final class IsoSceneBuilder {
     private IsoSceneBuilder() {}
 
     /**
-     * 生成绘制计划，并把摄像机原点调整到让场景包围盒位于视口中心。
+     * 按摄像机当前原点、缩放与视口尺寸把场景投影并裁剪成绘制计划，不修改摄像机状态。支持空白或全被裁剪的场景（返回空计划）。
+     *
+     * @param camera 摄像机，不得为 {@code null}
+     * @param scene 场景，不得为 {@code null}
+     * @param assets 资源表，不得为 {@code null}
+     * @return 绘制计划，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws RenderException 若引用的资源或图块不存在
+     */
+    public static DrawPlan build(Camera camera, IsoScene scene, SceneAssets assets) {
+        Objects.requireNonNull(camera, "camera");
+        Objects.requireNonNull(scene, "scene");
+        Objects.requireNonNull(assets, "assets");
+        if (scene.cells().isEmpty() && scene.sprites().isEmpty()) {
+            return DrawPlan.builder().build();
+        }
+        DrawPlan.Builder plan = DrawPlan.builder();
+        collectTerrain(camera, scene, assets, plan, null, true);
+        collectSprites(camera, scene, assets, plan, null, true);
+        return plan.build();
+    }
+
+    /**
+     * 生成绘制计划，把摄像机原点调整到让场景包围盒位于视口中心，并对超出视口的图元执行裁剪。
      *
      * @param camera 摄像机，不得为 {@code null}；本方法会改写其原点
      * @param scene 场景，不得为 {@code null}
@@ -42,19 +65,19 @@ public final class IsoSceneBuilder {
         }
         camera.setOrigin(0.0f, 0.0f);
         Bounds bounds = new Bounds();
-        collectTerrain(camera, scene, assets, null, bounds);
-        collectSprites(camera, scene, assets, null, bounds);
+        collectTerrain(camera, scene, assets, null, bounds, false);
+        collectSprites(camera, scene, assets, null, bounds, false);
         camera.centerScreenBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
         DrawPlan.Builder plan = DrawPlan.builder();
-        collectTerrain(camera, scene, assets, plan, null);
-        collectSprites(camera, scene, assets, plan, null);
+        collectTerrain(camera, scene, assets, plan, null, true);
+        collectSprites(camera, scene, assets, plan, null, true);
         return plan.build();
     }
 
     /**
-     * 生成绘制计划，并把摄像机原点调整到让指定世界坐标（含高度）的菱形中心位于视口中心。
+     * 生成绘制计划，把摄像机原点调整到让指定世界坐标（含高度）的菱形中心位于视口中心，并只保留与视口相交的地形与精灵。
      *
-     * <p>不改变缩放，也不把整张地图缩小后塞进窗口。窗口比场景小时，只画出落在视口内的部分。
+     * <p>不改变缩放，也不把整张地图缩小后塞进窗口。窗口比场景小时，只提交落在视口内的部分。
      *
      * @param camera 摄像机，不得为 {@code null}；本方法会改写其原点
      * @param scene 场景，不得为 {@code null}
@@ -82,8 +105,8 @@ public final class IsoSceneBuilder {
         }
         camera.lookAt(worldX, worldY, elevation);
         DrawPlan.Builder plan = DrawPlan.builder();
-        collectTerrain(camera, scene, assets, plan, null);
-        collectSprites(camera, scene, assets, plan, null);
+        collectTerrain(camera, scene, assets, plan, null, true);
+        collectSprites(camera, scene, assets, plan, null, true);
         return plan.build();
     }
 
@@ -113,27 +136,32 @@ public final class IsoSceneBuilder {
         camera.setZoom(zoom);
         camera.setOrigin(0.0f, 0.0f);
         Bounds bounds = new Bounds();
-        collectTerrain(camera, scene, assets, null, bounds);
-        collectSprites(camera, scene, assets, null, bounds);
+        collectTerrain(camera, scene, assets, null, bounds, false);
+        collectSprites(camera, scene, assets, null, bounds, false);
         return new ScreenBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
     }
 
     /**
-     * 收集地形绘制项，同时更新包围盒或写入计划。
+     * 收集地形绘制项，按需执行视口 AABB 裁剪、更新包围盒并写入绘制计划。
      *
      * @param camera 摄像机
      * @param scene 场景
      * @param assets 资源
      * @param plan 可空的计划构建器
      * @param bounds 可空的包围盒
+     * @param cullToViewport 是否按视口剔除不可见图块
      */
     private static void collectTerrain(
             Camera camera,
             IsoScene scene,
             SceneAssets assets,
             DrawPlan.Builder plan,
-            Bounds bounds) {
+            Bounds bounds,
+            boolean cullToViewport) {
         float zoom = camera.zoom();
+        int viewportWidth = camera.viewportWidth();
+        int viewportHeight = camera.viewportHeight();
+        float[] rect = new float[4];
         for (CellPlacement cell : scene.cells()) {
             TmpFile tileset = assets.tileset(cell.tileset());
             TmpTile tile =
@@ -151,8 +179,14 @@ public final class IsoSceneBuilder {
             ScreenPoint top = camera.worldToScreen(cell.cellX(), cell.cellY(), cell.elevation());
             float screenX = top.x() - (tile.width() * zoom) / 2.0f;
             float screenY = top.y();
-            float sortY = screenY + camera.elevationOffset(cell.elevation());
+            tileScreenBounds(tile, cell.extraOnly(), screenX, screenY, zoom, rect);
+            if (cullToViewport
+                    && !IsoViewportCuller.intersectsViewport(
+                            rect[0], rect[1], rect[2], rect[3], viewportWidth, viewportHeight)) {
+                continue;
+            }
             if (plan != null) {
+                float sortY = screenY + camera.elevationOffset(cell.elevation());
                 plan.addTerrain(
                         new TerrainDraw(
                                 cell.tileset(),
@@ -166,44 +200,94 @@ public final class IsoSceneBuilder {
                                 cell.extraOnly()));
             }
             if (bounds != null) {
-                IndexedBitmap bitmap =
-                        IndexedBitmap.fromTile(tile, cell.tileset(), cell.extraOnly());
-                bounds.include(
-                        screenX + bitmap.originX() * zoom,
-                        screenY + bitmap.originY() * zoom,
-                        bitmap.width() * zoom,
-                        bitmap.height() * zoom);
+                bounds.include(rect[0], rect[1], rect[2], rect[3]);
             }
         }
     }
 
     /**
-     * 收集精灵绘制项，同时更新包围盒或写入计划。
+     * 计算与 {@link IndexedBitmap#fromTile(TmpTile, org.openra2.core.api.AssetId, boolean)}
+     * 完全一致的屏幕覆盖矩形，避免在收集阶段分配像素数组。
+     *
+     * @param tile TMP 图块
+     * @param extraOnly 是否只画附加立面
+     * @param screenX 图块锚点屏幕 X
+     * @param screenY 图块锚点屏幕 Y
+     * @param zoom 缩放
+     * @param out 长度为 4 的输出数组 {@code [left, top, width, height]}
+     */
+    private static void tileScreenBounds(
+            TmpTile tile,
+            boolean extraOnly,
+            float screenX,
+            float screenY,
+            float zoom,
+            float[] out) {
+        if (extraOnly) {
+            int originX = tile.extraX() - tile.cellX();
+            int originY = tile.extraY() - tile.cellY();
+            int width = Math.max(1, tile.extraWidth());
+            int height = Math.max(1, tile.extraHeight());
+            out[0] = screenX + originX * zoom;
+            out[1] = screenY + originY * zoom;
+            out[2] = width * zoom;
+            out[3] = height * zoom;
+            return;
+        }
+        int minX = 0;
+        int minY = 0;
+        int maxX = tile.width();
+        int maxY = tile.height();
+        if (tile.hasExtraGraphics()) {
+            int relExtraX = tile.extraX() - tile.cellX();
+            int relExtraY = tile.extraY() - tile.cellY();
+            minX = Math.min(minX, relExtraX);
+            minY = Math.min(minY, relExtraY);
+            maxX = Math.max(maxX, relExtraX + tile.extraWidth());
+            maxY = Math.max(maxY, relExtraY + tile.extraHeight());
+        }
+        out[0] = screenX + minX * zoom;
+        out[1] = screenY + minY * zoom;
+        out[2] = (maxX - minX) * zoom;
+        out[3] = (maxY - minY) * zoom;
+    }
+
+    /**
+     * 收集精灵绘制项，按需执行视口 AABB 裁剪、更新包围盒并写入绘制计划。
      *
      * @param camera 摄像机
      * @param scene 场景
      * @param assets 资源
      * @param plan 可空的计划构建器
      * @param bounds 可空的包围盒
+     * @param cullToViewport 是否按视口剔除不可见精灵
      */
     private static void collectSprites(
             Camera camera,
             IsoScene scene,
             SceneAssets assets,
             DrawPlan.Builder plan,
-            Bounds bounds) {
+            Bounds bounds,
+            boolean cullToViewport) {
         float zoom = camera.zoom();
+        int viewportWidth = camera.viewportWidth();
+        int viewportHeight = camera.viewportHeight();
         for (SpritePlacement placement : scene.sprites()) {
             ShpSprite sprite = assets.sprite(placement.sprite());
-            int width = sprite.width(placement.frame());
-            int height = sprite.height(placement.frame());
+            float width = sprite.width(placement.frame()) * zoom;
+            float height = sprite.height(placement.frame()) * zoom;
             ScreenPoint top =
                     camera.worldToScreen(
                             placement.worldX(), placement.worldY(), placement.elevation());
-            float anchorX = top.x() - (width * zoom) / 2.0f + placement.screenOffsetX() * zoom;
-            float anchorY = top.y() - (height * zoom) / 2.0f + placement.screenOffsetY() * zoom;
-            float sortY = anchorY + camera.elevationOffset(placement.elevation());
+            float anchorX = top.x() - width / 2.0f + placement.screenOffsetX() * zoom;
+            float anchorY = top.y() - height / 2.0f + placement.screenOffsetY() * zoom;
+            if (cullToViewport
+                    && !IsoViewportCuller.intersectsViewport(
+                            anchorX, anchorY, width, height, viewportWidth, viewportHeight)) {
+                continue;
+            }
             if (plan != null) {
+                float sortY = anchorY + camera.elevationOffset(placement.elevation());
                 plan.addSprite(
                         new SpriteDraw(
                                 placement.sprite(),
@@ -216,7 +300,7 @@ public final class IsoSceneBuilder {
                                 sortY));
             }
             if (bounds != null) {
-                bounds.include(anchorX, anchorY, width * zoom, height * zoom);
+                bounds.include(anchorX, anchorY, width, height);
             }
         }
     }

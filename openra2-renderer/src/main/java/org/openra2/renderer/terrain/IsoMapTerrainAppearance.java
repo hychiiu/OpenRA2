@@ -3,8 +3,11 @@ package org.openra2.renderer.terrain;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
+import org.openra2.renderer.scene.IsoViewportCuller;
+import org.openra2.renderer.scene.VisibleCellRange;
 
 /** 基于已解码等距地形栅格、额外衔接放置与地图边界的逐格地形外观实现。 */
 public final class IsoMapTerrainAppearance implements CellTerrainAppearance {
@@ -12,6 +15,7 @@ public final class IsoMapTerrainAppearance implements CellTerrainAppearance {
     private final CellPlacement[][] placements;
     private final List<CellPlacement> extras;
     private final IsoGridBounds bounds;
+    private final int maxElevation;
 
     /**
      * 构造逐格地形外观。
@@ -29,6 +33,23 @@ public final class IsoMapTerrainAppearance implements CellTerrainAppearance {
         this.placements = placements;
         this.extras = List.copyOf(extras);
         this.bounds = bounds;
+        int highest = 0;
+        for (CellPlacement[] row : placements) {
+            if (row == null) {
+                continue;
+            }
+            for (CellPlacement cell : row) {
+                if (cell != null && cell.elevation() > highest) {
+                    highest = cell.elevation();
+                }
+            }
+        }
+        for (CellPlacement extra : this.extras) {
+            if (extra.elevation() > highest) {
+                highest = extra.elevation();
+            }
+        }
+        this.maxElevation = highest;
     }
 
     @Override
@@ -56,5 +77,23 @@ public final class IsoMapTerrainAppearance implements CellTerrainAppearance {
     @Override
     public float displayY(float cellX, float cellY) {
         return bounds.worldYFromRect(cellX, cellY);
+    }
+
+    @Override
+    public int maxElevation() {
+        return maxElevation;
+    }
+
+    @Override
+    public VisibleCellRange visibleCellRange(
+            Camera camera, int mapWidth, int mapHeight, float unscaledMarginPixels) {
+        return IsoViewportCuller.rectGridCellRange(
+                camera,
+                bounds.originX(),
+                bounds.originY(),
+                mapWidth,
+                mapHeight,
+                maxElevation,
+                unscaledMarginPixels);
     }
 }

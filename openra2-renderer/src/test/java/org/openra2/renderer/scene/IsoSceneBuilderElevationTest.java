@@ -1,6 +1,7 @@
 package org.openra2.renderer.scene;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -86,7 +87,9 @@ final class IsoSceneBuilderElevationTest {
         assertEquals(camera.pixelsPerHeightLevel(), neighbor.y() - focus.y(), 0.0001f);
         ScreenPoint far = camera.worldToScreen(0.0f, 0.0f, 0);
         assertTrue(far.x() < 0.0f || far.y() < 0.0f);
-        assertEquals(12 * 12, plan.terrainCount());
+        assertTrue(plan.terrainCount() > 0 && plan.terrainCount() < 12 * 12);
+        terrainAt(plan, focus);
+        assertFalse(hasTerrainAt(plan, far));
     }
 
     private static CellPlacement cell(int x, int y, int elevation) {
@@ -115,6 +118,17 @@ final class IsoSceneBuilderElevationTest {
             }
         }
         throw new AssertionError("没有找到屏幕位置 " + top.x() + "," + top.y() + " 的地形绘制项");
+    }
+
+    private static boolean hasTerrainAt(DrawPlan plan, ScreenPoint top) {
+        float expectedX = top.x() - Camera.CLASSIC_TILE_WIDTH / 2.0f;
+        for (TerrainDraw draw : plan.terrain()) {
+            if (Math.abs(draw.screenX() - expectedX) < 0.01f
+                    && Math.abs(draw.screenY() - top.y()) < 0.01f) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static SpriteDraw spriteAt(

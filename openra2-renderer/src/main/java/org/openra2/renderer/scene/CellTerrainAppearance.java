@@ -2,6 +2,7 @@ package org.openra2.renderer.scene;
 
 import java.util.List;
 import java.util.Optional;
+import org.openra2.renderer.api.Camera;
 
 /**
  * 为等距场景提供逐格的原版地形外观。
@@ -32,7 +33,7 @@ public interface CellTerrainAppearance {
     }
 
     /**
-     * 把矩形网格坐标换成用于绘制的世界 X。默认与单元格坐标相同；官方地图可改成官方间距下的世界坐标。
+     * 把矩形网格坐标换成用于绘制的世界 X。默认与单元格坐标相同；原版地图可改成等距间距下的世界坐标。
      *
      * @param cellX 矩形 X，可含子格
      * @param cellY 矩形 Y，可含子格
@@ -43,7 +44,7 @@ public interface CellTerrainAppearance {
     }
 
     /**
-     * 把矩形网格坐标换成用于绘制的世界 Y。默认与单元格坐标相同；官方地图可改成官方间距下的世界坐标。
+     * 把矩形网格坐标换成用于绘制的世界 Y。默认与单元格坐标相同；原版地图可改成等距间距下的世界坐标。
      *
      * @param cellX 矩形 X，可含子格
      * @param cellY 矩形 Y，可含子格
@@ -51,5 +52,31 @@ public interface CellTerrainAppearance {
      */
     default float displayY(float cellX, float cellY) {
         return cellY;
+    }
+
+    /**
+     * 返回地形中存在的最大高度等级，用于在视口裁剪时扩充屏幕下方的检索区间。默认平地返回 0。
+     *
+     * @return 最大高度等级，非负
+     */
+    default int maxElevation() {
+        return 0;
+    }
+
+    /**
+     * 按当前外观的世界坐标映射与最大高度，计算摄像机扩展视口覆盖的地图单元格区间。
+     *
+     * @param camera 摄像机，不得为 {@code null}
+     * @param mapWidth 地图宽度（格），必须非负
+     * @param mapHeight 地图高度（格），必须非负
+     * @param unscaledMarginPixels 未缩放的屏幕外边距（像素），必须为非负有限值
+     * @return 可见单元格范围，永不为 {@code null}
+     * @throws NullPointerException 若 {@code camera} 为 {@code null}
+     * @throws IllegalArgumentException 若尺寸或外边距不合法
+     */
+    default VisibleCellRange visibleCellRange(
+            Camera camera, int mapWidth, int mapHeight, float unscaledMarginPixels) {
+        return IsoViewportCuller.diamondCellRange(
+                camera, mapWidth, mapHeight, maxElevation(), unscaledMarginPixels);
     }
 }
