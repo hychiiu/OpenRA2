@@ -55,6 +55,28 @@ public interface CellTerrainAppearance {
     }
 
     /**
+     * 把绘制使用的世界坐标逆映射回矩形网格 X。默认恒等；原版等距旋转地图实现应覆盖以配合地形拾取。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @return 矩形网格 X
+     */
+    default float cellXFromWorld(float worldX, float worldY) {
+        return worldX;
+    }
+
+    /**
+     * 把绘制使用的世界坐标逆映射回矩形网格 Y。默认恒等；原版等距旋转地图实现应覆盖以配合地形拾取。
+     *
+     * @param worldX 世界 X
+     * @param worldY 世界 Y
+     * @return 矩形网格 Y
+     */
+    default float cellYFromWorld(float worldX, float worldY) {
+        return worldY;
+    }
+
+    /**
      * 返回地形中存在的最大高度等级，用于在视口裁剪时扩充屏幕下方的检索区间。默认平地返回 0。
      *
      * @return 最大高度等级，非负

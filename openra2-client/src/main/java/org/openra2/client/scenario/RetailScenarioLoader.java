@@ -13,6 +13,7 @@ import org.openra2.assets.retail.RetailPaths;
 import org.openra2.client.retail.RetailMapLoader;
 import org.openra2.client.retail.RetailMapSession;
 import org.openra2.client.retail.RetailRuleLoader;
+import org.openra2.client.ui.HudOverlayAssets;
 import org.openra2.client.ui.RetailUiAssets;
 import org.openra2.core.api.Rules;
 import org.openra2.mod.retail.RetailContentProvider;
@@ -91,6 +92,7 @@ public final class RetailScenarioLoader {
                         assetsBuilder,
                         provider,
                         ruleBundle);
+        HudOverlayAssets.register(assetsBuilder);
         RetailUiAssets.Bundle uiBundle =
                 RetailUiAssets.load(
                         library,

@@ -80,6 +80,16 @@ public final class IsoMapTerrainAppearance implements CellTerrainAppearance {
     }
 
     @Override
+    public float cellXFromWorld(float worldX, float worldY) {
+        return bounds.rectXFromWorld(worldX, worldY);
+    }
+
+    @Override
+    public float cellYFromWorld(float worldX, float worldY) {
+        return bounds.rectYFromWorld(worldX, worldY);
+    }
+
+    @Override
     public int maxElevation() {
         return maxElevation;
     }

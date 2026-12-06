@@ -9,6 +9,7 @@ import org.openra2.client.audio.OpenAlAudioEngine;
 import org.openra2.client.audio.RecordingAudioEngine;
 import org.openra2.client.scenario.PlayableScenario;
 import org.openra2.client.ui.SnapshotUserInterface;
+import org.openra2.client.ui.TacticalHudOverlay;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
@@ -24,8 +25,9 @@ import org.openra2.renderer.scene.WorldViewIsoScene;
 /**
  * 基于 GLFW + 持久化零回读 Vulkan 双通道渲染器与独立 30Hz 模拟线程的实时桌面客户端主循环应用。
  *
- * <p>逻辑在后台 {@link RealtimeGameSession} 以固定 30Hz 推进，主线程只读三缓冲平滑插值快照、驱动 {@link CameraController} 与右侧
- * {@link SnapshotUserInterface}，并通过 {@link OverlayRenderPass} 在同一帧提交裁剪世界与 1:1 界面叠加层。
+ * <p>逻辑在后台 {@link RealtimeGameSession} 以固定 30Hz 推进，主线程只读三缓冲平滑插值快照、驱动 {@link
+ * CameraController}、{@link TacticalInputController}、世界战术 HUD 与右侧 {@link SnapshotUserInterface}，并通过
+ * {@link OverlayRenderPass} 在同一帧提交裁剪世界与 1:1 界面叠加层。
  */
 public final class DesktopGameApplication implements GameApplication {
 
@@ -39,6 +41,8 @@ public final class DesktopGameApplication implements GameApplication {
     private final GlfwGameWindow window;
     private final CameraController cameraController;
     private final SnapshotUserInterface userInterface;
+    private final TacticalInputController tacticalInput;
+    private final TacticalHudOverlay tacticalHud;
 
     private volatile boolean stopRequested;
     private boolean started;
@@ -75,6 +79,13 @@ public final class DesktopGameApplication implements GameApplication {
                         InputContext.NO_TARGET,
                         scenario.sidebarSkin(),
                         scenario.cameosByType());
+        this.tacticalInput =
+                new TacticalInputController(
+                        options.controlScheme(),
+                        scenario,
+                        this.cameraController,
+                        new SelectionManager());
+        this.tacticalHud = new TacticalHudOverlay();
         this.window = GlfwGameWindow.open(scenario.title(), options.width(), options.height());
     }
 
@@ -142,6 +153,30 @@ public final class DesktopGameApplication implements GameApplication {
                     options.edgeScrollEnabled());
 
             RealtimeGameSession.RenderFrameState frameState = session.sampleRenderState(now);
+            tacticalInput.selection().pruneDead(frameState.current());
+            List<WindowInputEvent> inputEvents = window.drainInputEvents();
+            for (int i = 0; i < inputEvents.size(); i++) {
+                tacticalInput.handle(
+                        inputEvents.get(i),
+                        frameState.previous(),
+                        frameState.current(),
+                        frameState.alpha(),
+                        worldViewportWidth,
+                        windowHeight,
+                        now,
+                        session::submitCommand);
+            }
+            tacticalInput.updateHover(
+                    frameState.previous(),
+                    frameState.current(),
+                    frameState.alpha(),
+                    window.isCursorInside(),
+                    window.cursorX(),
+                    window.cursorY(),
+                    worldViewportWidth,
+                    windowHeight);
+            userInterface.setSelectedEntityId(tacticalInput.selection().primarySelectedId());
+
             IsoScene worldScene =
                     assembleVisibleWorldScene(
                             frameState.previous(),
@@ -151,6 +186,20 @@ public final class DesktopGameApplication implements GameApplication {
                             scenario);
             DrawPlan worldPlan = IsoSceneBuilder.build(camera, worldScene, scenario.worldAssets());
             DrawPlan.Builder uiBuilder = DrawPlan.builder();
+            tacticalHud.contribute(
+                    uiBuilder,
+                    frameState.previous(),
+                    frameState.current(),
+                    frameState.alpha(),
+                    camera,
+                    scenario,
+                    tacticalInput,
+                    worldViewportWidth,
+                    windowHeight,
+                    now,
+                    window.cursorX(),
+                    window.cursorY(),
+                    window.isCursorInside());
             userInterface.contribute(frameState.current(), uiBuilder);
             OverlayRenderPass overlay =
                     OverlayRenderPass.unscaled(uiBuilder.build(), scenario.uiAssets());

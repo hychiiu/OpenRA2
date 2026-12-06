@@ -21,6 +21,7 @@ final class DesktopLaunchOptionsTest {
         assertNull(defaults.retailDirectory());
         assertFalse(defaults.forceSynthetic());
         assertTrue(defaults.edgeScrollEnabled());
+        assertEquals(ControlScheme.MODERN, defaults.controlScheme());
         assertFalse(defaults.helpRequested());
 
         DesktopLaunchOptions custom =
@@ -37,6 +38,8 @@ final class DesktopLaunchOptionsTest {
                             "--retail-dir",
                             "/tmp/yr",
                             "--no-edge-scroll",
+                            "--control-scheme",
+                            "classic",
                             "--synthetic"
                         });
         assertEquals(1600, custom.width());
@@ -45,6 +48,7 @@ final class DesktopLaunchOptionsTest {
         assertEquals("RiverRam", custom.mapName());
         assertEquals(Path.of("/tmp/yr"), custom.retailDirectory());
         assertFalse(custom.edgeScrollEnabled());
+        assertEquals(ControlScheme.CLASSIC, custom.controlScheme());
         assertTrue(custom.forceSynthetic());
     }
 
@@ -59,6 +63,9 @@ final class DesktopLaunchOptionsTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () -> DesktopLaunchOptions.parse(new String[] {"--map"}));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> DesktopLaunchOptions.parse(new String[] {"--control-scheme", "invalid"}));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> DesktopLaunchOptions.parse(new String[] {"--unknown"}));

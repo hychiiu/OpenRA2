@@ -104,4 +104,26 @@ public record IsoGridBounds(int originX, int originY, int width, int height) {
         float rawY = 2.0f * (cellY - originY);
         return (rawY - rawX) / 2.0f;
     }
+
+    /**
+     * 由等距世界坐标逆映射回矩形网格 X 坐标，作为 {@link #worldXFromRect(float, float)} 的逆变换。
+     *
+     * @param worldX 等距世界 X
+     * @param worldY 等距世界 Y
+     * @return 矩形网格 X（含子格小数）
+     */
+    public float rectXFromWorld(float worldX, float worldY) {
+        return originX + (worldX - worldY) / 2.0f;
+    }
+
+    /**
+     * 由等距世界坐标逆映射回矩形网格 Y 坐标，作为 {@link #worldYFromRect(float, float)} 的逆变换。
+     *
+     * @param worldX 等距世界 X
+     * @param worldY 等距世界 Y
+     * @return 矩形网格 Y（含子格小数）
+     */
+    public float rectYFromWorld(float worldX, float worldY) {
+        return originY + (worldX + worldY) / 2.0f;
+    }
 }

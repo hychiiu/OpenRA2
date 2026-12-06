@@ -196,4 +196,79 @@ public final class ScenarioCommands {
                 unitTypeId,
                 0);
     }
+
+    /**
+     * 构造一条让指定单位进入警戒（原地自动索敌反击）状态的指令。
+     *
+     * @param tick 目标逻辑帧号，必须非负
+     * @param playerId 玩家标识，必须非负
+     * @param entityId 单位标识，必须非负
+     * @return 指令，永不为 {@code null}
+     * @throws IllegalArgumentException 若帧号、玩家或单位标识为负
+     */
+    public static Command guard(int tick, int playerId, int entityId) {
+        if (entityId < 0) {
+            throw new IllegalArgumentException("单位标识必须非负: " + entityId);
+        }
+        return new Command(
+                tick,
+                playerId,
+                CommandType.GUARD,
+                entityId,
+                Command.NO_TARGET,
+                Command.NO_CELL,
+                Command.NO_CELL,
+                Command.NO_TYPE,
+                0);
+    }
+
+    /**
+     * 构造一条让指定单位执行部署或展开变形的指令（例如基地车展开或步兵卧倒）。
+     *
+     * @param tick 目标逻辑帧号，必须非负
+     * @param playerId 玩家标识，必须非负
+     * @param entityId 单位标识，必须非负
+     * @return 指令，永不为 {@code null}
+     * @throws IllegalArgumentException 若帧号、玩家或单位标识为负
+     */
+    public static Command deploy(int tick, int playerId, int entityId) {
+        if (entityId < 0) {
+            throw new IllegalArgumentException("单位标识必须非负: " + entityId);
+        }
+        return new Command(
+                tick,
+                playerId,
+                CommandType.DEPLOY,
+                entityId,
+                Command.NO_TARGET,
+                Command.NO_CELL,
+                Command.NO_CELL,
+                Command.NO_TYPE,
+                0);
+    }
+
+    /**
+     * 构造一条出售或拆除指定建筑的指令。
+     *
+     * @param tick 目标逻辑帧号，必须非负
+     * @param playerId 玩家标识，必须非负
+     * @param entityId 目标建筑实体标识，必须非负
+     * @return 指令，永不为 {@code null}
+     * @throws IllegalArgumentException 若帧号、玩家或实体标识为负
+     */
+    public static Command sell(int tick, int playerId, int entityId) {
+        if (entityId < 0) {
+            throw new IllegalArgumentException("实体标识必须非负: " + entityId);
+        }
+        return new Command(
+                tick,
+                playerId,
+                CommandType.SELL,
+                entityId,
+                Command.NO_TARGET,
+                Command.NO_CELL,
+                Command.NO_CELL,
+                Command.NO_TYPE,
+                0);
+    }
 }

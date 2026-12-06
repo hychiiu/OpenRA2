@@ -246,18 +246,30 @@ public final class Camera {
     }
 
     /**
-     * 把屏幕坐标反投影到世界平面。
+     * 把屏幕坐标反投影到海拔为 0 的世界平面。
      *
      * @param screen 屏幕坐标，不得为 {@code null}
      * @return 世界坐标，永不为 {@code null}
      * @throws NullPointerException 若 {@code screen} 为 {@code null}
      */
     public WorldPoint screenToWorld(ScreenPoint screen) {
+        return screenToWorld(screen, 0);
+    }
+
+    /**
+     * 把屏幕坐标按指定高度等级反投影到世界平面，作为 {@link #worldToScreen(float, float, int)} 的精确逆变换。
+     *
+     * @param screen 屏幕坐标，不得为 {@code null}
+     * @param elevation 目标平面高度等级
+     * @return 世界坐标，永不为 {@code null}
+     * @throws NullPointerException 若 {@code screen} 为 {@code null}
+     */
+    public WorldPoint screenToWorld(ScreenPoint screen, int elevation) {
         Objects.requireNonNull(screen, "screen");
         float u = (screen.x() + originX) / zoom;
         float v = (screen.y() + originY) / zoom;
         float xMinusY = u / (tileWidth / 2.0f);
-        float xPlusY = v / (tileHeight / 2.0f);
+        float xPlusY = v / (tileHeight / 2.0f) + elevation;
         float worldX = (xMinusY + xPlusY) / 2.0f;
         float worldY = (xPlusY - xMinusY) / 2.0f;
         return new WorldPoint(worldX, worldY);

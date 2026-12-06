@@ -2,6 +2,7 @@ package org.openra2.client.scenario;
 
 import java.util.List;
 import java.util.Map;
+import org.openra2.client.ui.HudOverlayAssets;
 import org.openra2.client.ui.SyntheticSidebarSkin;
 import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.renderer.scene.IsoSceneBinding;
@@ -23,7 +24,9 @@ public final class SyntheticScenarioLoader {
      */
     public static PlayableScenario defaultScenario() {
         SyntheticWorldSpec spec = SyntheticWorldSpec.placement();
-        MemorySceneAssets assets = SyntheticUiAssets.worldAndUiAssets();
+        MemorySceneAssets.Builder assetsBuilder = SyntheticUiAssets.worldAndUiAssets().toBuilder();
+        HudOverlayAssets.register(assetsBuilder);
+        MemorySceneAssets assets = assetsBuilder.build();
         IsoSceneBinding binding =
                 IsoSceneBinding.builder()
                         .tileset(SyntheticIsoScenes.TILESET_ID)

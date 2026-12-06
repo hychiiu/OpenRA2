@@ -13,6 +13,7 @@ import java.util.Objects;
  * @param retailDirectory 可选的零售游戏目录覆盖路径，可为 {@code null}
  * @param forceSynthetic 为真时跳过零售目录探测并直接进入内置合成沙盒场景
  * @param edgeScrollEnabled 是否启用光标靠近窗口边缘时的自动滚屏
+ * @param controlScheme 鼠标与按键操作方案（现代右键或经典左键），不得为 {@code null}
  * @param helpRequested 是否请求输出命令行帮助说明后退出
  */
 public record DesktopLaunchOptions(
@@ -23,6 +24,7 @@ public record DesktopLaunchOptions(
         Path retailDirectory,
         boolean forceSynthetic,
         boolean edgeScrollEnabled,
+        ControlScheme controlScheme,
         boolean helpRequested) {
 
     /** 默认初始窗口宽度。 */
@@ -37,9 +39,11 @@ public record DesktopLaunchOptions(
     /**
      * 校验命令行启动选项。
      *
+     * @throws NullPointerException 若 {@code controlScheme} 为 {@code null}
      * @throws IllegalArgumentException 若尺寸非正、缩放非法或地图名为空白
      */
     public DesktopLaunchOptions {
+        Objects.requireNonNull(controlScheme, "controlScheme");
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("窗口尺寸必须为正: " + width + "x" + height);
         }
@@ -52,13 +56,54 @@ public record DesktopLaunchOptions(
     }
 
     /**
-     * 返回使用默认窗口尺寸、1.0 倍缩放且开启边缘滚屏的启动选项。
+     * 使用默认现代操作方案构造启动选项（兼容旧 8 参数构造）。
+     *
+     * @param width 初始窗口逻辑宽度（像素），必须为正
+     * @param height 初始窗口逻辑高度（像素），必须为正
+     * @param zoom 初始摄像机缩放倍数，必须为正有限值
+     * @param mapName 可选地图名称，可为 {@code null}
+     * @param retailDirectory 可选零售目录，可为 {@code null}
+     * @param forceSynthetic 为真时强制使用内置合成沙盒
+     * @param edgeScrollEnabled 是否开启边缘滚屏
+     * @param helpRequested 是否请求输出帮助
+     */
+    public DesktopLaunchOptions(
+            int width,
+            int height,
+            float zoom,
+            String mapName,
+            Path retailDirectory,
+            boolean forceSynthetic,
+            boolean edgeScrollEnabled,
+            boolean helpRequested) {
+        this(
+                width,
+                height,
+                zoom,
+                mapName,
+                retailDirectory,
+                forceSynthetic,
+                edgeScrollEnabled,
+                ControlScheme.MODERN,
+                helpRequested);
+    }
+
+    /**
+     * 返回使用默认窗口尺寸、1.0 倍缩放、现代操作方案且开启边缘滚屏的启动选项。
      *
      * @return 默认启动选项，永不为 {@code null}
      */
     public static DesktopLaunchOptions defaults() {
         return new DesktopLaunchOptions(
-                DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_ZOOM, null, null, false, true, false);
+                DEFAULT_WIDTH,
+                DEFAULT_HEIGHT,
+                DEFAULT_ZOOM,
+                null,
+                null,
+                false,
+                true,
+                ControlScheme.MODERN,
+                false);
     }
 
     /**
@@ -68,7 +113,8 @@ public record DesktopLaunchOptions(
      */
     public static String usage() {
         return "用法: openra2-client [--width 像素] [--height 像素] [--zoom 倍率] "
-                + "[--map 地图名] [--retail-dir 目录] [--synthetic] [--no-edge-scroll] [--help]";
+                + "[--map 地图名] [--retail-dir 目录] [--synthetic] [--no-edge-scroll] "
+                + "[--control-scheme modern|classic] [--help]";
     }
 
     /**
@@ -88,6 +134,7 @@ public record DesktopLaunchOptions(
         Path retailDirectory = null;
         boolean forceSynthetic = false;
         boolean edgeScrollEnabled = true;
+        ControlScheme controlScheme = ControlScheme.MODERN;
         boolean helpRequested = false;
 
         for (int i = 0; i < args.length; i++) {
@@ -120,6 +167,10 @@ public record DesktopLaunchOptions(
                     retailDirectory = Path.of(dir);
                     i++;
                 }
+                case "--control-scheme" -> {
+                    controlScheme = ControlScheme.parse(requireValue(args, i, arg));
+                    i++;
+                }
                 default -> throw new IllegalArgumentException("未知参数: " + arg);
             }
         }
@@ -131,6 +182,7 @@ public record DesktopLaunchOptions(
                 retailDirectory,
                 forceSynthetic,
                 edgeScrollEnabled,
+                controlScheme,
                 helpRequested);
     }
 

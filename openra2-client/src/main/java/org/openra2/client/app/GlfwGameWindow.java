@@ -1,15 +1,25 @@
 package org.openra2.client.app;
 
 import static org.lwjgl.glfw.GLFW.GLFW_CLIENT_API;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_0;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_9;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_A;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_D;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_G;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_H;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_P;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_S;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_UP;
-import static org.lwjgl.glfw.GLFW.GLFW_KEY_W;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_X;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_ALT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL;
+import static org.lwjgl.glfw.GLFW.GLFW_MOD_SHIFT;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_MIDDLE;
 import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT;
 import static org.lwjgl.glfw.GLFW.GLFW_NO_API;
@@ -40,6 +50,8 @@ import static org.lwjgl.glfw.GLFW.glfwWindowShouldClose;
 import static org.lwjgl.system.MemoryUtil.NULL;
 
 import java.nio.IntBuffer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import org.lwjgl.glfw.GLFWCursorEnterCallback;
 import org.lwjgl.glfw.GLFWCursorPosCallback;
@@ -67,6 +79,8 @@ import org.slf4j.LoggerFactory;
 public final class GlfwGameWindow implements AutoCloseable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GlfwGameWindow.class);
+    private static final double PAN_DRAG_THRESHOLD_SQ =
+            TacticalInputController.DRAG_THRESHOLD_PX * TacticalInputController.DRAG_THRESHOLD_PX;
 
     private final long window;
     private final VulkanIsoSceneRenderer renderer;
@@ -79,6 +93,7 @@ public final class GlfwGameWindow implements AutoCloseable {
     private final GLFWCursorPosCallback cursorPosCallback;
     private final GLFWCursorEnterCallback cursorEnterCallback;
     private final GLFWScrollCallback scrollCallback;
+    private final List<WindowInputEvent> inputEvents = new ArrayList<>();
 
     private int windowWidth;
     private int windowHeight;
@@ -88,15 +103,14 @@ public final class GlfwGameWindow implements AutoCloseable {
     private boolean rightArrow;
     private boolean upArrow;
     private boolean downArrow;
-    private boolean keyA;
-    private boolean keyD;
-    private boolean keyW;
-    private boolean keyS;
     private boolean rightButtonDown;
+    private boolean rightPanActive;
     private boolean middleButtonDown;
     private boolean cursorInside;
     private double cursorX;
     private double cursorY;
+    private double rightPressX;
+    private double rightPressY;
     private double lastPanX;
     private double lastPanY;
     private float dragDeltaX;
@@ -179,11 +193,11 @@ public final class GlfwGameWindow implements AutoCloseable {
             this.keyCallback =
                     glfwSetKeyCallback(
                             createdWindow,
-                            (handle, key, scancode, action, mods) -> onKey(key, action));
+                            (handle, key, scancode, action, mods) -> onKey(key, action, mods));
             this.mouseButtonCallback =
                     glfwSetMouseButtonCallback(
                             createdWindow,
-                            (handle, button, action, mods) -> onMouseButton(button, action));
+                            (handle, button, action, mods) -> onMouseButton(button, action, mods));
             this.cursorPosCallback =
                     glfwSetCursorPosCallback(createdWindow, (handle, x, y) -> onCursorPos(x, y));
             this.cursorEnterCallback =
@@ -288,39 +302,54 @@ public final class GlfwGameWindow implements AutoCloseable {
     }
 
     /**
-     * 判断向左滚屏键（方向左或 {@code A}）是否处于按下状态。
+     * 判断向左滚屏键（方向左）是否处于按下状态。
      *
      * @return 若按下返回 {@code true}
      */
     public boolean isKeyLeft() {
-        return leftArrow || keyA;
+        return leftArrow;
     }
 
     /**
-     * 判断向右滚屏键（方向右或 {@code D}）是否处于按下状态。
+     * 判断向右滚屏键（方向右）是否处于按下状态。
      *
      * @return 若按下返回 {@code true}
      */
     public boolean isKeyRight() {
-        return rightArrow || keyD;
+        return rightArrow;
     }
 
     /**
-     * 判断向上滚屏键（方向上或 {@code W}）是否处于按下状态。
+     * 判断向上滚屏键（方向上）是否处于按下状态。
      *
      * @return 若按下返回 {@code true}
      */
     public boolean isKeyUp() {
-        return upArrow || keyW;
+        return upArrow;
     }
 
     /**
-     * 判断向下滚屏键（方向下或 {@code S}）是否处于按下状态。
+     * 判断向下滚屏键（方向下）是否处于按下状态。
      *
      * @return 若按下返回 {@code true}
      */
     public boolean isKeyDown() {
-        return downArrow || keyS;
+        return downArrow;
+    }
+
+    /**
+     * 排空并返回自上次调用以来收集的全部窗口输入事件。
+     *
+     * @return 只读事件快照列表，永不为 {@code null}
+     */
+    public List<WindowInputEvent> drainInputEvents() {
+        ensureOpen();
+        if (inputEvents.isEmpty()) {
+            return List.of();
+        }
+        List<WindowInputEvent> copy = List.copyOf(inputEvents);
+        inputEvents.clear();
+        return copy;
     }
 
     /**
@@ -400,56 +429,125 @@ public final class GlfwGameWindow implements AutoCloseable {
         }
     }
 
-    /** 处理按键事件。 */
-    private void onKey(int key, int action) {
+    /** 处理按键事件：更新方向键滚屏标志并将战术快捷键排入输入队列。 */
+    private void onKey(int key, int action, int mods) {
         boolean down = action != GLFW_RELEASE;
-        if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
-            glfwSetWindowShouldClose(window, true);
-        } else if (key == GLFW_KEY_LEFT) {
+        if (key == GLFW_KEY_LEFT) {
             leftArrow = down;
-        } else if (key == GLFW_KEY_A) {
-            keyA = down;
         } else if (key == GLFW_KEY_RIGHT) {
             rightArrow = down;
-        } else if (key == GLFW_KEY_D) {
-            keyD = down;
         } else if (key == GLFW_KEY_UP) {
             upArrow = down;
-        } else if (key == GLFW_KEY_W) {
-            keyW = down;
         } else if (key == GLFW_KEY_DOWN) {
             downArrow = down;
-        } else if (key == GLFW_KEY_S) {
-            keyS = down;
+        }
+        if (action == GLFW_PRESS || action == GLFW_RELEASE) {
+            int mapped = mapKeyCode(key);
+            if (mapped != InputEvent.NO_KEY) {
+                inputEvents.add(
+                        new WindowInputEvent.Key(mapped, action == GLFW_PRESS, mapModifiers(mods)));
+            }
         }
     }
 
-    /** 处理鼠标拖拽按键状态。 */
-    private void onMouseButton(int button, int action) {
-        boolean wasPanning = rightButtonDown || middleButtonDown;
-        boolean down = action == GLFW_PRESS;
+    /** 处理鼠标按键按下与抬起，既入队战术事件又管理右键拖拽阈值和中键即时平移。 */
+    private void onMouseButton(int button, int action, int mods) {
+        boolean press = action == GLFW_PRESS;
         if (button == GLFW_MOUSE_BUTTON_RIGHT) {
-            rightButtonDown = down;
+            rightButtonDown = press;
+            if (press) {
+                rightPressX = cursorX;
+                rightPressY = cursorY;
+                rightPanActive = false;
+            } else {
+                rightPanActive = false;
+            }
         } else if (button == GLFW_MOUSE_BUTTON_MIDDLE) {
-            middleButtonDown = down;
+            middleButtonDown = press;
+            if (press) {
+                lastPanX = cursorX;
+                lastPanY = cursorY;
+            }
         }
-        boolean panning = rightButtonDown || middleButtonDown;
-        if (!wasPanning && panning) {
-            lastPanX = cursorX;
-            lastPanY = cursorY;
+        if (action == GLFW_PRESS || action == GLFW_RELEASE) {
+            int mappedButton = mapMouseButton(button);
+            if (mappedButton >= 0) {
+                inputEvents.add(
+                        new WindowInputEvent.MouseButton(
+                                mappedButton,
+                                press,
+                                (float) cursorX,
+                                (float) cursorY,
+                                mapModifiers(mods)));
+            }
         }
     }
 
-    /** 处理光标移动并累计拖屏增量。 */
+    /** 处理光标移动：入队指针移动事件并在达到拖拽阈值后累计拖屏增量。 */
     private void onCursorPos(double x, double y) {
         this.cursorX = x;
         this.cursorY = y;
-        if (rightButtonDown || middleButtonDown) {
+        inputEvents.add(new WindowInputEvent.MouseMove((float) x, (float) y));
+        if (middleButtonDown || rightPanActive) {
             dragDeltaX += (float) (x - lastPanX);
             dragDeltaY += (float) (y - lastPanY);
             lastPanX = x;
             lastPanY = y;
+        } else if (rightButtonDown) {
+            double dx = x - rightPressX;
+            double dy = y - rightPressY;
+            if (dx * dx + dy * dy >= PAN_DRAG_THRESHOLD_SQ) {
+                rightPanActive = true;
+                dragDeltaX += (float) dx;
+                dragDeltaY += (float) dy;
+                lastPanX = x;
+                lastPanY = y;
+            }
         }
+    }
+
+    /** 将 GLFW 键码映射为平台无关 {@link KeyCodes}。 */
+    private static int mapKeyCode(int key) {
+        if (key >= GLFW_KEY_0 && key <= GLFW_KEY_9) {
+            return KeyCodes.DIGIT_0 + (key - GLFW_KEY_0);
+        }
+        return switch (key) {
+            case GLFW_KEY_A -> KeyCodes.A;
+            case GLFW_KEY_D -> KeyCodes.D;
+            case GLFW_KEY_G -> KeyCodes.G;
+            case GLFW_KEY_H -> KeyCodes.H;
+            case GLFW_KEY_P -> KeyCodes.P;
+            case GLFW_KEY_S -> KeyCodes.S;
+            case GLFW_KEY_X -> KeyCodes.X;
+            case GLFW_KEY_ESCAPE -> KeyCodes.ESCAPE;
+            case GLFW_KEY_TAB -> KeyCodes.TAB;
+            default -> InputEvent.NO_KEY;
+        };
+    }
+
+    /** 将 GLFW 鼠标键映射为 {@link KeyCodes}。 */
+    private static int mapMouseButton(int button) {
+        return switch (button) {
+            case GLFW_MOUSE_BUTTON_LEFT -> KeyCodes.MOUSE_LEFT;
+            case GLFW_MOUSE_BUTTON_RIGHT -> KeyCodes.MOUSE_RIGHT;
+            case GLFW_MOUSE_BUTTON_MIDDLE -> KeyCodes.MOUSE_MIDDLE;
+            default -> -1;
+        };
+    }
+
+    /** 将 GLFW 修饰键位映射为 {@link KeyCodes#MOD_SHIFT} 等平台无关掩码。 */
+    private static int mapModifiers(int glfwMods) {
+        int mods = 0;
+        if ((glfwMods & GLFW_MOD_SHIFT) != 0) {
+            mods |= KeyCodes.MOD_SHIFT;
+        }
+        if ((glfwMods & GLFW_MOD_CONTROL) != 0) {
+            mods |= KeyCodes.MOD_CTRL;
+        }
+        if ((glfwMods & GLFW_MOD_ALT) != 0) {
+            mods |= KeyCodes.MOD_ALT;
+        }
+        return mods;
     }
 
     /** 释放所有非空 GLFW 回调，防止本机句柄泄漏。 */
