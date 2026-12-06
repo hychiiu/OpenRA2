@@ -1,11 +1,11 @@
-package org.openra2.tools.inspect;
+package org.openra2.client.retail;
 
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.palette.ShadowPalette;
 
-/** 定义地图加载与离线预览场景装配使用的渲染深度、屏幕像素偏移、默认阈值与全局调色盘标识常量。 */
+/** 定义运行时地图加载与场景装配使用的渲染深度、屏幕像素偏移、默认阈值与全局调色盘标识常量。 */
 public final class MapLayerDepths {
 
     /** 覆层对象的场景渲染深度。 */
@@ -36,22 +36,22 @@ public final class MapLayerDepths {
     public static final AssetId SHADOW_PALETTE_ID = ShadowPalette.ID;
 
     /** 矿石/宝石覆层相对菱形顶点的垂直像素偏移。 */
-    static final int TIBERIUM_SCREEN_OFFSET_Y = 3;
+    public static final int TIBERIUM_SCREEN_OFFSET_Y = 3;
 
     /** 矿树相对菱形顶点的垂直像素偏移（16 lepton 对应 RA2 尺度 -1 像素）。 */
-    static final int SPAWNS_TIBERIUM_SCREEN_OFFSET_Y = -1;
+    public static final int SPAWNS_TIBERIUM_SCREEN_OFFSET_Y = -1;
 
     /** {@code Land=Road} 覆层（低桥等）相对菱形顶点的垂直像素偏移。 */
-    static final int ROAD_OVERLAY_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
+    public static final int ROAD_OVERLAY_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
 
     /** {@code Wall=yes} 围墙覆层相对菱形顶点的垂直像素偏移。 */
-    static final int WALL_SCREEN_OFFSET_Y = 3;
+    public static final int WALL_SCREEN_OFFSET_Y = 3;
 
     /** 地面载具相对单元格顶点的默认垂直像素偏移。 */
-    static final int UNIT_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
+    public static final int UNIT_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
 
     /** 位于高架桥上的载具额外垂直上移像素偏移（4 级高度）。 */
-    static final int UNIT_ON_BRIDGE_SCREEN_OFFSET_Y = -4 * (Camera.CLASSIC_TILE_HEIGHT / 2);
+    public static final int UNIT_ON_BRIDGE_SCREEN_OFFSET_Y = -4 * (Camera.CLASSIC_TILE_HEIGHT / 2);
 
     /** 禁止实例化。 */
     private MapLayerDepths() {}

@@ -1,10 +1,11 @@
-package org.openra2.tools.inspect;
+package org.openra2.client.retail;
 
+import java.util.LinkedHashSet;
 import java.util.Objects;
 import org.openra2.core.api.AssetId;
-import org.openra2.mod.yr.map.IsoCoordinates;
-import org.openra2.mod.yr.map.MapSize;
-import org.openra2.mod.yr.map.TheaterTilesets;
+import org.openra2.mod.retail.RetailIsoCoords;
+import org.openra2.mod.retail.RetailMapBounds;
+import org.openra2.mod.retail.RetailTheaterTileset;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
 
 /** 封装零售地图解码后的完整通行栅格、场景放置锚点选取与高度查询辅助逻辑。 */
@@ -46,7 +47,7 @@ final class ScenarioPadSelector {
     /** 基于地图全尺寸矩形的逐格地形视觉与阻挡栅格。 */
     static final class TerrainGrid {
 
-        private final MapSize size;
+        private final RetailMapBounds size;
         private final CellVisual[][] cells;
 
         /**
@@ -55,7 +56,7 @@ final class ScenarioPadSelector {
          * @param size 地图尺寸描述符，不可为 {@code null}
          * @param cells 按 {@code [y][x]} 索引的单元格视觉二维数组，不可为 {@code null}
          */
-        TerrainGrid(MapSize size, CellVisual[][] cells) {
+        TerrainGrid(RetailMapBounds size, CellVisual[][] cells) {
             this.size = size;
             this.cells = cells;
         }
@@ -65,7 +66,7 @@ final class ScenarioPadSelector {
          *
          * @return 地图尺寸对象，永不为 {@code null}
          */
-        MapSize size() {
+        RetailMapBounds size() {
             return size;
         }
 
@@ -119,7 +120,7 @@ final class ScenarioPadSelector {
      * @return 得分最高的可行场景放置窗口，永不为 {@code null}
      * @throws IllegalStateException 当可玩区域小于需求尺寸或找不到合法可通行锚点时抛出
      */
-    static Window choosePad(TerrainGrid grid, MapSize local, SyntheticWorldSpec spec) {
+    static Window choosePad(TerrainGrid grid, RetailMapBounds local, SyntheticWorldSpec spec) {
         int width = spec.width();
         int height = spec.height();
         if (local.width() < width || local.height() < height) {
@@ -230,7 +231,7 @@ final class ScenarioPadSelector {
      * @return 对应单元格高度层级；超出地图范围时返回 {@code 0}
      */
     static int elevationAt(TerrainGrid grid, float worldX, float worldY) {
-        var cell = IsoCoordinates.nearestRectFromWorld(worldX, worldY, grid.size());
+        var cell = RetailIsoCoords.nearestRectFromWorld(worldX, worldY, grid.size());
         if (cell.isEmpty()) {
             return 0;
         }
@@ -243,7 +244,7 @@ final class ScenarioPadSelector {
      * @param tilesets 战区图块集定义，不可为 {@code null}
      * @return 默认空地单元格视觉信息，永不为 {@code null}
      */
-    static CellVisual defaultClearVisual(TheaterTilesets tilesets) {
+    static CellVisual defaultClearVisual(RetailTheaterTileset tilesets) {
         return clearVisual(tilesets, 0, 0);
     }
 
@@ -256,8 +257,8 @@ final class ScenarioPadSelector {
      * @return 对应的空地单元格视觉信息，永不为 {@code null}
      * @throws IllegalStateException 当战区图块表缺少默认空地图块时抛出
      */
-    static CellVisual clearVisual(TheaterTilesets tilesets, int height, int subTile) {
-        TheaterTilesets.ResolvedTile tile =
+    static CellVisual clearVisual(RetailTheaterTileset tilesets, int height, int subTile) {
+        RetailTheaterTileset.ResolvedTile tile =
                 tilesets.defaultClearTile()
                         .orElseThrow(() -> new IllegalStateException("剧场图块表缺少线性编号 0 的缺省空地图块"));
         int useSubTile = Math.max(0, subTile);
@@ -265,15 +266,7 @@ final class ScenarioPadSelector {
                 tile.entryName(), tile.setIndex(), useSubTile, tile.blocked(), height);
     }
 
-    /**
-     * 验证给定候选窗口是否满足全部玩家初始点与核心可通行区域要求。
-     *
-     * @param grid 零售地图地形栅格，不可为 {@code null}
-     * @param spec 合成世界嵌入规格，不可为 {@code null}
-     * @param originX 候选窗口左上角列坐标
-     * @param originY 候选窗口左上角行坐标
-     * @return 若候选区域可用作场景锚点则返回 {@code true}
-     */
+    /** 验证给定候选窗口是否满足全部玩家初始点与核心可通行区域要求。 */
     private static boolean padFits(
             TerrainGrid grid, SyntheticWorldSpec spec, int originX, int originY) {
         for (int playerId = 0; playerId < spec.playerCount(); playerId++) {
@@ -300,18 +293,9 @@ final class ScenarioPadSelector {
         return true;
     }
 
-    /**
-     * 按地形多样性、海陆兼顾奖励及与地图中心的接近度对候选窗口评分。
-     *
-     * @param grid 零售地图地形栅格，不可为 {@code null}
-     * @param originX 候选窗口左上角列坐标
-     * @param originY 候选窗口左上角行坐标
-     * @param width 候选窗口宽度（单元格）
-     * @param height 候选窗口高度（单元格）
-     * @return 窗口综合评分，分值越高越优先选用
-     */
+    /** 按地形多样性、海陆兼顾奖励及与地图中心的接近度对候选窗口评分。 */
     private static int scorePad(TerrainGrid grid, int originX, int originY, int width, int height) {
-        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        LinkedHashSet<String> names = new LinkedHashSet<>();
         int water = 0;
         int land = 0;
         for (int y = 0; y < height; y++) {

@@ -14,8 +14,10 @@ import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.retail.RetailPaths;
+import org.openra2.client.retail.MapLayerDepths;
+import org.openra2.client.retail.RetailMapLoader;
+import org.openra2.client.retail.RetailMapSession;
 import org.openra2.core.api.AssetId;
-import org.openra2.mod.yr.ini.IniSection;
 import org.openra2.mod.yr.ini.StructureVisualRules;
 import org.openra2.mod.yr.ini.UnitVisualRules;
 import org.openra2.renderer.scene.CellPlacement;
@@ -687,15 +689,9 @@ final class RetailMapAssemblyTest {
     }
 
     private static boolean structureTypePresent(RetailMapSession session, String typeName) {
-        Optional<IniSection> section = session.document().section("Structures");
-        if (section.isEmpty()) {
-            return false;
-        }
-        List<String> keys = section.get().keyNames();
-        for (int i = 0; i < keys.size(); i++) {
-            String line = section.get().get(keys.get(i)).orElse("");
-            String[] fields = line.split(",", -1);
-            if (fields.length >= 2 && typeName.equalsIgnoreCase(fields[1].strip())) {
+        var structures = session.mapSpec().structures();
+        for (int i = 0; i < structures.size(); i++) {
+            if (typeName.equalsIgnoreCase(structures.get(i).typeName())) {
                 return true;
             }
         }

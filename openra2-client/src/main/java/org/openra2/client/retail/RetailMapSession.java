@@ -1,10 +1,10 @@
-package org.openra2.tools.inspect;
+package org.openra2.client.retail;
 
 import java.util.List;
 import java.util.Objects;
 import org.openra2.assets.retail.RetailMapLocator;
-import org.openra2.mod.yr.map.MapDocument;
-import org.openra2.mod.yr.map.TheaterTilesets;
+import org.openra2.mod.retail.RetailMapSpec;
+import org.openra2.mod.retail.RetailTheaterTileset;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.SpritePlacement;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
@@ -14,8 +14,8 @@ import org.openra2.sim.world.GridGameMap;
  * 一次完整的零售地图加载结果会话，包含地形外观、通行地图、嵌入式场景规格及物件统计。
  *
  * @param located 地图定位结果
- * @param document 解析后的地图文档
- * @param tilesets 剧场图块表
+ * @param mapSpec 结构化地图规格
+ * @param tilesets 战区图块表
  * @param map 与全图尺寸一致的网格地图
  * @param appearance 与网格对齐的逐格地形外观
  * @param embeddedSpec 已把起始格和障碍平移到全图锚点上的场景规格
@@ -33,8 +33,8 @@ import org.openra2.sim.world.GridGameMap;
  */
 public record RetailMapSession(
         RetailMapLocator.LocatedMap located,
-        MapDocument document,
-        TheaterTilesets tilesets,
+        RetailMapSpec mapSpec,
+        RetailTheaterTileset tilesets,
         GridGameMap map,
         CellTerrainAppearance appearance,
         SyntheticWorldSpec embeddedSpec,
@@ -57,7 +57,7 @@ public record RetailMapSession(
      */
     public RetailMapSession {
         Objects.requireNonNull(located, "located");
-        Objects.requireNonNull(document, "document");
+        Objects.requireNonNull(mapSpec, "mapSpec");
         Objects.requireNonNull(tilesets, "tilesets");
         Objects.requireNonNull(map, "map");
         Objects.requireNonNull(appearance, "appearance");
@@ -81,15 +81,15 @@ public record RetailMapSession(
                 + " source="
                 + located.sourceLabel()
                 + " theater="
-                + document.theater()
+                + mapSpec.theater().theater()
                 + " size="
-                + document.size().width()
+                + mapSpec.size().width()
                 + "x"
-                + document.size().height()
+                + mapSpec.size().height()
                 + " local="
-                + document.localSize().width()
+                + mapSpec.localSize().width()
                 + "x"
-                + document.localSize().height()
+                + mapSpec.localSize().height()
                 + " pad=@"
                 + padOriginX
                 + ","

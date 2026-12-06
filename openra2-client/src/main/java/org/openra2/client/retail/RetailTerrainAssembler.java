@@ -1,8 +1,6 @@
-package org.openra2.tools.inspect;
+package org.openra2.client.retail;
 
 import java.io.IOException;
-import java.io.StringReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -19,18 +17,14 @@ import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
-import org.openra2.mod.yr.ini.IniDocument;
-import org.openra2.mod.yr.ini.IniParser;
-import org.openra2.mod.yr.ini.IniSection;
-import org.openra2.mod.yr.map.IsoCoordinates;
-import org.openra2.mod.yr.map.MapDocument;
-import org.openra2.mod.yr.map.MapSize;
-import org.openra2.mod.yr.map.TerrainLatCell;
-import org.openra2.mod.yr.map.TerrainLatResolver;
-import org.openra2.mod.yr.map.TerrainTemplateCatalog;
-import org.openra2.mod.yr.map.TheaterProfile;
-import org.openra2.mod.yr.map.TheaterTilesets;
-import org.openra2.mod.yr.map.TileVariantLattice;
+import org.openra2.mod.retail.RetailContentProvider;
+import org.openra2.mod.retail.RetailIsoCoords;
+import org.openra2.mod.retail.RetailLatCell;
+import org.openra2.mod.retail.RetailMapBounds;
+import org.openra2.mod.retail.RetailMapSpec;
+import org.openra2.mod.retail.RetailTemplateLookup;
+import org.openra2.mod.retail.RetailTheaterProfile;
+import org.openra2.mod.retail.RetailTheaterTileset;
 import org.openra2.renderer.palette.ShadowPalette;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
@@ -66,8 +60,8 @@ final class RetailTerrainAssembler {
      * @param templates 已解析加载的 TMP 模板查找表，永不为 {@code null}
      */
     record TerrainResult(
-            TheaterProfile profile,
-            TheaterTilesets tilesets,
+            RetailTheaterProfile profile,
+            RetailTheaterTileset tilesets,
             AssetId terrainPalette,
             ScenarioPadSelector.TerrainGrid grid,
             ScenarioPadSelector.Window pad,
@@ -79,51 +73,7 @@ final class RetailTerrainAssembler {
             List<String> loadedTemplates,
             Map<String, TmpFile> templates) {}
 
-    /** 节内编号 Base64 分片键值对。 */
-    static final class NumberedPayload {
-
-        private final int[] numbers;
-        private final String[] payloads;
-
-        /**
-         * 构造包含编号数组与对应 Base64 分片字符串的载荷集合。
-         *
-         * @param numbers 按读取顺序排列的分片整数编号数组，不可为 {@code null}
-         * @param payloads 对应的 Base64 文本分片数组，不可为 {@code null}
-         */
-        NumberedPayload(int[] numbers, String[] payloads) {
-            this.numbers = numbers;
-            this.payloads = payloads;
-        }
-
-        /**
-         * 返回分片整数编号数组。
-         *
-         * @return 编号数组，永不为 {@code null}
-         */
-        int[] numbers() {
-            return numbers;
-        }
-
-        /**
-         * 返回与编号一一对应的 Base64 字符串分片数组。
-         *
-         * @return 分片文本数组，永不为 {@code null}
-         */
-        String[] payloads() {
-            return payloads;
-        }
-    }
-
-    /**
-     * 未落入整数矩形格的等距奇偶半格记录。
-     *
-     * @param rawX 精细层原始等距 X 坐标
-     * @param rawY 精细层原始等距 Y 坐标
-     * @param worldX 对应的世界连续横坐标
-     * @param worldY 对应的世界连续纵坐标
-     * @param visual 半格单元格的视觉与阻挡信息，永不为 {@code null}
-     */
+    /** 未落入整数矩形格的等距奇偶半格记录。 */
     private record HalfCell(
             int rawX,
             int rawY,
@@ -136,22 +86,24 @@ final class RetailTerrainAssembler {
      *
      * @param library 零售 MIX 资产库，不可为 {@code null}
      * @param located 已定位的零售地图资源描述，不可为 {@code null}
-     * @param document 已解析的地图文档，不可为 {@code null}
+     * @param document 已解析的地图规格，不可为 {@code null}
      * @param spec 待嵌入零售地图的可玩合成世界规格，不可为 {@code null}
      * @param assets 用于登记调色盘与 TMP 模板的资产构建器，不可为 {@code null}
+     * @param provider 零售内容提供者，不可为 {@code null}
      * @return 完成装配的地形中间与最终数据集合，永不为 {@code null}
      * @throws IOException 读取战区配置或解析图块资源时发生 I/O 错误
      */
     static TerrainResult assemble(
             RetailMixLibrary library,
             RetailMapLocator.LocatedMap located,
-            MapDocument document,
+            RetailMapSpec document,
             SyntheticWorldSpec spec,
-            MemorySceneAssets.Builder assets)
+            MemorySceneAssets.Builder assets,
+            RetailContentProvider provider)
             throws IOException {
         List<IsoMapCell> packCells = decodeIsoMapPack5(document);
-        TheaterProfile profile = document.theaterProfile();
-        TheaterTilesets tilesets = loadTilesets(library, profile);
+        RetailTheaterProfile profile = document.theater();
+        RetailTheaterTileset tilesets = loadTilesets(library, profile, provider);
         AssetId terrainPalette = registerTheaterPalettes(library, assets, profile);
         ScenarioPadSelector.TerrainGrid grid = rasterize(document, tilesets, packCells);
         ScenarioPadSelector.Window pad =
@@ -237,7 +189,7 @@ final class RetailTerrainAssembler {
             }
         }
         holeFill(placements, setIndex, entryName, templates, tilesets, grid, terrainPalette);
-        TerrainLatCell[][] fine =
+        RetailLatCell[][] fine =
                 buildFineLayer(
                         document.size(),
                         placements,
@@ -248,9 +200,7 @@ final class RetailTerrainAssembler {
                         halfCells,
                         templates);
         fillFineHoles(fine, document.size(), tilesets, templates);
-        TerrainTemplateCatalog catalog = catalogOf(templates);
-        TerrainLatResolver.applyLat(fine, tilesets, catalog);
-        TerrainLatResolver.applyTileVariants(fine, catalog, document.size().width());
+        tilesets.applyLatAndVariants(fine, catalogOf(templates), document.size().width());
         List<CellPlacement> halfPlacements =
                 writeFineLayer(
                         document.size(),
@@ -285,9 +235,7 @@ final class RetailTerrainAssembler {
                         profile.tileSuffix(),
                         bounds,
                         terrainPalette,
-                        (neighborSets, neighborEntries) ->
-                                TerrainLatResolver.holeFillTemplate(
-                                        tilesets, neighborSets, neighborEntries));
+                        tilesets::holeFillTemplate);
         List<CellPlacement> extras = new ArrayList<>(underlays);
         extras.addAll(halfPlacements);
         extras.addAll(joinFaces);
@@ -317,7 +265,7 @@ final class RetailTerrainAssembler {
      * @param profile 战区配置档案，不可为 {@code null}
      * @return 地形调色盘资产标识，永不为 {@code null}
      */
-    static AssetId terrainPaletteId(TheaterProfile profile) {
+    static AssetId terrainPaletteId(RetailTheaterProfile profile) {
         return AssetId.of(AssetKind.PAL, profile.paletteEntry());
     }
 
@@ -327,59 +275,13 @@ final class RetailTerrainAssembler {
      * @param profile 战区配置档案，不可为 {@code null}
      * @return 覆盖层调色盘资产标识，永不为 {@code null}
      */
-    static AssetId overlayPaletteId(TheaterProfile profile) {
+    static AssetId overlayPaletteId(RetailTheaterProfile profile) {
         return AssetId.of(AssetKind.PAL, profile.overlayPaletteEntry());
     }
 
-    /**
-     * 解析 INI 节中的十进制数字编号键值分片序列（用于 Base64 压缩数据段）。
-     *
-     * @param section 目标 INI 节，不可为 {@code null}
-     * @param label 用于异常提示的来源标签，不可为 {@code null}
-     * @return 按节内出现顺序收集的编号与分片数组封装，永不为 {@code null}
-     * @throws AssetFormatException 当某个编号键的值为空白时抛出
-     * @throws IllegalStateException 当该节中没有任何合法数字编号键时抛出
-     */
-    static NumberedPayload numberedKeys(IniSection section, String label) {
-        List<String> names = section.keyNames();
-        int[] numbers = new int[names.size()];
-        String[] payloads = new String[names.size()];
-        int count = 0;
-        for (int i = 0; i < names.size(); i++) {
-            String key = names.get(i);
-            try {
-                numbers[count] = Integer.parseInt(key);
-            } catch (NumberFormatException ex) {
-                continue;
-            }
-            payloads[count] = section.get(key).orElse("").strip();
-            if (payloads[count].isEmpty()) {
-                throw new AssetFormatException(label + " 键 " + key + " 为空");
-            }
-            count++;
-        }
-        if (count == 0) {
-            throw new IllegalStateException(label + " 没有编号键");
-        }
-        if (count != numbers.length) {
-            int[] trimmedNumbers = new int[count];
-            String[] trimmedPayloads = new String[count];
-            System.arraycopy(numbers, 0, trimmedNumbers, 0, count);
-            System.arraycopy(payloads, 0, trimmedPayloads, 0, count);
-            numbers = trimmedNumbers;
-            payloads = trimmedPayloads;
-        }
-        return new NumberedPayload(numbers, payloads);
-    }
-
-    /**
-     * 基于已加载 TMP 模板映射构建供 LAT 解析器查询的只读目录视图。
-     *
-     * @param templates 已加载的模板名称到 TMP 文件映射，不可为 {@code null}
-     * @return 地形模板目录适配器，永不为 {@code null}
-     */
-    private static TerrainTemplateCatalog catalogOf(Map<String, TmpFile> templates) {
-        return new TerrainTemplateCatalog() {
+    /** 基于已加载 TMP 模板映射构建供 LAT 解析器查询的只读目录视图。 */
+    private static RetailTemplateLookup catalogOf(Map<String, TmpFile> templates) {
+        return new RetailTemplateLookup() {
             @Override
             public boolean contains(String name) {
                 return templates.containsKey(name);
@@ -405,16 +307,11 @@ final class RetailTerrainAssembler {
         };
     }
 
-    /**
-     * 加载并向资产构建器注册战区所需的地形、覆盖层及通用动画调色盘。
-     *
-     * @param library 零售 MIX 资产库，不可为 {@code null}
-     * @param assets 目标资产构建器，不可为 {@code null}
-     * @param profile 战区配置档案，不可为 {@code null}
-     * @return 主地形调色盘资产标识，永不为 {@code null}
-     */
+    /** 加载并向资产构建器注册战区所需的地形、覆盖层及通用动画调色盘。 */
     private static AssetId registerTheaterPalettes(
-            RetailMixLibrary library, MemorySceneAssets.Builder assets, TheaterProfile profile) {
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            RetailTheaterProfile profile) {
         AssetId terrain = terrainPaletteId(profile);
         addPaletteIfNew(library, assets, profile.paletteEntry(), terrain);
         addPaletteIfNew(library, assets, profile.overlayPaletteEntry(), overlayPaletteId(profile));
@@ -422,14 +319,7 @@ final class RetailTerrainAssembler {
         return terrain;
     }
 
-    /**
-     * 若指定调色盘尚未作为合成基础调色盘内置，则从 MIX 资产库解析并注册。
-     *
-     * @param library 零售 MIX 资产库，不可为 {@code null}
-     * @param assets 目标资产构建器，不可为 {@code null}
-     * @param entryName MIX 中调色盘条目文件名，不可为 {@code null}
-     * @param id 注册使用的调色盘资产标识，不可为 {@code null}
-     */
+    /** 若指定调色盘尚未作为基础调色盘注册，则从 MIX 资产库解析并注册。 */
     private static void addPaletteIfNew(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -444,17 +334,11 @@ final class RetailTerrainAssembler {
         assets.addPalette(PalFile.parse(id, entry.bytes()));
     }
 
-    /**
-     * 按战区配置从零售 MIX 资产库加载并解析战区图块集 INI 定义。
-     *
-     * @param library 零售 MIX 资产库，不可为 {@code null}
-     * @param profile 战区配置档案，不可为 {@code null}
-     * @return 解析完成的战区图块集定义，永不为 {@code null}
-     * @throws IOException 解析 INI 内容时发生 I/O 错误
-     * @throws IllegalStateException 当候选战区图块集 INI 条目均缺失时抛出
-     */
-    private static TheaterTilesets loadTilesets(RetailMixLibrary library, TheaterProfile profile)
-            throws IOException {
+    /** 按战区配置从零售 MIX 资产库加载并解析战区图块集 INI 定义。 */
+    private static RetailTheaterTileset loadTilesets(
+            RetailMixLibrary library,
+            RetailTheaterProfile profile,
+            RetailContentProvider provider) {
         RetailMixLibrary.LocatedEntry entry = null;
         List<String> candidates = profile.iniCandidates();
         AssetFormatException last = null;
@@ -476,38 +360,19 @@ final class RetailTerrainAssembler {
                             + " 地图",
                     last);
         }
-        IniDocument document =
-                IniParser.parse(
-                        new StringReader(
-                                new String(
-                                        entry.bytes().toByteArray(), StandardCharsets.ISO_8859_1)));
-        return TheaterTilesets.parse(profile, document);
+        return provider.parseTheaterTileset(profile, entry.bytes());
     }
 
-    /**
-     * 从地图文档的 {@code [IsoMapPack5]} 节解码全部原始等距地形单元格记录。
-     *
-     * @param document 已解析的地图文档，不可为 {@code null}
-     * @return 解码得到的等距地形单元记录列表，永不为 {@code null}
-     */
-    private static List<IsoMapCell> decodeIsoMapPack5(MapDocument document) {
-        NumberedPayload iso =
-                numberedKeys(document.isoMapPack5(), document.sourceLabel() + " 的 IsoMapPack5");
+    /** 从地图规格的 {@code [IsoMapPack5]} 载荷解码全部原始等距地形单元格记录。 */
+    private static List<IsoMapCell> decodeIsoMapPack5(RetailMapSpec document) {
+        RetailMapSpec.NumberedChunks iso = document.isoMapPack5();
         return IsoMapPack5.decode(iso.numbers(), iso.payloads());
     }
 
-    /**
-     * 将等距单元格记录光栅化映射到地图全尺寸矩形地形栅格中。
-     *
-     * @param document 已解析的地图文档，不可为 {@code null}
-     * @param tilesets 已解析的战区图块集定义，不可为 {@code null}
-     * @param records 解码得到的等距地形单元记录列表，不可为 {@code null}
-     * @return 填充完成的矩形地形视觉与阻挡栅格，永不为 {@code null}
-     * @throws IllegalStateException 当地图内没有任何有效等距单元格落入矩形边界时抛出
-     */
+    /** 将等距单元格记录光栅化映射到地图全尺寸矩形地形栅格中。 */
     private static ScenarioPadSelector.TerrainGrid rasterize(
-            MapDocument document, TheaterTilesets tilesets, List<IsoMapCell> records) {
-        MapSize size = document.size();
+            RetailMapSpec document, RetailTheaterTileset tilesets, List<IsoMapCell> records) {
+        RetailMapBounds size = document.size();
         ScenarioPadSelector.CellVisual[][] cells =
                 new ScenarioPadSelector.CellVisual[size.height()][size.width()];
         ScenarioPadSelector.CellVisual clear = ScenarioPadSelector.defaultClearVisual(tilesets);
@@ -519,12 +384,12 @@ final class RetailTerrainAssembler {
         int filled = 0;
         for (int i = 0; i < records.size(); i++) {
             IsoMapCell record = records.get(i);
-            Optional<IsoCoordinates.CellIndex> index =
-                    IsoCoordinates.toRect(record.isoX(), record.isoY(), size);
+            Optional<RetailIsoCoords.CellIndex> index =
+                    RetailIsoCoords.toRect(record.isoX(), record.isoY(), size);
             if (index.isEmpty()) {
                 continue;
             }
-            IsoCoordinates.CellIndex cell = index.get();
+            RetailIsoCoords.CellIndex cell = index.get();
             cells[cell.cellY()][cell.cellX()] = resolveVisual(tilesets, record);
             filled++;
         }
@@ -534,23 +399,18 @@ final class RetailTerrainAssembler {
         return new ScenarioPadSelector.TerrainGrid(size, cells);
     }
 
-    /**
-     * 将单个 {@link IsoMapCell} 解码记录解析为单元格视觉与阻挡属性。
-     *
-     * @param tilesets 已解析的战区图块集定义，不可为 {@code null}
-     * @param record 等距地图单元格记录，不可为 {@code null}
-     * @return 解析得到的单元格视觉信息，永不为 {@code null}
-     */
+    /** 将单个 {@link IsoMapCell} 解码记录解析为单元格视觉与阻挡属性。 */
     private static ScenarioPadSelector.CellVisual resolveVisual(
-            TheaterTilesets tilesets, IsoMapCell record) {
+            RetailTheaterTileset tilesets, IsoMapCell record) {
         if (record.tileNumber() < 0 || record.tileNumber() == 0xFFFF) {
             return ScenarioPadSelector.clearVisual(tilesets, record.height(), record.subTile());
         }
-        Optional<TheaterTilesets.ResolvedTile> resolved = tilesets.resolve(record.tileNumber());
+        Optional<RetailTheaterTileset.ResolvedTile> resolved =
+                tilesets.resolve(record.tileNumber());
         if (resolved.isEmpty()) {
             return ScenarioPadSelector.CellVisual.missing(record.height());
         }
-        TheaterTilesets.ResolvedTile tile = resolved.get();
+        RetailTheaterTileset.ResolvedTile tile = resolved.get();
         return new ScenarioPadSelector.CellVisual(
                 tile.entryName(),
                 tile.setIndex(),
@@ -559,32 +419,22 @@ final class RetailTerrainAssembler {
                 record.height());
     }
 
-    /**
-     * 按使用集合与战区自动平铺需求加载并注册全部 TMP 地形模板及其字母变体。
-     *
-     * @param library 零售 MIX 资产库，不可为 {@code null}
-     * @param assets 目标资产构建器，不可为 {@code null}
-     * @param used 主图层单元格实际引用的模板名称集合，不可为 {@code null}
-     * @param profile 战区配置档案，不可为 {@code null}
-     * @param tilesets 已解析的战区图块集定义，不可为 {@code null}
-     * @param templates 用于存放已解析 TMP 文件的映射表，不可为 {@code null}
-     * @return 成功加载的模板条目名称不可变列表，永不为 {@code null}
-     */
+    /** 按使用集合与战区自动平铺需求加载并注册全部 TMP 地形模板及其字母变体。 */
     private static List<String> registerTemplates(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
             Set<String> used,
-            TheaterProfile profile,
-            TheaterTilesets tilesets,
+            RetailTheaterProfile profile,
+            RetailTheaterTileset tilesets,
             Map<String, TmpFile> templates) {
         LinkedHashSet<String> required = new LinkedHashSet<>(used);
-        required.addAll(TerrainLatResolver.requiredTemplates(tilesets));
+        required.addAll(tilesets.requiredLatTemplates());
         required.add("clear01" + profile.tileSuffix());
         List<String> loaded = new ArrayList<>();
         for (String name : required) {
             loadTemplate(library, assets, templates, loaded, name, used.contains(name));
             for (char letter = 'a'; letter <= 'z'; letter++) {
-                String variant = TileVariantLattice.lettered(name, letter);
+                String variant = tilesets.letteredVariant(name, letter);
                 if (!loadTemplate(library, assets, templates, loaded, variant, false)) {
                     break;
                 }
@@ -593,18 +443,7 @@ final class RetailTerrainAssembler {
         return List.copyOf(loaded);
     }
 
-    /**
-     * 若指定名称的 TMP 模板尚未缓存，则从 MIX 资产库查找、解析并注册。
-     *
-     * @param library 零售 MIX 资产库，不可为 {@code null}
-     * @param assets 目标资产构建器，不可为 {@code null}
-     * @param templates 已加载模板查找表，不可为 {@code null}
-     * @param loaded 新加载条目名收集列表，不可为 {@code null}
-     * @param name TMP 模板文件名，不可为 {@code null}
-     * @param required 是否为地图必需模板（缺失时抛出异常）
-     * @return 若最终已加载并可用则返回 {@code true}
-     * @throws IllegalStateException 当 {@code required} 为 {@code true} 且 MIX 中找不到模板时抛出
-     */
+    /** 若指定名称的 TMP 模板尚未缓存，则从 MIX 资产库查找、解析并注册。 */
     private static boolean loadTemplate(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -629,23 +468,16 @@ final class RetailTerrainAssembler {
         return true;
     }
 
-    /**
-     * 收集所有落在等距奇偶半格位置且具备有效模板条目的地形单元格。
-     *
-     * @param document 已解析的地图文档，不可为 {@code null}
-     * @param tilesets 已解析的战区图块集定义，不可为 {@code null}
-     * @param records 解码得到的等距地形单元记录列表，不可为 {@code null}
-     * @return 半格单元格记录列表，永不为 {@code null}
-     */
+    /** 收集所有落在等距奇偶半格位置且具备有效模板条目的地形单元格。 */
     private static List<HalfCell> collectHalfCells(
-            MapDocument document, TheaterTilesets tilesets, List<IsoMapCell> records) {
-        MapSize size = document.size();
+            RetailMapSpec document, RetailTheaterTileset tilesets, List<IsoMapCell> records) {
+        RetailMapBounds size = document.size();
         List<HalfCell> halves = new ArrayList<>();
         for (int i = 0; i < records.size(); i++) {
             IsoMapCell record = records.get(i);
-            int rawX = IsoCoordinates.rawX(record.isoX(), record.isoY(), size);
-            int rawY = IsoCoordinates.rawY(record.isoX(), record.isoY(), size);
-            if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
+            int rawX = RetailIsoCoords.rawX(record.isoX(), record.isoY(), size);
+            int rawY = RetailIsoCoords.rawY(record.isoX(), record.isoY(), size);
+            if (!RetailIsoCoords.rawInRange(rawX, rawY, size)) {
                 continue;
             }
             if ((rawX & 1) == 0 && (rawY & 1) == 0) {
@@ -655,28 +487,16 @@ final class RetailTerrainAssembler {
             if (visual.entryName() == null) {
                 continue;
             }
-            float worldX = IsoCoordinates.worldXFromRaw(rawX, rawY);
-            float worldY = IsoCoordinates.worldYFromRaw(rawX, rawY);
+            float worldX = RetailIsoCoords.worldXFromRaw(rawX, rawY);
+            float worldY = RetailIsoCoords.worldYFromRaw(rawX, rawY);
             halves.add(new HalfCell(rawX, rawY, worldX, worldY, visual));
         }
         return halves;
     }
 
-    /**
-     * 将整数格与奇偶半格地形记录统一合并到两倍分辨率的精细层网格中。
-     *
-     * @param size 地图尺寸描述符，不可为 {@code null}
-     * @param placements 已光栅化的整数网格放置二维数组，不可为 {@code null}
-     * @param setIndex 整数网格图块集编号二维数组，不可为 {@code null}
-     * @param entryName 整数网格模板条目名二维数组，不可为 {@code null}
-     * @param subTiles 整数网格子图块编号二维数组，不可为 {@code null}
-     * @param heightLevel 整数网格高度层二维数组，不可为 {@code null}
-     * @param halves 提取出的奇偶半格地形记录列表，不可为 {@code null}
-     * @param templates 已加载的 TMP 地形模板查找表，不可为 {@code null}
-     * @return 构建完成的精细层地形单元格二维数组，永不为 {@code null}
-     */
-    private static TerrainLatCell[][] buildFineLayer(
-            MapSize size,
+    /** 将整数格与奇偶半格地形记录统一合并到两倍分辨率的精细层网格中。 */
+    private static RetailLatCell[][] buildFineLayer(
+            RetailMapBounds size,
             CellPlacement[][] placements,
             int[][] setIndex,
             String[][] entryName,
@@ -684,9 +504,9 @@ final class RetailTerrainAssembler {
             int[][] heightLevel,
             List<HalfCell> halves,
             Map<String, TmpFile> templates) {
-        int rawWidth = IsoCoordinates.rawWidth(size);
-        int rawHeight = IsoCoordinates.rawHeight(size);
-        TerrainLatCell[][] fine = new TerrainLatCell[rawHeight][rawWidth];
+        int rawWidth = RetailIsoCoords.rawWidth(size);
+        int rawHeight = RetailIsoCoords.rawHeight(size);
+        RetailLatCell[][] fine = new RetailLatCell[rawHeight][rawWidth];
         for (int y = 0; y < size.height(); y++) {
             for (int x = 0; x < size.width(); x++) {
                 if (placements[y][x] == null) {
@@ -694,15 +514,15 @@ final class RetailTerrainAssembler {
                 }
                 int rawX = (x - size.originX()) * 2;
                 int rawY = (y - size.originY()) * 2;
-                if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
+                if (!RetailIsoCoords.rawInRange(rawX, rawY, size)) {
                     continue;
                 }
                 int column = placements[y][x].tileColumn();
                 int row = placements[y][x].tileRow();
                 fine[rawY][rawX] =
-                        new TerrainLatCell(
-                                IsoCoordinates.worldXFromRaw(rawX, rawY),
-                                IsoCoordinates.worldYFromRaw(rawX, rawY),
+                        new RetailLatCell(
+                                RetailIsoCoords.worldXFromRaw(rawX, rawY),
+                                RetailIsoCoords.worldYFromRaw(rawX, rawY),
                                 setIndex[y][x],
                                 entryName[y][x],
                                 subTiles[y][x],
@@ -732,7 +552,7 @@ final class RetailTerrainAssembler {
                 }
             }
             fine[half.rawY()][half.rawX()] =
-                    new TerrainLatCell(
+                    new RetailLatCell(
                             half.worldX(),
                             half.worldY(),
                             half.visual().setIndex(),
@@ -745,21 +565,13 @@ final class RetailTerrainAssembler {
         return fine;
     }
 
-    /**
-     * 对精细层网格中未覆盖到的合法坐标位置填充默认空地单元格。
-     *
-     * @param fine 精细层地形单元格二维数组，不可为 {@code null}
-     * @param size 地图尺寸描述符，不可为 {@code null}
-     * @param tilesets 已解析的战区图块集定义，不可为 {@code null}
-     * @param templates 已加载的 TMP 地形模板查找表，不可为 {@code null}
-     * @throws IllegalStateException 当战区默认空地图块缺失或未成功注册时抛出
-     */
+    /** 对精细层网格中未覆盖到的合法坐标位置填充默认空地单元格。 */
     private static void fillFineHoles(
-            TerrainLatCell[][] fine,
-            MapSize size,
-            TheaterTilesets tilesets,
+            RetailLatCell[][] fine,
+            RetailMapBounds size,
+            RetailTheaterTileset tilesets,
             Map<String, TmpFile> templates) {
-        TheaterTilesets.ResolvedTile clear =
+        RetailTheaterTileset.ResolvedTile clear =
                 tilesets.defaultClearTile()
                         .orElseThrow(() -> new IllegalStateException("剧场图块表缺少线性编号 0 的缺省空地图块"));
         TmpFile tmp = templates.get(clear.entryName());
@@ -768,17 +580,17 @@ final class RetailTerrainAssembler {
         }
         for (int rawY = 0; rawY < fine.length; rawY++) {
             for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
-                if (!IsoCoordinates.rawInRange(rawX, rawY, size)) {
+                if (!RetailIsoCoords.rawInRange(rawX, rawY, size)) {
                     continue;
                 }
-                TerrainLatCell existing = fine[rawY][rawX];
+                RetailLatCell existing = fine[rawY][rawX];
                 if (existing != null && existing.entryName() != null) {
                     continue;
                 }
                 fine[rawY][rawX] =
-                        new TerrainLatCell(
-                                IsoCoordinates.worldXFromRaw(rawX, rawY),
-                                IsoCoordinates.worldYFromRaw(rawX, rawY),
+                        new RetailLatCell(
+                                RetailIsoCoords.worldXFromRaw(rawX, rawY),
+                                RetailIsoCoords.worldYFromRaw(rawX, rawY),
                                 clear.setIndex(),
                                 clear.entryName(),
                                 0,
@@ -789,22 +601,10 @@ final class RetailTerrainAssembler {
         }
     }
 
-    /**
-     * 将经过 LAT 边缘过渡处理后的精细层数据写回整数格数组并收集奇偶半格摆放项。
-     *
-     * @param size 地图尺寸描述符，不可为 {@code null}
-     * @param fine 处理完成后的精细层地形单元格二维数组，不可为 {@code null}
-     * @param placements 输出整数网格放置二维数组，不可为 {@code null}
-     * @param setIndex 输出整数网格图块集编号二维数组，不可为 {@code null}
-     * @param entryName 输出整数网格模板条目名二维数组，不可为 {@code null}
-     * @param subTiles 输出整数网格子图块编号二维数组，不可为 {@code null}
-     * @param heightLevel 输出整数网格高度层二维数组，不可为 {@code null}
-     * @param terrainPalette 地形调色盘资产标识，不可为 {@code null}
-     * @return 所有奇偶半格地形放置项列表，永不为 {@code null}
-     */
+    /** 将经过 LAT 边缘过渡处理后的精细层数据写回整数格数组并收集奇偶半格摆放项。 */
     private static List<CellPlacement> writeFineLayer(
-            MapSize size,
-            TerrainLatCell[][] fine,
+            RetailMapBounds size,
+            RetailLatCell[][] fine,
             CellPlacement[][] placements,
             int[][] setIndex,
             String[][] entryName,
@@ -814,7 +614,7 @@ final class RetailTerrainAssembler {
         List<CellPlacement> halves = new ArrayList<>();
         for (int rawY = 0; rawY < fine.length; rawY++) {
             for (int rawX = 0; rawX < fine[rawY].length; rawX++) {
-                TerrainLatCell cell = fine[rawY][rawX];
+                RetailLatCell cell = fine[rawY][rawX];
                 if (cell == null || cell.entryName() == null) {
                     continue;
                 }
@@ -846,27 +646,16 @@ final class RetailTerrainAssembler {
         return halves;
     }
 
-    /**
-     * 对整数网格中依然缺失放置项的单元格统一填补默认空地模板。
-     *
-     * @param placements 输出整数网格放置二维数组，不可为 {@code null}
-     * @param setIndex 输出整数网格图块集编号二维数组，不可为 {@code null}
-     * @param entryName 输出整数网格模板条目名二维数组，不可为 {@code null}
-     * @param templates 已加载的 TMP 地形模板查找表，不可为 {@code null}
-     * @param tilesets 已解析的战区图块集定义，不可为 {@code null}
-     * @param grid 全图地形视觉与阻挡栅格，不可为 {@code null}
-     * @param terrainPalette 地形调色盘资产标识，不可为 {@code null}
-     * @throws IllegalStateException 当战区默认空地图块缺失或未成功注册时抛出
-     */
+    /** 对整数网格中依然缺失放置项的单元格统一填补默认空地模板。 */
     private static void holeFill(
             CellPlacement[][] placements,
             int[][] setIndex,
             String[][] entryName,
             Map<String, TmpFile> templates,
-            TheaterTilesets tilesets,
+            RetailTheaterTileset tilesets,
             ScenarioPadSelector.TerrainGrid grid,
             AssetId terrainPalette) {
-        TheaterTilesets.ResolvedTile clear =
+        RetailTheaterTileset.ResolvedTile clear =
                 tilesets.defaultClearTile()
                         .orElseThrow(() -> new IllegalStateException("剧场图块表缺少线性编号 0 的缺省空地图块"));
         TmpFile tmp = templates.get(clear.entryName());

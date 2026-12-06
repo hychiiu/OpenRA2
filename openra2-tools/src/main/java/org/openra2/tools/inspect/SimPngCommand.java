@@ -12,6 +12,8 @@ import java.util.OptionalInt;
 import org.openra2.assets.AssetFormatException;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.retail.RetailPaths;
+import org.openra2.client.retail.RetailMapLoader;
+import org.openra2.client.retail.RetailMapSession;
 import org.openra2.client.ui.RetailUiAssets;
 import org.openra2.client.ui.SidebarSkin;
 import org.openra2.client.ui.SnapshotUserInterface;

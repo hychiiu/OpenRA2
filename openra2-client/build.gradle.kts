@@ -24,6 +24,7 @@ tasks.named<JavaExec>("run") {
 
 dependencies {
     implementation(project(":openra2-core"))
+    implementation(project(":openra2-assets"))
     implementation(project(":openra2-mod"))
     implementation(project(":openra2-simulation"))
     implementation(project(":openra2-renderer"))

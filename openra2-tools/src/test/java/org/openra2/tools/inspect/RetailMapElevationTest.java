@@ -17,6 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.retail.RetailPaths;
 import org.openra2.assets.shp.ShpSprite;
+import org.openra2.client.retail.RetailMapLoader;
+import org.openra2.client.retail.RetailMapSession;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.ScreenPoint;
