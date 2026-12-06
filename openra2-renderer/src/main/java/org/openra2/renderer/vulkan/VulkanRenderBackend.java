@@ -819,6 +819,38 @@ public final class VulkanRenderBackend implements RenderBackend {
     }
 
     @Override
+    public void setScissor(int x, int y, int scissorWidth, int scissorHeight) {
+        ensureOpen();
+        ensureFrame("设置裁剪矩形");
+        if (x < 0
+                || y < 0
+                || scissorWidth <= 0
+                || scissorHeight <= 0
+                || (long) x + scissorWidth > width
+                || (long) y + scissorHeight > height) {
+            throw new IllegalArgumentException(
+                    "裁剪矩形超出画布 "
+                            + width
+                            + "x"
+                            + height
+                            + ": ("
+                            + x
+                            + ","
+                            + y
+                            + ") "
+                            + scissorWidth
+                            + "x"
+                            + scissorHeight);
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
+            scissor.offset().set(x, y);
+            scissor.extent().set(scissorWidth, scissorHeight);
+            vkCmdSetScissor(activeSlot.commandBuffer(), 0, scissor);
+        }
+    }
+
+    @Override
     public void bindSampledImages(List<GpuImage> images) {
         Objects.requireNonNull(images, "images");
         ensureOpen();

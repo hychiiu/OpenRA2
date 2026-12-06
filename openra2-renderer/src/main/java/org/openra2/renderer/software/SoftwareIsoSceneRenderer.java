@@ -6,6 +6,7 @@ import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.scene.ArgbImage;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoSceneRenderer;
+import org.openra2.renderer.scene.OverlayRenderPass;
 import org.openra2.renderer.scene.PagedIndexAtlas;
 import org.openra2.renderer.scene.PagedSpriteBatch;
 import org.openra2.renderer.scene.PaletteTable;
@@ -41,6 +42,45 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
     }
 
     /**
+     * 先按 {@code worldViewportWidth} 水平裁剪并以像素级深度缓冲栅格化等距世界，再关闭深度测试在全画布叠画 UI/HUD 通道，保持与 {@link
+     * org.openra2.renderer.scene.GpuSceneRenderer#render(IsoRenderRequest, OverlayRenderPass, int)}
+     * 一致。
+     *
+     * @param worldRequest 等距世界渲染请求，不得为 {@code null}
+     * @param overlay 屏幕界面/HUD 叠加通道，不得为 {@code null}
+     * @param worldViewportWidth 世界视口右缘裁剪宽度（像素），必须位于 {@code [1, worldRequest.width()]}
+     * @return 合成后的画布，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若 {@code worldViewportWidth} 超出画布范围
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public ArgbImage renderWithOverlay(
+            IsoRenderRequest worldRequest, OverlayRenderPass overlay, int worldViewportWidth) {
+        Objects.requireNonNull(worldRequest, "worldRequest");
+        Objects.requireNonNull(overlay, "overlay");
+        ensureOpen();
+        if (worldViewportWidth <= 0 || worldViewportWidth > worldRequest.width()) {
+            throw new IllegalArgumentException(
+                    "世界视口裁剪宽度必须位于 [1, " + worldRequest.width() + "]: " + worldViewportWidth);
+        }
+        ArgbImage image =
+                new ArgbImage(
+                        worldRequest.width(), worldRequest.height(), worldRequest.backgroundArgb());
+        if (worldRequest.plan().terrainCount() > 0 || worldRequest.plan().spriteCount() > 0) {
+            SpriteBatch worldBatch =
+                    SpriteBatch.pack(
+                            worldRequest.plan(), worldRequest.assets(), worldRequest.zoom());
+            blitBatch(image, worldBatch, true, worldViewportWidth);
+        }
+        if (!overlay.isEmpty()) {
+            SpriteBatch overlayBatch =
+                    SpriteBatch.pack(overlay.plan(), overlay.assets(), overlay.zoom());
+            blitBatch(image, overlayBatch, false, image.width());
+        }
+        return image;
+    }
+
+    /**
      * 把已经打包好的精灵批按深度缓冲与混合模式栅格化到画布。公开此方法是为了让测试能直接验证批数据，而不再经过绘制计划。
      *
      * @param batch 精灵批，不得为 {@code null}
@@ -56,7 +96,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         Objects.requireNonNull(batch, "batch");
         ensureOpen();
         ArgbImage image = new ArgbImage(width, height, backgroundArgb);
-        blitBatch(image, batch, true);
+        blitBatch(image, batch, true, width);
         return image;
     }
 
@@ -97,7 +137,15 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
             byte[] pageDepths = atlas.pageDepthOffsetsCopy(run.pageIndex());
             for (int i = 0; i < run.instanceCount(); i++) {
                 SpriteInstance instance = batch.instances().get(run.firstInstance() + i);
-                blit(image, instance, pageAtlas, pageDepths, pageWidth, paletteRgba, depthBuffer);
+                blit(
+                        image,
+                        instance,
+                        pageAtlas,
+                        pageDepths,
+                        pageWidth,
+                        paletteRgba,
+                        depthBuffer,
+                        width);
             }
         }
         return image;
@@ -123,7 +171,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
             return;
         }
         SpriteBatch batch = SpriteBatch.pack(plan, assets, 1.0f);
-        blitBatch(image, batch, false);
+        blitBatch(image, batch, false, image.width());
     }
 
     /**
@@ -132,8 +180,9 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
      * @param image 画布
      * @param batch 精灵批
      * @param depthTest 是否启用像素级深度缓冲
+     * @param clipWidth 水平裁剪宽度（像素，不包含）
      */
-    private void blitBatch(ArgbImage image, SpriteBatch batch, boolean depthTest) {
+    private void blitBatch(ArgbImage image, SpriteBatch batch, boolean depthTest, int clipWidth) {
         PaletteTable palettes = batch.palettes();
         byte[] paletteRgba = palettes.rgbaCopy();
         byte[] atlas = batch.atlas().indicesCopy();
@@ -141,7 +190,15 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         int atlasWidth = batch.atlas().width();
         float[] depthBuffer = depthTest ? createDepthBuffer(image.width(), image.height()) : null;
         for (SpriteInstance instance : batch.instances()) {
-            blit(image, instance, atlas, depthOffsets, atlasWidth, paletteRgba, depthBuffer);
+            blit(
+                    image,
+                    instance,
+                    atlas,
+                    depthOffsets,
+                    atlasWidth,
+                    paletteRgba,
+                    depthBuffer,
+                    clipWidth);
         }
     }
 
@@ -161,7 +218,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
     }
 
     /**
-     * 用最近邻把一个实例按深度测试和混合模式画到画布上。
+     * 用最近邻把一个实例按深度测试、水平裁剪和混合模式画到画布上。
      *
      * @param image 画布
      * @param instance 实例
@@ -170,6 +227,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
      * @param atlasWidth 图集宽度
      * @param paletteRgba 调色盘表
      * @param depthBuffer 可空深度缓冲，非空时启用 {@code <=} 测试并在不透明模式写入
+     * @param clipWidth 水平裁剪上限（不包含）
      */
     private static void blit(
             ArgbImage image,
@@ -178,9 +236,11 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
             byte[] depthOffsets,
             int atlasWidth,
             byte[] paletteRgba,
-            float[] depthBuffer) {
+            float[] depthBuffer,
+            int clipWidth) {
         int imageWidth = image.width();
         int imageHeight = image.height();
+        int maxDestX = Math.min(imageWidth, clipWidth);
         int destX = Math.round(instance.destX());
         int destY = Math.round(instance.destY());
         int destWidth = Math.max(1, Math.round(instance.destWidth()));
@@ -197,7 +257,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
             int srcY = y * srcHeight / destHeight;
             for (int x = 0; x < destWidth; x++) {
                 int px = destX + x;
-                if (px < 0 || px >= imageWidth) {
+                if (px < 0 || px >= maxDestX) {
                     continue;
                 }
                 int srcX = x * srcWidth / destWidth;

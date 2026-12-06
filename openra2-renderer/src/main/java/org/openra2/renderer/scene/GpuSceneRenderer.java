@@ -41,6 +41,7 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
     private final RenderBackend backend;
     private final String backendName;
     private final EnumMap<BlendMode, GpuPipeline> pipelines = new EnumMap<>(BlendMode.class);
+    private final EnumMap<BlendMode, GpuPipeline> overlayPipelines = new EnumMap<>(BlendMode.class);
     private final GpuBuffer vertexBuffer;
     private final GpuBuffer indexBuffer;
     private final PagedIndexAtlas atlas;
@@ -119,6 +120,17 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
                                 mode.writesDepth());
                 this.pipelines.put(mode, backend.createPipeline(descriptor));
             }
+            for (BlendMode mode : BlendMode.values()) {
+                PipelineDescriptor overlayDescriptor =
+                        new PipelineDescriptor(
+                                "palette-overlay-" + mode.name().toLowerCase(Locale.ROOT),
+                                VERTEX_SHADER,
+                                FRAGMENT_SHADER,
+                                mode,
+                                false,
+                                false);
+                this.overlayPipelines.put(mode, backend.createPipeline(overlayDescriptor));
+            }
             this.vertexBuffer =
                     backend.createBuffer(
                             new BufferDescriptor(8L * Float.BYTES, BufferUsage.VERTEX));
@@ -130,6 +142,10 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
                 created.close();
             }
             pipelines.clear();
+            for (GpuPipeline created : overlayPipelines.values()) {
+                created.close();
+            }
+            overlayPipelines.clear();
             throw exception;
         }
     }
@@ -144,7 +160,25 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
     public void present(IsoRenderRequest request) {
         Objects.requireNonNull(request, "request");
         ensureOpen();
-        submitFrame(request);
+        submitFrame(request, null, request.width());
+    }
+
+    /**
+     * 在同一次零读回帧提交中先以裁剪视口与深度缓冲绘制等距世界，再关闭深度测试在全画布叠画 UI/HUD 通道。
+     *
+     * @param worldRequest 等距世界渲染请求，不得为 {@code null}
+     * @param overlay 屏幕界面/HUD 叠加通道，不得为 {@code null}
+     * @param worldViewportWidth 世界视口右缘裁剪宽度（像素），必须位于 {@code [1, worldRequest.width()]}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若 {@code worldViewportWidth} 超出画布范围
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public void present(
+            IsoRenderRequest worldRequest, OverlayRenderPass overlay, int worldViewportWidth) {
+        Objects.requireNonNull(worldRequest, "worldRequest");
+        Objects.requireNonNull(overlay, "overlay");
+        ensureOpen();
+        submitFrame(worldRequest, overlay, worldViewportWidth);
     }
 
     @Override
@@ -154,9 +188,36 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
         if (!backend.supportsReadback()) {
             throw new IllegalStateException("当前渲染后端处于零回读窗口呈现模式，请调用 present(IsoRenderRequest)");
         }
-        submitFrame(request);
+        submitFrame(request, null, request.width());
         return ArgbImage.fromRgba(
                 request.width(), request.height(), backend.readColorPixels().toByteArray());
+    }
+
+    /**
+     * 在离屏可读回模式中同帧绘制裁剪后的等距世界与全屏 UI/HUD 叠加通道，并读回合成像素。
+     *
+     * @param worldRequest 等距世界渲染请求，不得为 {@code null}
+     * @param overlay 屏幕界面/HUD 叠加通道，不得为 {@code null}
+     * @param worldViewportWidth 世界视口右缘裁剪宽度（像素），必须位于 {@code [1, worldRequest.width()]}
+     * @return 合成后的画布，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若 {@code worldViewportWidth} 超出画布范围
+     * @throws IllegalStateException 若渲染器已经关闭或后端不支持读回
+     */
+    public ArgbImage render(
+            IsoRenderRequest worldRequest, OverlayRenderPass overlay, int worldViewportWidth) {
+        Objects.requireNonNull(worldRequest, "worldRequest");
+        Objects.requireNonNull(overlay, "overlay");
+        ensureOpen();
+        if (!backend.supportsReadback()) {
+            throw new IllegalStateException(
+                    "当前渲染后端处于零回读窗口呈现模式，请调用 present(IsoRenderRequest, OverlayRenderPass, int)");
+        }
+        submitFrame(worldRequest, overlay, worldViewportWidth);
+        return ArgbImage.fromRgba(
+                worldRequest.width(),
+                worldRequest.height(),
+                backend.readColorPixels().toByteArray());
     }
 
     @Override
@@ -254,53 +315,69 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
             modePipeline.close();
         }
         pipelines.clear();
+        for (GpuPipeline overlayPipeline : overlayPipelines.values()) {
+            overlayPipeline.close();
+        }
+        overlayPipelines.clear();
         backend.close();
         closed = true;
     }
 
     /**
-     * 完成增量纹理同步、环形实例缓冲确保并提交一帧绘制。
+     * 完成增量纹理同步、环形实例缓冲确保，并在同帧内先后提交裁剪后的世界通道与全屏界面叠加通道。
      *
-     * @param request 渲染请求
+     * @param request 等距世界渲染请求
+     * @param overlay 可空界面叠加通道
+     * @param worldViewportWidth 世界视口裁剪宽度
      */
-    private void submitFrame(IsoRenderRequest request) {
+    private void submitFrame(
+            IsoRenderRequest request, OverlayRenderPass overlay, int worldViewportWidth) {
+        if (worldViewportWidth <= 0 || worldViewportWidth > request.width()) {
+            throw new IllegalArgumentException(
+                    "世界视口裁剪宽度必须位于 [1, " + request.width() + "]: " + worldViewportWidth);
+        }
         if (request.width() != backend.width() || request.height() != backend.height()) {
             backend.resize(request.width(), request.height());
         }
-        PagedSpriteBatch batch =
+        PagedSpriteBatch worldBatch =
                 PagedSpriteBatch.pack(
                         request.plan(), request.assets(), request.zoom(), atlas, palettes);
+        PagedSpriteBatch overlayBatch =
+                overlay == null || overlay.isEmpty()
+                        ? null
+                        : PagedSpriteBatch.pack(
+                                overlay.plan(), overlay.assets(), overlay.zoom(), atlas, palettes);
         syncAtlasTextures();
         syncPaletteTexture();
-        if (!batch.isEmpty()) {
-            ensureInstanceRingBuffers(
-                    (long) batch.instanceCount() * SpriteInstance.strideInBytes());
+        int worldCount = worldBatch.instanceCount();
+        int overlayCount = overlayBatch == null ? 0 : overlayBatch.instanceCount();
+        int totalInstances = worldCount + overlayCount;
+        if (totalInstances > 0) {
+            ensureInstanceRingBuffers((long) totalInstances * SpriteInstance.strideInBytes());
         }
         int background = request.backgroundArgb();
         backend.setClearColor(
                 channel(background, 16), channel(background, 8), channel(background, 0), 1.0f);
         FrameToken frame = backend.beginFrame();
         try {
-            if (!batch.isEmpty()) {
+            if (totalInstances > 0) {
                 GpuBuffer instanceBuffer = instanceRingBuffers[frame.frameSlot()];
                 scratchInstances.clear();
-                batch.writeInstanceBytes(scratchInstances);
+                if (!worldBatch.isEmpty()) {
+                    worldBatch.writeInstanceBytes(scratchInstances);
+                }
+                if (overlayBatch != null && !overlayBatch.isEmpty()) {
+                    overlayBatch.writeInstanceBytes(scratchInstances);
+                }
                 scratchInstances.flip();
                 backend.writeBuffer(instanceBuffer, 0L, scratchInstances);
-                for (PagedSpriteBatch.DrawRun run : batch.drawRuns()) {
-                    backend.bindSampledImages(
-                            List.of(atlasPageImages.get(run.pageIndex()), paletteImage));
-                    backend.drawIndexedInstanced(
-                            new DrawIndexedCommand(
-                                    pipelines.get(run.blendMode()),
-                                    vertexBuffer,
-                                    instanceBuffer,
-                                    indexBuffer,
-                                    6,
-                                    run.instanceCount(),
-                                    0,
-                                    0,
-                                    run.firstInstance()));
+                if (!worldBatch.isEmpty()) {
+                    backend.setScissor(0, 0, worldViewportWidth, request.height());
+                    submitRuns(worldBatch, pipelines, instanceBuffer, 0);
+                }
+                if (overlayBatch != null && !overlayBatch.isEmpty()) {
+                    backend.setScissor(0, 0, request.width(), request.height());
+                    submitRuns(overlayBatch, overlayPipelines, instanceBuffer, worldCount);
                 }
             }
         } catch (RuntimeException exception) {
@@ -310,6 +387,35 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
         }
         backend.endFrame(frame);
         framesRendered++;
+    }
+
+    /**
+     * 按批内合并好的绘制段顺序绑定纹理并提交实例化绘制。
+     *
+     * @param batch 多页精灵批
+     * @param modePipelines 按混合模式映射的管线表
+     * @param instanceBuffer 当前帧槽位实例缓冲
+     * @param baseInstanceOffset 该批在合并实例缓冲中的起始下标
+     */
+    private void submitRuns(
+            PagedSpriteBatch batch,
+            EnumMap<BlendMode, GpuPipeline> modePipelines,
+            GpuBuffer instanceBuffer,
+            int baseInstanceOffset) {
+        for (PagedSpriteBatch.DrawRun run : batch.drawRuns()) {
+            backend.bindSampledImages(List.of(atlasPageImages.get(run.pageIndex()), paletteImage));
+            backend.drawIndexedInstanced(
+                    new DrawIndexedCommand(
+                            modePipelines.get(run.blendMode()),
+                            vertexBuffer,
+                            instanceBuffer,
+                            indexBuffer,
+                            6,
+                            run.instanceCount(),
+                            0,
+                            0,
+                            baseInstanceOffset + run.firstInstance()));
+        }
     }
 
     /** 懒分配新增图集页并增量上传所有包含脏行区间的 {@link ImageFormat#R8G8_UINT} 双通道图集页。 */

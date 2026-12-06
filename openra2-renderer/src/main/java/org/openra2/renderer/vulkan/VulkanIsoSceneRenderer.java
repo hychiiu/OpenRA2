@@ -8,6 +8,7 @@ import org.openra2.renderer.scene.GpuCacheStats;
 import org.openra2.renderer.scene.GpuSceneRenderer;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoSceneRenderer;
+import org.openra2.renderer.scene.OverlayRenderPass;
 
 /**
  * 基于持久化多页图集、常驻调色盘表与 {@link VulkanRenderBackend} 的 Vulkan 等距场景渲染器。
@@ -68,11 +69,48 @@ public final class VulkanIsoSceneRenderer implements IsoSceneRenderer {
         delegate.present(request);
     }
 
+    /**
+     * 以零读回方式向窗口表面呈现裁剪后的等距世界与全屏 UI/HUD 叠加通道。
+     *
+     * @param worldRequest 等距世界渲染请求，不得为 {@code null}
+     * @param overlay 屏幕界面/HUD 叠加通道，不得为 {@code null}
+     * @param worldViewportWidth 世界视口右缘裁剪宽度（像素），必须位于 {@code [1, worldRequest.width()]}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若 {@code worldViewportWidth} 超出画布范围
+     * @throws IllegalStateException 若渲染器已经关闭
+     */
+    public void present(
+            IsoRenderRequest worldRequest, OverlayRenderPass overlay, int worldViewportWidth) {
+        Objects.requireNonNull(worldRequest, "worldRequest");
+        Objects.requireNonNull(overlay, "overlay");
+        ensureOpen();
+        delegate.present(worldRequest, overlay, worldViewportWidth);
+    }
+
     @Override
     public ArgbImage render(IsoRenderRequest request) {
         Objects.requireNonNull(request, "request");
         ensureOpen();
         return delegate.render(request);
+    }
+
+    /**
+     * 在离屏可读回模式中同帧绘制裁剪后的等距世界与全屏 UI/HUD 叠加通道，并读回合成像素。
+     *
+     * @param worldRequest 等距世界渲染请求，不得为 {@code null}
+     * @param overlay 屏幕界面/HUD 叠加通道，不得为 {@code null}
+     * @param worldViewportWidth 世界视口右缘裁剪宽度（像素），必须位于 {@code [1, worldRequest.width()]}
+     * @return 合成后的画布，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws IllegalArgumentException 若 {@code worldViewportWidth} 超出画布范围
+     * @throws IllegalStateException 若渲染器已经关闭或后端不支持读回
+     */
+    public ArgbImage render(
+            IsoRenderRequest worldRequest, OverlayRenderPass overlay, int worldViewportWidth) {
+        Objects.requireNonNull(worldRequest, "worldRequest");
+        Objects.requireNonNull(overlay, "overlay");
+        ensureOpen();
+        return delegate.render(worldRequest, overlay, worldViewportWidth);
     }
 
     @Override

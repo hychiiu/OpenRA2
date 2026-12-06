@@ -1,0 +1,191 @@
+package org.openra2.client.app;
+
+import java.nio.file.Path;
+import java.util.Objects;
+
+/**
+ * 桌面实时客户端启动命令行选项。
+ *
+ * @param width 初始窗口逻辑宽度（像素），必须为正
+ * @param height 初始窗口逻辑高度（像素），必须为正
+ * @param zoom 初始摄像机缩放倍数，必须为正有限值
+ * @param mapName 可选的地图逻辑名称；为 {@code null} 时使用默认查找顺序
+ * @param retailDirectory 可选的零售游戏目录覆盖路径，可为 {@code null}
+ * @param forceSynthetic 为真时跳过零售目录探测并直接进入内置合成沙盒场景
+ * @param edgeScrollEnabled 是否启用光标靠近窗口边缘时的自动滚屏
+ * @param helpRequested 是否请求输出命令行帮助说明后退出
+ */
+public record DesktopLaunchOptions(
+        int width,
+        int height,
+        float zoom,
+        String mapName,
+        Path retailDirectory,
+        boolean forceSynthetic,
+        boolean edgeScrollEnabled,
+        boolean helpRequested) {
+
+    /** 默认初始窗口宽度。 */
+    public static final int DEFAULT_WIDTH = 1280;
+
+    /** 默认初始窗口高度。 */
+    public static final int DEFAULT_HEIGHT = 800;
+
+    /** 默认初始摄像机缩放。 */
+    public static final float DEFAULT_ZOOM = 1.0f;
+
+    /**
+     * 校验命令行启动选项。
+     *
+     * @throws IllegalArgumentException 若尺寸非正、缩放非法或地图名为空白
+     */
+    public DesktopLaunchOptions {
+        if (width <= 0 || height <= 0) {
+            throw new IllegalArgumentException("窗口尺寸必须为正: " + width + "x" + height);
+        }
+        if (!(zoom > 0.0f) || Float.isInfinite(zoom)) {
+            throw new IllegalArgumentException("初始缩放必须是正的有限值: " + zoom);
+        }
+        if (mapName != null && mapName.isBlank()) {
+            throw new IllegalArgumentException("地图名称不能为空白");
+        }
+    }
+
+    /**
+     * 返回使用默认窗口尺寸、1.0 倍缩放且开启边缘滚屏的启动选项。
+     *
+     * @return 默认启动选项，永不为 {@code null}
+     */
+    public static DesktopLaunchOptions defaults() {
+        return new DesktopLaunchOptions(
+                DEFAULT_WIDTH, DEFAULT_HEIGHT, DEFAULT_ZOOM, null, null, false, true, false);
+    }
+
+    /**
+     * 返回命令行用法帮助说明。
+     *
+     * @return 用法文本，永不为 {@code null}
+     */
+    public static String usage() {
+        return "用法: openra2-client [--width 像素] [--height 像素] [--zoom 倍率] "
+                + "[--map 地图名] [--retail-dir 目录] [--synthetic] [--no-edge-scroll] [--help]";
+    }
+
+    /**
+     * 解析桌面客户端命令行参数。
+     *
+     * @param args 命令行参数数组，不得为 {@code null}
+     * @return 解析后的选项记录，永不为 {@code null}
+     * @throws NullPointerException 若 {@code args} 或其中元素为 {@code null}
+     * @throws IllegalArgumentException 若参数格式非法、缺少值或数值越界
+     */
+    public static DesktopLaunchOptions parse(String[] args) {
+        Objects.requireNonNull(args, "args");
+        int width = DEFAULT_WIDTH;
+        int height = DEFAULT_HEIGHT;
+        float zoom = DEFAULT_ZOOM;
+        String mapName = null;
+        Path retailDirectory = null;
+        boolean forceSynthetic = false;
+        boolean edgeScrollEnabled = true;
+        boolean helpRequested = false;
+
+        for (int i = 0; i < args.length; i++) {
+            String arg = Objects.requireNonNull(args[i], "args element");
+            switch (arg) {
+                case "--help", "-h" -> helpRequested = true;
+                case "--synthetic" -> forceSynthetic = true;
+                case "--no-edge-scroll" -> edgeScrollEnabled = false;
+                case "--width" -> {
+                    width = parsePositiveInt(requireValue(args, i, arg), arg);
+                    i++;
+                }
+                case "--height" -> {
+                    height = parsePositiveInt(requireValue(args, i, arg), arg);
+                    i++;
+                }
+                case "--zoom" -> {
+                    zoom = parsePositiveFloat(requireValue(args, i, arg), arg);
+                    i++;
+                }
+                case "--map" -> {
+                    mapName = requireValue(args, i, arg);
+                    i++;
+                }
+                case "--retail-dir" -> {
+                    String dir = requireValue(args, i, arg);
+                    if (dir.isBlank()) {
+                        throw new IllegalArgumentException("--retail-dir 不能为空白");
+                    }
+                    retailDirectory = Path.of(dir);
+                    i++;
+                }
+                default -> throw new IllegalArgumentException("未知参数: " + arg);
+            }
+        }
+        return new DesktopLaunchOptions(
+                width,
+                height,
+                zoom,
+                mapName,
+                retailDirectory,
+                forceSynthetic,
+                edgeScrollEnabled,
+                helpRequested);
+    }
+
+    /**
+     * 读取标志位紧随其后的值参数。
+     *
+     * @param args 参数数组
+     * @param index 当前标志下标
+     * @param flag 标志名
+     * @return 值字符串
+     */
+    private static String requireValue(String[] args, int index, String flag) {
+        if (index + 1 >= args.length) {
+            throw new IllegalArgumentException("参数 " + flag + " 缺少取值");
+        }
+        return Objects.requireNonNull(args[index + 1], "args element");
+    }
+
+    /**
+     * 解析正整数参数。
+     *
+     * @param raw 原始文本
+     * @param flag 标志名
+     * @return 正整数
+     */
+    private static int parsePositiveInt(String raw, String flag) {
+        int value;
+        try {
+            value = Integer.parseInt(raw);
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("参数 " + flag + " 需要正整数: " + raw, exception);
+        }
+        if (value <= 0) {
+            throw new IllegalArgumentException("参数 " + flag + " 必须为正: " + raw);
+        }
+        return value;
+    }
+
+    /**
+     * 解析正有限浮点数参数。
+     *
+     * @param raw 原始文本
+     * @param flag 标志名
+     * @return 正有限浮点值
+     */
+    private static float parsePositiveFloat(String raw, String flag) {
+        float value;
+        try {
+            value = Float.parseFloat(raw);
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("参数 " + flag + " 需要数值: " + raw, exception);
+        }
+        if (!(value > 0.0f) || Float.isInfinite(value)) {
+            throw new IllegalArgumentException("参数 " + flag + " 必须是正的有限值: " + raw);
+        }
+        return value;
+    }
+}

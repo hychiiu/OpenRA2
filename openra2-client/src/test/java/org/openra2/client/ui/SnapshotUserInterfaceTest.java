@@ -94,6 +94,18 @@ final class SnapshotUserInterfaceTest {
     }
 
     @Test
+    void resizeUpdatesViewportDimensionsAndSidebarLeft() {
+        SnapshotUserInterface ui = new SnapshotUserInterface(640, 480, 0, -1);
+        int expectedInitialLeft = 640 - ui.skin().width();
+        assertEquals(expectedInitialLeft, ui.sidebarLeft());
+
+        ui.resize(1280, 720);
+        assertEquals(1280, ui.width());
+        assertEquals(720, ui.height());
+        assertEquals(1280 - ui.skin().width(), ui.sidebarLeft());
+    }
+
+    @Test
     void softwareOverlayPaintsSidebarPanelColor() {
         WorldView view = producedView(5);
         int width = 320;

@@ -199,6 +199,18 @@ public interface RenderBackend extends AutoCloseable {
     void setClearColor(float red, float green, float blue, float alpha);
 
     /**
+     * 在当前活动帧内设置像素裁剪矩形 {@code [x, x + width) × [y, y + height)}，对随后的绘制生效。
+     *
+     * @param x 裁剪矩形左上角 X 坐标（像素），必须非负
+     * @param y 裁剪矩形左上角 Y 坐标（像素），必须非负
+     * @param width 裁剪宽度（像素），必须为正且不超出当前画布右缘
+     * @param height 裁剪高度（像素），必须为正且不超出当前画布下缘
+     * @throws IllegalArgumentException 若坐标或尺寸超出画布范围
+     * @throws IllegalStateException 若当前没有未结束的帧，或后端已经关闭
+     */
+    void setScissor(int x, int y, int width, int height);
+
+    /**
      * 把采样图像按列表顺序绑定到描述符集 0 的 binding 0、1、…，对随后的 {@link #drawIndexedInstanced(DrawIndexedCommand)}
      * 生效。
      *

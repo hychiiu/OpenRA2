@@ -128,4 +128,80 @@ final class SoftwareIsoSceneRendererTest {
         image.darkenPixelByHalfIfVisible(0, 2);
         assertEquals(0xFF030507, image.pixel(0, 1), "越界不得改写其他像素");
     }
+
+    @Test
+    void renderWithOverlayClipsWorldViewportAndBypassesDepthTest() {
+        AssetId worldSpriteId = AssetId.of(AssetKind.SHP, "world-box.shp");
+        AssetId uiSpriteId = AssetId.of(AssetKind.SHP, "ui-box.shp");
+        byte[] worldPixels = new byte[8 * 4];
+        byte[] uiPixels = new byte[4 * 4];
+        for (int i = 0; i < worldPixels.length; i++) {
+            worldPixels[i] = 1;
+        }
+        for (int i = 0; i < uiPixels.length; i++) {
+            uiPixels[i] = 2;
+        }
+        AssetId palId = AssetId.of(AssetKind.PAL, "overlay-clip.pal");
+        int[] reds = new int[256];
+        int[] greens = new int[256];
+        int[] blues = new int[256];
+        reds[1] = 220;
+        greens[2] = 240;
+        MemorySceneAssets assets =
+                new MemorySceneAssets.Builder()
+                        .addSprite(ShpFile.ofFrames(worldSpriteId, 8, 4, List.of(worldPixels)))
+                        .addSprite(ShpFile.ofFrames(uiSpriteId, 4, 4, List.of(uiPixels)))
+                        .addPalette(PalFile.ofRgb(palId, reds, greens, blues))
+                        .build();
+        // 世界精灵横向跨越 x=4..12，世界裁剪线在 x=8；同时在深度更浅的 z=10 处测试叠加层不会被世界深度挡住。
+        DrawPlan worldPlan =
+                DrawPlan.builder()
+                        .addSprite(
+                                new SpriteDraw(
+                                        worldSpriteId,
+                                        0,
+                                        4.0f,
+                                        4.0f,
+                                        10,
+                                        palId,
+                                        SpriteDraw.NO_FACTION_COLOR,
+                                        100.0f))
+                        .build();
+        DrawPlan overlayPlan =
+                DrawPlan.builder()
+                        .addSprite(
+                                new SpriteDraw(
+                                        uiSpriteId,
+                                        0,
+                                        5.0f,
+                                        4.0f,
+                                        0,
+                                        palId,
+                                        SpriteDraw.NO_FACTION_COLOR,
+                                        0.0f))
+                        .addSprite(
+                                new SpriteDraw(
+                                        uiSpriteId,
+                                        0,
+                                        10.0f,
+                                        4.0f,
+                                        0,
+                                        palId,
+                                        SpriteDraw.NO_FACTION_COLOR,
+                                        0.0f))
+                        .build();
+        int background = 0xFF101010;
+        try (SoftwareIsoSceneRenderer renderer = new SoftwareIsoSceneRenderer()) {
+            ArgbImage image =
+                    renderer.renderWithOverlay(
+                            new IsoRenderRequest(worldPlan, assets, 16, 12, background, 1.0f),
+                            org.openra2.renderer.scene.OverlayRenderPass.unscaled(
+                                    overlayPlan, assets),
+                            8);
+            assertEquals(0xFFDC0000, image.pixel(4, 4), "世界视口内未被界面遮挡的像素应为红色");
+            assertEquals(0xFF00F000, image.pixel(5, 4), "叠加层应忽略世界深度并覆盖世界像素");
+            assertEquals(background, image.pixel(9, 4), "世界精灵超过 worldViewportWidth=8 的部分必须被裁剪");
+            assertEquals(0xFF00F000, image.pixel(10, 4), "叠加层应能在侧边栏全画布区域正常绘制");
+        }
+    }
 }

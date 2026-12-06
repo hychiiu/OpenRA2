@@ -1,0 +1,88 @@
+package org.openra2.client.scenario;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.openra2.client.ui.SidebarSkin;
+import org.openra2.core.api.AssetId;
+import org.openra2.core.api.Rules;
+import org.openra2.core.api.WorldSpec;
+import org.openra2.renderer.scene.CellTerrainAppearance;
+import org.openra2.renderer.scene.IsoSceneBinding;
+import org.openra2.renderer.scene.SceneAssets;
+import org.openra2.renderer.scene.SpritePlacement;
+import org.openra2.sim.world.GridGameMap;
+
+/**
+ * 桌面实时客户端启动和驱动一局可玩或演示对局所需的完整只读场景装配契约。
+ *
+ * @param title 窗口展示标题，不得为 {@code null} 或空白
+ * @param mapName 地图逻辑名称，不得为 {@code null} 或空白
+ * @param theaterName 战区名称，不得为 {@code null} 或空白
+ * @param worldSpec 模拟世界规格，不得为 {@code null}
+ * @param rules 模拟规则表，不得为 {@code null}
+ * @param map 预解码网格地图；使用规格默认生成地形时可为 {@code null}
+ * @param terrainAppearance 逐格地形视觉外观；使用绑定默认模板时可为 {@code null}
+ * @param worldAssets 等距世界渲染使用的资产表，不得为 {@code null}
+ * @param uiAssets 界面与 HUD 叠加通道使用的资产表，不得为 {@code null}
+ * @param sceneBinding 实体与默认地形到精灵/图块的绑定，不得为 {@code null}
+ * @param staticMapObjects 地图上的静态物件精灵（树木、覆层、地图预放静态外观等），不得为 {@code null}
+ * @param sidebarSkin 侧边栏皮肤，不得为 {@code null}
+ * @param cameosByType 单位类型到生产图标精灵的映射，不得为 {@code null}
+ * @param focusWorldX 开局摄像机对准的世界 X 格坐标，必须是有限值
+ * @param focusWorldY 开局摄像机对准的世界 Y 格坐标，必须是有限值
+ * @param focusElevation 开局摄像机对准格的高度等级
+ * @param backgroundArgb 画布背景清除色（ARGB）
+ * @param localPlayerId 本地玩家标识，必须非负
+ */
+public record PlayableScenario(
+        String title,
+        String mapName,
+        String theaterName,
+        WorldSpec worldSpec,
+        Rules rules,
+        GridGameMap map,
+        CellTerrainAppearance terrainAppearance,
+        SceneAssets worldAssets,
+        SceneAssets uiAssets,
+        IsoSceneBinding sceneBinding,
+        List<SpritePlacement> staticMapObjects,
+        SidebarSkin sidebarSkin,
+        Map<Integer, AssetId> cameosByType,
+        float focusWorldX,
+        float focusWorldY,
+        int focusElevation,
+        int backgroundArgb,
+        int localPlayerId) {
+
+    /**
+     * 校验场景装配参数并固化只读集合视图。
+     *
+     * @throws NullPointerException 若任一必选对象或集合元素为 {@code null}
+     * @throws IllegalArgumentException 若名称空白、焦点坐标不是有限值或玩家标识为负
+     */
+    public PlayableScenario {
+        Objects.requireNonNull(title, "title");
+        Objects.requireNonNull(mapName, "mapName");
+        Objects.requireNonNull(theaterName, "theaterName");
+        Objects.requireNonNull(worldSpec, "worldSpec");
+        Objects.requireNonNull(rules, "rules");
+        Objects.requireNonNull(worldAssets, "worldAssets");
+        Objects.requireNonNull(uiAssets, "uiAssets");
+        Objects.requireNonNull(sceneBinding, "sceneBinding");
+        Objects.requireNonNull(staticMapObjects, "staticMapObjects");
+        Objects.requireNonNull(sidebarSkin, "sidebarSkin");
+        Objects.requireNonNull(cameosByType, "cameosByType");
+        if (title.isBlank() || mapName.isBlank() || theaterName.isBlank()) {
+            throw new IllegalArgumentException("场景标题、地图名和战区名称均不能为空白");
+        }
+        if (!Float.isFinite(focusWorldX) || !Float.isFinite(focusWorldY)) {
+            throw new IllegalArgumentException("开局焦点坐标必须是有限值: " + focusWorldX + "," + focusWorldY);
+        }
+        if (localPlayerId < 0) {
+            throw new IllegalArgumentException("本地玩家标识必须非负: " + localPlayerId);
+        }
+        staticMapObjects = List.copyOf(staticMapObjects);
+        cameosByType = Map.copyOf(cameosByType);
+    }
+}

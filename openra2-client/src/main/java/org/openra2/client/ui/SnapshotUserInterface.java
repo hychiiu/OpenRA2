@@ -14,8 +14,8 @@ import org.openra2.renderer.api.DrawPlan;
  */
 public final class SnapshotUserInterface implements UserInterface {
 
-    private final int width;
-    private final int height;
+    private int width;
+    private int height;
     private final int localPlayerId;
     private final SidebarSkin skin;
     private final Map<Integer, AssetId> cameosByType;
@@ -133,6 +133,21 @@ public final class SnapshotUserInterface implements UserInterface {
      */
     public void setSelectedEntityId(int selectedEntityId) {
         this.selectedEntityId = selectedEntityId;
+    }
+
+    /**
+     * 更新窗口逻辑视口尺寸，使侧边栏在窗口缩放后继续紧贴右侧。
+     *
+     * @param newWidth 新的视口宽度（像素），必须为正
+     * @param newHeight 新的视口高度（像素），必须为正
+     * @throws IllegalArgumentException 若任一尺寸非正
+     */
+    public void resize(int newWidth, int newHeight) {
+        if (newWidth <= 0 || newHeight <= 0) {
+            throw new IllegalArgumentException("视口尺寸必须为正: " + newWidth + "x" + newHeight);
+        }
+        this.width = newWidth;
+        this.height = newHeight;
     }
 
     /**

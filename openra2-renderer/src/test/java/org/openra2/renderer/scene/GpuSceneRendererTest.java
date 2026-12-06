@@ -280,13 +280,19 @@ final class GpuSceneRendererTest {
                         .addSprite(ShpFile.ofFrames(spriteId, 8, 8, List.of(pixels)))
                         .build();
         try (GpuSceneRenderer renderer = new GpuSceneRenderer(backend, "recording")) {
-            assertEquals(BlendMode.values().length, backend.createdPipelines.size());
+            assertEquals(BlendMode.values().length * 2, backend.createdPipelines.size());
             for (int i = 0; i < BlendMode.values().length; i++) {
                 BlendMode expectedMode = BlendMode.values()[i];
                 PipelineDescriptor descriptor = backend.createdPipelines.get(i);
                 assertEquals(expectedMode, descriptor.blendMode());
                 assertTrue(descriptor.depthTestEnabled());
                 assertEquals(expectedMode.writesDepth(), descriptor.depthWriteEnabled());
+
+                PipelineDescriptor overlayDescriptor =
+                        backend.createdPipelines.get(BlendMode.values().length + i);
+                assertEquals(expectedMode, overlayDescriptor.blendMode());
+                assertEquals(false, overlayDescriptor.depthTestEnabled());
+                assertEquals(false, overlayDescriptor.depthWriteEnabled());
             }
 
             DrawPlan.Builder planBuilder = DrawPlan.builder();
@@ -321,6 +327,60 @@ final class GpuSceneRendererTest {
         }
     }
 
+    @Test
+    void presentsClippedWorldAndFullWidthOverlayInSingleFrame() {
+        RecordingBackend backend = new RecordingBackend(640, 480, false, 2);
+        IsoSceneFrames.PreparedScene prepared = IsoSceneFrames.prepareDefault(640, 480, 1.0f);
+        DrawPlan overlayPlan =
+                DrawPlan.builder()
+                        .addSprite(
+                                new SpriteDraw(
+                                        SyntheticIsoScenes.SPRITE_ID,
+                                        0,
+                                        500.0f,
+                                        20.0f,
+                                        0,
+                                        SyntheticIsoScenes.PALETTE_ID,
+                                        SpriteDraw.NO_FACTION_COLOR))
+                        .build();
+        OverlayRenderPass overlay = OverlayRenderPass.unscaled(overlayPlan, prepared.assets());
+        int worldViewportWidth = 480;
+        try (GpuSceneRenderer renderer = new GpuSceneRenderer(backend, "recording")) {
+            backend.resetCounters();
+            renderer.present(prepared.request(), overlay, worldViewportWidth);
+
+            assertEquals(1, backend.bufferWrites);
+            assertEquals(2, backend.drawCalls);
+            assertEquals(
+                    List.of(
+                            new ScissorRecord(0, 0, worldViewportWidth, 480),
+                            new ScissorRecord(0, 0, 640, 480)),
+                    backend.scissors);
+            DrawIndexedCommand worldDraw = backend.drawCommands.get(0);
+            DrawIndexedCommand overlayDraw = backend.drawCommands.get(1);
+            assertTrue(worldDraw.pipeline().name().startsWith("palette-sprite-"));
+            assertTrue(overlayDraw.pipeline().name().startsWith("palette-overlay-"));
+            assertEquals(0, worldDraw.firstInstance());
+            int worldInstances = prepared.plan().terrainCount() + prepared.plan().spriteCount();
+            assertEquals(worldInstances, overlayDraw.firstInstance());
+            assertEquals(1, overlayDraw.instanceCount());
+
+            // 稳态下一帧世界与叠加层共用常驻纹理，零图集与调色盘上传。
+            backend.resetCounters();
+            renderer.present(prepared.request(), overlay, worldViewportWidth);
+            assertEquals(0, backend.imageCreations);
+            assertEquals(0, backend.imageRegionWrites);
+            assertEquals(1, backend.bufferWrites);
+
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> renderer.present(prepared.request(), overlay, 0));
+            assertThrows(
+                    IllegalArgumentException.class,
+                    () -> renderer.present(prepared.request(), overlay, 641));
+        }
+    }
+
     private static DrawPlan.Builder copyPlan(DrawPlan plan) {
         DrawPlan.Builder builder = DrawPlan.builder();
         for (TerrainDraw terrain : plan.terrain()) {
@@ -345,6 +405,8 @@ final class GpuSceneRendererTest {
     private record ImageWriteRecord(
             FakeGpuImage image, int offsetX, int offsetY, int width, int height) {}
 
+    private record ScissorRecord(int x, int y, int width, int height) {}
+
     private static final class RecordingBackend implements RenderBackend {
 
         private final boolean readback;
@@ -354,6 +416,7 @@ final class GpuSceneRendererTest {
         private final List<ImageWriteRecord> imageWriteRecords = new ArrayList<>();
         private final List<List<GpuImage>> sampledBindings = new ArrayList<>();
         private final List<DrawIndexedCommand> drawCommands = new ArrayList<>();
+        private final List<ScissorRecord> scissors = new ArrayList<>();
         private int width;
         private int height;
         private long nextSequence;
@@ -390,6 +453,7 @@ final class GpuSceneRendererTest {
             imageWriteRecords.clear();
             sampledBindings.clear();
             drawCommands.clear();
+            scissors.clear();
         }
 
         @Override
@@ -499,6 +563,19 @@ final class GpuSceneRendererTest {
 
         @Override
         public void setClearColor(float red, float green, float blue, float alpha) {}
+
+        @Override
+        public void setScissor(int x, int y, int scissorWidth, int scissorHeight) {
+            if (x < 0
+                    || y < 0
+                    || scissorWidth <= 0
+                    || scissorHeight <= 0
+                    || (long) x + scissorWidth > width
+                    || (long) y + scissorHeight > height) {
+                throw new IllegalArgumentException("scissor out of bounds");
+            }
+            scissors.add(new ScissorRecord(x, y, scissorWidth, scissorHeight));
+        }
 
         @Override
         public void bindSampledImages(List<GpuImage> images) {
