@@ -146,6 +146,13 @@ public final class IniRuleSet implements Rules {
         return Arrays.copyOf(armorTypeIds, armorTypeIds.length);
     }
 
+    /**
+     * 深拷贝并校验单位规则映射。
+     *
+     * @param source 原始单位规则映射
+     * @return 保序复制后的单位规则映射，永不为 {@code null}
+     * @throws NullPointerException 当映射中存在 {@code null} 值时抛出
+     */
     private static Map<Integer, UnitRules> copyUnits(Map<Integer, UnitRules> source) {
         LinkedHashMap<Integer, UnitRules> copy = new LinkedHashMap<>();
         for (Map.Entry<Integer, UnitRules> entry : source.entrySet()) {
@@ -154,6 +161,13 @@ public final class IniRuleSet implements Rules {
         return copy;
     }
 
+    /**
+     * 深拷贝并校验武器规则映射。
+     *
+     * @param source 原始武器规则映射
+     * @return 保序复制后的武器规则映射，永不为 {@code null}
+     * @throws NullPointerException 当映射中存在 {@code null} 值时抛出
+     */
     private static Map<Integer, WeaponRules> copyWeapons(Map<Integer, WeaponRules> source) {
         LinkedHashMap<Integer, WeaponRules> copy = new LinkedHashMap<>();
         for (Map.Entry<Integer, WeaponRules> entry : source.entrySet()) {
@@ -162,6 +176,13 @@ public final class IniRuleSet implements Rules {
         return copy;
     }
 
+    /**
+     * 深拷贝并校验护甲规则映射。
+     *
+     * @param source 原始护甲规则映射
+     * @return 保序复制后的护甲规则映射，永不为 {@code null}
+     * @throws NullPointerException 当映射中存在 {@code null} 值时抛出
+     */
     private static Map<Integer, ArmorRules> copyArmors(Map<Integer, ArmorRules> source) {
         LinkedHashMap<Integer, ArmorRules> copy = new LinkedHashMap<>();
         for (Map.Entry<Integer, ArmorRules> entry : source.entrySet()) {
@@ -170,6 +191,12 @@ public final class IniRuleSet implements Rules {
         return copy;
     }
 
+    /**
+     * 返回单位规则键集合的升序数组。
+     *
+     * @param map 单位规则映射
+     * @return 升序排列的单位标识数组，永不为 {@code null}
+     */
     private static int[] sortedIds(Map<Integer, UnitRules> map) {
         int[] ids = new int[map.size()];
         int index = 0;
@@ -180,6 +207,12 @@ public final class IniRuleSet implements Rules {
         return ids;
     }
 
+    /**
+     * 返回武器规则键集合的升序数组。
+     *
+     * @param map 武器规则映射
+     * @return 升序排列的武器标识数组，永不为 {@code null}
+     */
     private static int[] sortedIdsWeapons(Map<Integer, WeaponRules> map) {
         int[] ids = new int[map.size()];
         int index = 0;
@@ -190,6 +223,12 @@ public final class IniRuleSet implements Rules {
         return ids;
     }
 
+    /**
+     * 返回护甲规则键集合的升序数组。
+     *
+     * @param map 护甲规则映射
+     * @return 升序排列的护甲标识数组，永不为 {@code null}
+     */
     private static int[] sortedIdsArmors(Map<Integer, ArmorRules> map) {
         int[] ids = new int[map.size()];
         int index = 0;

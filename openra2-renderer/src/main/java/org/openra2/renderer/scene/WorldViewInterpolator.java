@@ -22,6 +22,7 @@ public final class WorldViewInterpolator {
     /** 默认瞬移检测阈值（单元格）：单帧位移超过该阈值时不做线性拉扯，直接落位到当前位置。 */
     public static final float DEFAULT_TELEPORT_THRESHOLD_CELLS = 4.0f;
 
+    /** 禁止实例化。 */
     private WorldViewInterpolator() {}
 
     /**
@@ -202,6 +203,14 @@ public final class WorldViewInterpolator {
         return Math.round(normalized * 256.0f / Angle.FULL_TURN) & 0xFF;
     }
 
+    /**
+     * 通过二分查找在上一帧实体的有序标识表中定位同标识实体快照。
+     *
+     * @param previous 上一 tick 的世界快照，可为 {@code null}
+     * @param previousIds 上一 tick 按升序排列的实体标识数组，可为 {@code null}
+     * @param entityId 目标实体标识
+     * @return 找到的上一 tick 实体快照；不存在或输入为空时返回 {@code null}
+     */
     private static EntityView findPreviousEntity(
             WorldView previous, int[] previousIds, int entityId) {
         if (previous == null || previousIds == null || previousIds.length == 0) {
@@ -211,6 +220,14 @@ public final class WorldViewInterpolator {
         return index >= 0 ? previous.entity(entityId) : null;
     }
 
+    /**
+     * 通过二分查找在上一帧抛射物的有序标识表中定位同标识抛射物快照。
+     *
+     * @param previous 上一 tick 的世界快照，可为 {@code null}
+     * @param previousIds 上一 tick 按升序排列的抛射物标识数组，可为 {@code null}
+     * @param projectileId 目标抛射物标识
+     * @return 找到的上一 tick 抛射物快照；不存在或输入为空时返回 {@code null}
+     */
     private static ProjectileView findPreviousProjectile(
             WorldView previous, int[] previousIds, int projectileId) {
         if (previous == null || previousIds == null || previousIds.length == 0) {
@@ -220,12 +237,24 @@ public final class WorldViewInterpolator {
         return index >= 0 ? previous.projectile(projectileId) : null;
     }
 
+    /**
+     * 校验插值系数 {@code alpha} 必须为 {@code [0, 1]} 内的有限浮点数。
+     *
+     * @param alpha 待校验的插值系数
+     * @throws IllegalArgumentException 当 {@code alpha} 非有限数或超出 {@code [0, 1]} 时抛出
+     */
     private static void requireAlpha(float alpha) {
         if (!Float.isFinite(alpha) || alpha < 0.0f || alpha > 1.0f) {
             throw new IllegalArgumentException("插值系数 alpha 必须位于 [0, 1]: " + alpha);
         }
     }
 
+    /**
+     * 校验瞬移检测阈值必须为正的有限浮点数。
+     *
+     * @param threshold 待校验的瞬移阈值（单元格）
+     * @throws IllegalArgumentException 当阈值非正或为无穷大/NaN 时抛出
+     */
     private static void requirePositiveThreshold(float threshold) {
         if (!(threshold > 0.0f) || Float.isInfinite(threshold)) {
             throw new IllegalArgumentException("瞬移阈值必须是正的有限值: " + threshold);

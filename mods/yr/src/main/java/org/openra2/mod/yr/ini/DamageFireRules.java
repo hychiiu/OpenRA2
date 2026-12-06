@@ -181,6 +181,12 @@ public final class DamageFireRules {
         return parsed.length == 2 ? parsed : new int[] {1, 1};
     }
 
+    /**
+     * 按逗号或小数点拆分原始文本片段。
+     *
+     * @param raw 待拆分的原始字符串，不可为 {@code null}
+     * @return 拆分后的字符串数组，永不为 {@code null}
+     */
     private static String[] splitCommaOrDot(String raw) {
         List<String> parts = new ArrayList<>();
         int start = 0;
@@ -195,6 +201,12 @@ public final class DamageFireRules {
         return parts.toArray(new String[0]);
     }
 
+    /**
+     * 从文本中解析前两个整数构成的二维像素坐标对。
+     *
+     * @param raw 原始像素偏移文本，不可为 {@code null}
+     * @return 长度为 2 的整数数组；格式不足两项或解析失败时返回 {@code null}
+     */
     private static int[] parsePair(String raw) {
         String[] parts = splitCommaOrDot(raw);
         List<String> numbers = new ArrayList<>();

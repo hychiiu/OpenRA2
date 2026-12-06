@@ -238,6 +238,13 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         }
     }
 
+    /**
+     * 分配并初始化填充为最远深度 {@code 1.0f} 的软件深度缓冲。
+     *
+     * @param width 画布宽度（像素）
+     * @param height 画布高度（像素）
+     * @return 初始化后的深度缓冲数组，永不为 {@code null}
+     */
     private static float[] createDepthBuffer(int width, int height) {
         float[] depth = new float[width * height];
         Arrays.fill(depth, 1.0f);

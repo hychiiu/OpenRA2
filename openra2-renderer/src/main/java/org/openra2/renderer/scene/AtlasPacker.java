@@ -21,6 +21,7 @@ public final class AtlasPacker {
     /** 图集边长上限，避免异常输入构造出过大纹理。 */
     public static final int MAX_EDGE = 4096;
 
+    /** 禁止实例化。 */
     private AtlasPacker() {}
 
     /**

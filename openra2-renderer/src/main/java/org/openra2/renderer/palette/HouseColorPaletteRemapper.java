@@ -102,6 +102,12 @@ public final class HouseColorPaletteRemapper {
         };
     }
 
+    /**
+     * 将颜色通道值裁剪到 8 位无符号范围 {@code [0, 255]}。
+     *
+     * @param value 待裁剪的通道值
+     * @return 位于 {@code [0, 255]} 内的通道值
+     */
     private static int clampChannel(int value) {
         if (value < 0) {
             return 0;
@@ -112,6 +118,12 @@ public final class HouseColorPaletteRemapper {
         return value;
     }
 
+    /**
+     * 将 6 位 VGA 调色盘通道分量线性扩展为完整的 8 位通道值。
+     *
+     * @param value 输入的 6 位亮度分量（若超出 8 位范围会先裁剪）
+     * @return 扩展后的 8 位通道值
+     */
     private static int expandSixBit(int value) {
         int clamped = clampChannel(value);
         return (clamped << 2) | (clamped >> 4);

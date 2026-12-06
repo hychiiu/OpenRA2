@@ -10,6 +10,7 @@ import org.openra2.assets.AssetFormatException;
  */
 public final class IsoDiamondLayout {
 
+    /** 禁止实例化。 */
     private IsoDiamondLayout() {}
 
     /**

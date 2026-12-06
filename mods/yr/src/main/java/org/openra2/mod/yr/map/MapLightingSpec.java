@@ -64,6 +64,14 @@ public record MapLightingSpec(
                 readDouble(audiovisual, "ExtraAircraftLight", 0.0));
     }
 
+    /**
+     * 从可选 INI 节中读取指定键的双精度浮点值。
+     *
+     * @param section 目标 INI 节容器
+     * @param key 配置键名
+     * @param fallback 键缺失、为空或格式非法时使用的默认值
+     * @return 解析得到的浮点数或回退默认值
+     */
     private static double readDouble(Optional<IniSection> section, String key, double fallback) {
         if (section.isEmpty()) {
             return fallback;

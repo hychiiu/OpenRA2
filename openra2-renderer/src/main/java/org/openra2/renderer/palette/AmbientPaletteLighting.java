@@ -33,6 +33,18 @@ public final class AmbientPaletteLighting {
     private final double extraUnitLight;
     private final double extraAircraftLight;
 
+    /**
+     * 构造不可变的地图环境光与实体加亮计算器。
+     *
+     * @param ambient 基础环境光强度
+     * @param ground 地面额外光照强度
+     * @param level 高度光照缩放系数
+     * @param red 红色通道环境光倍率
+     * @param green 绿色通道环境光倍率
+     * @param blue 蓝色通道环境光倍率
+     * @param extraUnitLight 地面单位额外亮度偏移
+     * @param extraAircraftLight 空中单位额外亮度偏移
+     */
     private AmbientPaletteLighting(
             double ambient,
             double ground,
@@ -193,6 +205,13 @@ public final class AmbientPaletteLighting {
         return PalFile.ofRgb(id, reds, greens, blues);
     }
 
+    /**
+     * 按浮点亮度倍率缩放单个 8 位颜色通道并裁剪至 {@code [0, 255]}。
+     *
+     * @param channel 原始 8 位颜色通道值
+     * @param multiplier 亮度缩放倍率
+     * @return 裁剪后的 8 位通道值
+     */
     static int scaleChannel(int channel, double multiplier) {
         int scaled = (int) (channel * multiplier);
         if (scaled < 0) {
@@ -204,6 +223,14 @@ public final class AmbientPaletteLighting {
         return scaled;
     }
 
+    /**
+     * 将双精度浮点值限制在闭区间 {@code [min, max]} 内。
+     *
+     * @param value 待裁剪的输入值
+     * @param min 允许的最小值
+     * @param max 允许的最大值
+     * @return 钳位后的双精度浮点结果
+     */
     private static double clamp(double value, double min, double max) {
         return Math.max(min, Math.min(max, value));
     }

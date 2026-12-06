@@ -224,6 +224,13 @@ public final class TerrainLatResolver {
         }
     }
 
+    /**
+     * 将指定图块集包含的所有条目名称收集到集合中。
+     *
+     * @param names 目标名称集合，不可为 {@code null}
+     * @param tilesets 战区图块集定义，不可为 {@code null}
+     * @param setIndex 图块集编号
+     */
     private static void addSet(Set<String> names, TheaterTilesets tilesets, int setIndex) {
         Optional<TheaterTilesets.TileSet> maybe = tilesets.set(setIndex);
         if (maybe.isEmpty() || maybe.get().tilesInSet() <= 0) {
@@ -235,6 +242,14 @@ public final class TerrainLatResolver {
         }
     }
 
+    /**
+     * 解析指定图块集的第一个图块条目名称，不存在时回退至默认名。
+     *
+     * @param tilesets 战区图块集定义，不可为 {@code null}
+     * @param setIndex 图块集编号
+     * @param fallback 回退条目名称，可为 {@code null}
+     * @return 解析得到的条目名称容器，永不为 {@code null}
+     */
     private static Optional<String> firstSetFile(
             TheaterTilesets tilesets, int setIndex, String fallback) {
         Optional<TheaterTilesets.ResolvedTile> first = tilesets.resolveSetFile(setIndex, 1);
@@ -244,6 +259,13 @@ public final class TerrainLatResolver {
         return Optional.ofNullable(fallback);
     }
 
+    /**
+     * 解析水面图块集的默认填充图块条目名称。
+     *
+     * @param tilesets 战区图块集定义，不可为 {@code null}
+     * @param fallback 回退条目名称，可为 {@code null}
+     * @return 解析得到的水面填充条目名称容器，永不为 {@code null}
+     */
     private static Optional<String> waterFill(TheaterTilesets tilesets, String fallback) {
         Optional<TheaterTilesets.TileSet> maybe = tilesets.set(tilesets.waterSet());
         if (maybe.isPresent()) {
@@ -259,6 +281,16 @@ public final class TerrainLatResolver {
         return Optional.ofNullable(fallback);
     }
 
+    /**
+     * 读取细网格指定位置单元格所属的图块集编号。
+     *
+     * @param fine 细网格二维数组，不可为 {@code null}
+     * @param width 细网格宽度
+     * @param height 细网格高度
+     * @param x 目标列坐标
+     * @param y 目标行坐标
+     * @return 图块集编号；越界或单元格为空时返回 {@code -1}
+     */
     private static int neighborSet(TerrainLatCell[][] fine, int width, int height, int x, int y) {
         if (x < 0 || y < 0 || x >= width || y >= height || fine[y][x] == null) {
             return -1;
@@ -266,6 +298,16 @@ public final class TerrainLatResolver {
         return fine[y][x].setIndex();
     }
 
+    /**
+     * 将单元格替换为指定图块集和序号对应的 LAT 图块。
+     *
+     * @param cell 待替换的地形单元格，不可为 {@code null}
+     * @param templates 已加载的地形模板目录，不可为 {@code null}
+     * @param tilesets 战区图块集定义，不可为 {@code null}
+     * @param set 目标图块集编号
+     * @param fileIndex 图块集内的 1 基文件序号
+     * @param updateSet 是否同步更新单元格记录的图块集编号
+     */
     private static void replaceLatCell(
             TerrainLatCell cell,
             TerrainTemplateCatalog templates,

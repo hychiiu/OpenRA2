@@ -21,6 +21,7 @@ import org.openra2.renderer.api.TerrainDraw;
  */
 public final class IsoSceneBuilder {
 
+    /** 禁止实例化。 */
     private IsoSceneBuilder() {}
 
     /**

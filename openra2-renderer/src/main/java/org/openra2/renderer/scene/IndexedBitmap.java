@@ -410,6 +410,16 @@ public final class IndexedBitmap {
         return result;
     }
 
+    /**
+     * 校验目标图集缓冲的偏移坐标、行跨度与剩余容量是否足够写入当前位图。
+     *
+     * @param destination 目标索引像素数组，不可为 {@code null}
+     * @param destinationStride 目标数组每行像素跨度
+     * @param destinationX 写入起点的横坐标（像素）
+     * @param destinationY 写入起点的纵坐标（像素）
+     * @throws NullPointerException 当 {@code destination} 为 {@code null} 时抛出
+     * @throws IllegalArgumentException 当写入区域越界或缓冲长度不足时抛出
+     */
     private void checkDestination(
             byte[] destination, int destinationStride, int destinationX, int destinationY) {
         Objects.requireNonNull(destination, "destination");
@@ -429,6 +439,12 @@ public final class IndexedBitmap {
         }
     }
 
+    /**
+     * 检查字节数组中所有元素是否全部为 {@code 0}。
+     *
+     * @param values 待检查的字节数组，不可为 {@code null}
+     * @return 若所有元素均为 {@code 0} 则返回 {@code true}
+     */
     private static boolean isAllZero(byte[] values) {
         for (int i = 0; i < values.length; i++) {
             if (values[i] != 0) {

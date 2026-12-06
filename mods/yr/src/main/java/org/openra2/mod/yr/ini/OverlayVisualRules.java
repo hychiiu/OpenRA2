@@ -236,22 +236,52 @@ public final class OverlayVisualRules {
         return typeName == null ? "" : typeName;
     }
 
+    /**
+     * 判断覆盖层编号是否属于 Riparius 矿石图块范围。
+     *
+     * @param typeId 地图覆盖层类型编号
+     * @return 若属于该矿石范围则返回 {@code true}
+     */
     private static boolean isRipariusId(int typeId) {
         return typeId >= 102 && typeId <= 121;
     }
 
+    /**
+     * 判断覆盖层编号是否属于 Cruentus 矿石图块范围。
+     *
+     * @param typeId 地图覆盖层类型编号
+     * @return 若属于该矿石范围则返回 {@code true}
+     */
     private static boolean isCruentusId(int typeId) {
         return typeId >= 27 && typeId <= 38;
     }
 
+    /**
+     * 判断覆盖层编号是否属于 Vinifera 矿石图块范围。
+     *
+     * @param typeId 地图覆盖层类型编号
+     * @return 若属于该矿石范围则返回 {@code true}
+     */
     private static boolean isViniferaId(int typeId) {
         return typeId >= 127 && typeId <= 146;
     }
 
+    /**
+     * 判断覆盖层编号是否属于 Aboreus 矿石图块范围。
+     *
+     * @param typeId 地图覆盖层类型编号
+     * @return 若属于该矿石范围则返回 {@code true}
+     */
     private static boolean isAboreusId(int typeId) {
         return typeId >= 147 && typeId <= 166;
     }
 
+    /**
+     * 将非负整数格式化为至少两位数字的十进制字符串。
+     *
+     * @param value 待格式化的非负整数
+     * @return 不足 10 时前补零的两位或多位字符串，永不为 {@code null}
+     */
     private static String twoDigits(int value) {
         return value < 10 ? "0" + value : Integer.toString(value);
     }

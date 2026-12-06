@@ -13,6 +13,7 @@ public final class IsoViewportCuller {
     /** 精灵对象默认的未缩放屏幕外边距（像素），用于覆盖大型建筑、树木与桥梁 SHP 画布及其屏幕偏移。 */
     public static final float DEFAULT_SPRITE_MARGIN_PIXELS = 256.0f;
 
+    /** 禁止实例化。 */
     private IsoViewportCuller() {}
 
     /**

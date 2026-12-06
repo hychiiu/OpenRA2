@@ -32,6 +32,7 @@ public final class IsoSceneWindow {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(IsoSceneWindow.class);
 
+    /** 禁止实例化。 */
     private IsoSceneWindow() {}
 
     /**

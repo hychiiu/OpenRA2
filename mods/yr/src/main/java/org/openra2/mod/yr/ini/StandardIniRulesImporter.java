@@ -28,6 +28,9 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
     private static final String[] BUILDING_LISTS = {"BuildingTypes"};
     private static final String DEFAULT_ARMOR = "none";
 
+    /** 构造标准原版 INI 规则导入器。 */
+    public StandardIniRulesImporter() {}
+
     @Override
     public Rules importRules(IniSource source) throws IOException {
         return importAll(source).rules();
@@ -78,6 +81,14 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
         return build(rulesDocument, artDocument, List.copyOf(loaded), List.copyOf(skipped));
     }
 
+    /**
+     * 根据文件名与包含的 INI 节推断配置文档类别。
+     *
+     * @param name 文档文件名，不可为 {@code null}
+     * @param document 已解析的 INI 文档，不可为 {@code null}
+     * @param documentCount 本次导入源中文档总数
+     * @return 判定后的文档类别，永不为 {@code null}
+     */
     static DocumentKind classify(String name, IniDocument document, int documentCount) {
         String folded = name.toLowerCase(Locale.ROOT);
         if (folded.equals("ra2md.ini")) {
@@ -102,6 +113,16 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
         return DocumentKind.SKIP;
     }
 
+    /**
+     * 基于合并后的规则与美术文档构建不可变规则集合与美术目录。
+     *
+     * @param rulesDocument 合并后的规则 INI 文档，不可为 {@code null}
+     * @param artDocument 合并后的美术 INI 文档，不可为 {@code null}
+     * @param loaded 本次成功加载的 INI 文件名列表，不可为 {@code null}
+     * @param skipped 被跳过未参与解析的 INI 文件名列表，不可为 {@code null}
+     * @return 封装完整规则、美术目录与加载清单的导入结果，永不为 {@code null}
+     * @throws IllegalArgumentException 当规则文档缺少可用单位或建筑类型定义时抛出
+     */
     private static ImportedIniContent build(
             IniDocument rulesDocument,
             IniDocument artDocument,
@@ -161,6 +182,12 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
         return new ImportedIniContent(rules, new ArtCatalog(artEntries), loaded, skipped);
     }
 
+    /**
+     * 从规则文档的 {@code [General]} 节读取建筑生产速率基准（毫分比）。
+     *
+     * @param rules 规则 INI 文档，不可为 {@code null}
+     * @return 建造速率毫分比，未配置或非正数时回退到默认值
+     */
     private static int readBuildSpeedMilli(IniDocument rules) {
         Optional<IniSection> general = rules.section("General");
         if (general.isEmpty()) {
@@ -177,6 +204,14 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
         return milli.getAsInt();
     }
 
+    /**
+     * 按数字索引顺序从指定的类型列表节收集单位或建筑条目名称。
+     *
+     * @param rules 规则 INI 文档，不可为 {@code null}
+     * @param lists 需要扫描的类型列表节名数组，不可为 {@code null}
+     * @param structures 这些列表中的条目是否均视为建筑类型
+     * @param out 用于追加收集结果的列表，不可为 {@code null}
+     */
     private static void collectList(
             IniDocument rules, String[] lists, boolean structures, List<ListedType> out) {
         for (int i = 0; i < lists.length; i++) {
@@ -206,6 +241,21 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
         }
     }
 
+    /**
+     * 解析单个单位或建筑规则节并构建 {@link UnitRules} 实例。
+     *
+     * @param typeId 分配给该单位类型的唯一数字标识
+     * @param listed 来自类型列表的条目元数据，不可为 {@code null}
+     * @param section 单位在 {@code rules} 中的配置节，不可为 {@code null}
+     * @param art 已解析的对应美术条目，不可为 {@code null}
+     * @param buildSpeedMilli 全局建造速率基准（毫分比）
+     * @param armorIds 护甲名称到数字标识的映射表，不可为 {@code null}
+     * @param armors 已注册的护甲规则映射表，不可为 {@code null}
+     * @param weaponIds 武器名称到数字标识的映射表，不可为 {@code null}
+     * @param weapons 已注册的武器规则映射表，不可为 {@code null}
+     * @param rulesDocument 合并后的规则 INI 文档，不可为 {@code null}
+     * @return 构建完成的不可变单位规则对象，永不为 {@code null}
+     */
     private static UnitRules readUnit(
             int typeId,
             ListedType listed,
@@ -270,6 +320,14 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
                 consumed);
     }
 
+    /**
+     * 解析指定逻辑单位的美术节定义并构造 {@link ArtEntry}。
+     *
+     * @param logicalId 单位或建筑的规则逻辑标识，不可为 {@code null}
+     * @param rulesSection 规则文档中该单位对应的配置节，不可为 {@code null}
+     * @param artDocument 美术 INI 文档，不可为 {@code null}
+     * @return 解析后的不可变美术条目，永不为 {@code null}
+     */
     private static ArtEntry readArt(
             String logicalId, IniSection rulesSection, IniDocument artDocument) {
         String image = rulesSection.get("Image").orElse(logicalId).strip();
@@ -310,6 +368,14 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
                 logicalId, image, newTheater, width, height, buildup, activeAnim, cameo, altCameo);
     }
 
+    /**
+     * 查找或分配指定护甲名称对应的整数类型标识，并登记默认护甲规则。
+     *
+     * @param name 护甲类型名称，不可为 {@code null}
+     * @param ids 护甲名称（小写）到数字标识的映射表，不可为 {@code null}
+     * @param armors 数字标识到护甲规则对象的映射表，不可为 {@code null}
+     * @return 该护甲对应的非负数字类型标识
+     */
     private static int armorId(
             String name, Map<String, Integer> ids, Map<Integer, ArmorRules> armors) {
         String folded = name.toLowerCase(Locale.ROOT);
@@ -323,6 +389,15 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
         return typeId;
     }
 
+    /**
+     * 查找或解析指定武器节并分配正整数类型标识。
+     *
+     * @param name 武器节名称，不可为 {@code null}
+     * @param ids 武器名称（小写）到数字标识的映射表，不可为 {@code null}
+     * @param weapons 数字标识到武器规则对象的映射表，不可为 {@code null}
+     * @param rules 合并后的规则 INI 文档，不可为 {@code null}
+     * @return 该武器对应的正整数类型标识
+     */
     private static int weaponId(
             String name,
             Map<String, Integer> ids,
@@ -358,18 +433,41 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
         return typeId;
     }
 
+    /**
+     * 将负数整数钳位到 {@code 0}。
+     *
+     * @param value 输入整数值
+     * @return 不小于 {@code 0} 的整数结果
+     */
     private static int atLeastZero(int value) {
         return value < 0 ? 0 : value;
     }
 
+    /**
+     * 在类型列表中声明的单位或建筑条目。
+     *
+     * @param name 规则节名称，永不为 {@code null}
+     * @param structure 是否为建筑类型
+     */
     private record ListedType(String name, boolean structure) {}
 
+    /**
+     * 类型列表中的数字索引键与对应条目名称。
+     *
+     * @param index INI 键名解析得到的整数顺序号
+     * @param name 对应的单位或建筑类型名称，永不为 {@code null}
+     */
     private record NumericKey(int index, String name) {}
 
+    /** 导入过程中识别出的 INI 文档类别。 */
     enum DocumentKind {
+        /** 规则配置文档（如 {@code rules.ini} / {@code rulesmd.ini}）。 */
         RULES,
+        /** 美术配置文档（如 {@code art.ini} / {@code artmd.ini}）。 */
         ART,
+        /** 同时包含规则与美术定义的单一文档。 */
         BOTH,
+        /** 无需纳入规则导入的辅助或主配置文档。 */
         SKIP
     }
 }

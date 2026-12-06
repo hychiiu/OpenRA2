@@ -426,6 +426,8 @@ public final class RetailSceneAssets {
      * @param entries 实际用到的 MIX 条目，永不为 {@code null}
      * @param powerPlantFrame 发电厂落成帧
      * @param barracksFrame 兵营落成帧
+     * @param powerPlant 已解析的发电厂建筑资产，永不为 {@code null}
+     * @param barracks 已解析的兵营建筑资产，永不为 {@code null}
      */
     public record Bundle(
             MemorySceneAssets assets,

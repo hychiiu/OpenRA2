@@ -245,6 +245,12 @@ public final class VoxelNormals {
         out[2] = Float.intBitsToFloat(bits[offset + 2]);
     }
 
+    /**
+     * 返回指定 VXL 法线编码模式对应的 IEEE-754 位模式查找表。
+     *
+     * @param mode VXL 法线表模式编号（1～4，未知模式回退到模式 2）
+     * @return 打包后的浮点位整数数组，永不为 {@code null}
+     */
     private static int[] bitsFor(int mode) {
         return switch (mode) {
             case 1 -> NORMALS_1_BITS;
@@ -255,6 +261,12 @@ public final class VoxelNormals {
         };
     }
 
+    /**
+     * 将存储 IEEE-754 位表示的整数数组解码为标准单精度浮点数组。
+     *
+     * @param bits 原始整型位表示数组，不可为 {@code null}
+     * @return 解码后的浮点数组，永不为 {@code null}
+     */
     private static float[] unpack(int[] bits) {
         float[] values = new float[bits.length];
         for (int i = 0; i < bits.length; i++) {

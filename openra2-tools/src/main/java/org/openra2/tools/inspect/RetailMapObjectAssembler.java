@@ -53,7 +53,16 @@ final class RetailMapObjectAssembler {
     /** 禁止实例化。 */
     private RetailMapObjectAssembler() {}
 
-    /** 地图物件与精灵加载汇总结果。 */
+    /**
+     * 地图物件与精灵加载汇总结果。
+     *
+     * @param sprites 生成的地图物件精灵放置列表，永不为 {@code null}
+     * @param loadedNames 本次加载注册的精灵与体素缓存资产名称列表，永不为 {@code null}
+     * @param overlayCells 成功解析并放置的覆盖层单元格数量
+     * @param terrainObjects 解析放置的地形物件数量
+     * @param shadows 同步生成的独立阴影精灵实例数量
+     * @param skipped 未找到对应精灵或超界而跳过的物件条目数量
+     */
     record ObjectAssemblyResult(
             List<SpritePlacement> sprites,
             List<String> loadedNames,
@@ -62,9 +71,26 @@ final class RetailMapObjectAssembler {
             int shadows,
             int skipped) {}
 
-    /** 已解析的精灵文件包装。 */
+    /**
+     * 已解析的精灵文件包装。
+     *
+     * @param file 解析并登记至资产表的 SHP 精灵文件，永不为 {@code null}
+     */
     private record ResolvedSprite(ShpFile file) {}
 
+    /**
+     * 解析地图上的覆层、地形物件、建筑、预放载具与单位并装配对应精灵放置列表。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param document 已解析的地图文档，不可为 {@code null}
+     * @param profile 战区配置档案，不可为 {@code null}
+     * @param grid 全图地形视觉与阻挡栅格，不可为 {@code null}
+     * @param templates 已加载的 TMP 地形模板查找表，不可为 {@code null}
+     * @param terrainPalette 当前战区地形调色盘资产标识，不可为 {@code null}
+     * @return 完成装配的地图物件与统计汇总结果，永不为 {@code null}
+     * @throws IOException 读取规则或精灵文件时发生 I/O 错误
+     */
     static ObjectAssemblyResult loadMapObjects(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -345,6 +371,19 @@ final class RetailMapObjectAssembler {
                 skipped);
     }
 
+    /**
+     * 解析并缓存指定所属方单位在建筑/单位规则下对应的阵营染色 SHP 调色盘。
+     *
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param unitPalette 基础单位调色盘，不可为 {@code null}
+     * @param housePalettes 所属方名称到已注册调色盘标识的缓存映射，不可为 {@code null}
+     * @param rules 合并后的规则 INI 文档，可为 {@code null}
+     * @param art 合并后的美术 INI 文档，可为 {@code null}
+     * @param owner 单位所属方名称，可为 {@code null}
+     * @param typeName 单位规则类型名称
+     * @param image 美术条目图像名称
+     * @return 应使用的调色盘资产标识，永不为 {@code null}
+     */
     static AssetId housePalette(
             MemorySceneAssets.Builder assets,
             PalFile unitPalette,
@@ -375,6 +414,22 @@ final class RetailMapObjectAssembler {
         return id;
     }
 
+    /**
+     * 解析并缓存结合所属方阵营色与地图环境光照的体素单位调色盘。
+     *
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param unitPalette 基础单位调色盘，不可为 {@code null}
+     * @param voxelPalettes 调色盘标识字符串到已注册资产标识的缓存映射，不可为 {@code null}
+     * @param lighting 地图环境光计算器，不可为 {@code null}
+     * @param rules 合并后的规则 INI 文档，可为 {@code null}
+     * @param art 合并后的美术 INI 文档，可为 {@code null}
+     * @param owner 单位所属方名称，可为 {@code null}
+     * @param typeName 单位规则类型名称
+     * @param image 美术条目图像名称
+     * @param extraLight 单位或飞行器额外亮度修正
+     * @param elevation 单位所处高度层
+     * @return 经过染色及环境光调制的调色盘资产标识，永不为 {@code null}
+     */
     static AssetId voxelUnitPalette(
             MemorySceneAssets.Builder assets,
             PalFile unitPalette,
@@ -414,10 +469,38 @@ final class RetailMapObjectAssembler {
         return id;
     }
 
+    /**
+     * 将规则解析得到的 HSV 阵营色转换为渲染器使用的 {@link HouseColorHsv} 值对象。
+     *
+     * @param color 规则解析层的 HSV 阵营色，不可为 {@code null}
+     * @return 渲染器使用的 HSV 阵营色对象，永不为 {@code null}
+     */
     private static HouseColorHsv toHouseColorHsv(HouseColorRules.HsvColor color) {
         return new HouseColorHsv(color.hue(), color.saturation(), color.value());
     }
 
+    /**
+     * 解析地图 {@code [Units]} 或 {@code [Aircraft]} 节中的预放载具与航空器并装配体素/精灵实例。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param document 已解析的地图文档，不可为 {@code null}
+     * @param profile 战区配置档案，不可为 {@code null}
+     * @param grid 全图地形视觉与阻挡栅格，不可为 {@code null}
+     * @param rules 合并后的规则 INI 文档，可为 {@code null}
+     * @param art 合并后的美术 INI 文档，可为 {@code null}
+     * @param unitPalette 基础单位调色盘，不可为 {@code null}
+     * @param housePalettes SHP 所属方调色盘缓存，不可为 {@code null}
+     * @param voxelPalettes 体素单位调色盘缓存，不可为 {@code null}
+     * @param ambientLighting 地图环境光计算器，不可为 {@code null}
+     * @param sprites 已缓存精灵映射表，不可为 {@code null}
+     * @param loadedNames 已加载资产名集合，不可为 {@code null}
+     * @param placements 输出精灵放置列表，不可为 {@code null}
+     * @param voxelLighting 可选 VPL 体素光照表，不可为 {@code null}
+     * @param sectionName 待读取的地图节名称（如 {@code Units} 或 {@code Aircraft}）
+     * @param aircraftOnBridge 航空器是否位于桥梁高度之上
+     * @throws IOException 读取模型或精灵资源时发生 I/O 错误
+     */
     private static void loadPlacedVehicles(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -551,6 +634,24 @@ final class RetailMapObjectAssembler {
         }
     }
 
+    /**
+     * 解析地图 {@code [Structures]} 节的预放建筑，包括本体、阴影、常规动画及受损火烟精灵。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param document 已解析的地图文档，不可为 {@code null}
+     * @param profile 战区配置档案，不可为 {@code null}
+     * @param grid 全图地形视觉与阻挡栅格，不可为 {@code null}
+     * @param rules 合并后的规则 INI 文档，可为 {@code null}
+     * @param art 合并后的美术 INI 文档，可为 {@code null}
+     * @param terrainPalette 当前战区地形调色盘资产标识，不可为 {@code null}
+     * @param unitPalette 基础单位调色盘，不可为 {@code null}
+     * @param housePalettes SHP 所属方调色盘缓存，不可为 {@code null}
+     * @param sprites 已缓存精灵映射表，不可为 {@code null}
+     * @param loadedNames 已加载资产名集合，不可为 {@code null}
+     * @param placements 输出精灵放置列表，不可为 {@code null}
+     * @throws IOException 读取建筑精灵或动画文件时发生 I/O 错误
+     */
     private static void loadStructures(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -732,6 +833,24 @@ final class RetailMapObjectAssembler {
         }
     }
 
+    /**
+     * 为受损建筑挂载规则中定义的火焰挂点与循环火焰精灵。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param sprites 已缓存精灵映射表，不可为 {@code null}
+     * @param loadedNames 已加载资产名集合，不可为 {@code null}
+     * @param rules 合并后的规则 INI 文档，可为 {@code null}
+     * @param art 合并后的美术 INI 文档，可为 {@code null}
+     * @param typeName 建筑规则类型名称
+     * @param image 美术条目图像名称
+     * @param isoX 建筑等距网格 X 坐标
+     * @param isoY 建筑等距网格 Y 坐标
+     * @param worldX 建筑世界连续 X 坐标
+     * @param worldY 建筑世界连续 Y 坐标
+     * @param elevation 建筑所处高度层
+     * @param placements 输出精灵放置列表，不可为 {@code null}
+     */
     private static void addDamageFires(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -788,6 +907,12 @@ final class RetailMapObjectAssembler {
         }
     }
 
+    /**
+     * 根据火焰动画美术节的 {@code AltPalette} 配置选择火焰渲染使用的调色盘标识。
+     *
+     * @param fireArt 火焰动画的美术节容器，不可为 {@code null}
+     * @return 使用备用调色盘时返回单位调色盘标识，否则返回默认动画调色盘标识
+     */
     private static AssetId firePalette(Optional<IniSection> fireArt) {
         if (fireArt.isPresent() && !fireArt.get().get("AltPalette").orElse("").isBlank()) {
             return RetailSceneAssets.UNIT_PALETTE_ID;
@@ -795,6 +920,12 @@ final class RetailMapObjectAssembler {
         return MapLayerDepths.ANIM_PALETTE_ID;
     }
 
+    /**
+     * 从零售 MIX 资产库按需加载体素法线查表调色盘 {@code voxels.vpl}。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @return 解析后的 VPL 光照表容器；资产缺失时为空
+     */
     private static Optional<VplFile> loadVoxelLighting(RetailMixLibrary library) {
         Optional<RetailMixLibrary.LocatedEntry> entry = library.find("voxels.vpl");
         if (entry.isEmpty()) {
@@ -803,6 +934,19 @@ final class RetailMapObjectAssembler {
         return Optional.of(VplFile.parse(entry.get().bytes()));
     }
 
+    /**
+     * 按图像名称与朝向查找或光栅化体素模型（VXL + 可选 HVA），并注册为精灵帧资产。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param cache 已生成体素精灵缓存表，不可为 {@code null}
+     * @param loadedNames 已加载资产名集合，不可为 {@code null}
+     * @param image 体素模型逻辑文件名（不含扩展名）
+     * @param direction 256 级离散朝向角
+     * @param voxelLighting 可选 VPL 光照表，不可为 {@code null}
+     * @param shadowSection 单独投射阴影的部件索引，或负数表示常规模式
+     * @return 解析并注册后的体素光栅精灵包装；缺少 VXL 或无可见像素时返回 {@code null}
+     */
     private static ResolvedSprite resolveUnitVoxel(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -848,6 +992,16 @@ final class RetailMapObjectAssembler {
         return new ResolvedSprite(shp);
     }
 
+    /**
+     * 按逻辑图像名称直接解析并缓存对应的 SHP 精灵资产。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param sprites 已缓存精灵映射表，不可为 {@code null}
+     * @param loadedNames 已加载资产名集合，不可为 {@code null}
+     * @param image 精灵逻辑名称，不可为 {@code null}
+     * @return 解析并注册后的精灵文件包装；资产不存在时返回 {@code null}
+     */
     private static ResolvedSprite resolveNamedShp(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -872,6 +1026,19 @@ final class RetailMapObjectAssembler {
         return new ResolvedSprite(shp);
     }
 
+    /**
+     * 结合规则与美术配置及战区前缀规则解析并加载建筑、地形物或覆盖层 SHP 精灵。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param assets 目标场景资产构建器，不可为 {@code null}
+     * @param cache 已缓存精灵映射表，不可为 {@code null}
+     * @param loadedNames 已加载资产名集合，不可为 {@code null}
+     * @param rules 合并后的规则 INI 文档，可为 {@code null}
+     * @param art 合并后的美术 INI 文档，可为 {@code null}
+     * @param profile 战区配置档案，不可为 {@code null}
+     * @param typeName 物件规则类型名称，不可为 {@code null}
+     * @return 解析并注册后的精灵文件包装；未找到可用候选文件时返回 {@code null}
+     */
     private static ResolvedSprite resolveSprite(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -930,6 +1097,20 @@ final class RetailMapObjectAssembler {
         return null;
     }
 
+    /**
+     * 以同一精灵文件作为本体和阴影来源生成并追加精灵放置实例。
+     *
+     * @param placements 输出精灵放置列表，不可为 {@code null}
+     * @param worldX 世界连续 X 坐标
+     * @param worldY 世界连续 Y 坐标
+     * @param sprite 同时提供本体与阴影帧的精灵包装，不可为 {@code null}
+     * @param frame 本体帧索引
+     * @param elevation 实体基准高度层
+     * @param palette 调色盘资产标识，不可为 {@code null}
+     * @param screenOffsetX 额外屏幕横向像素偏移
+     * @param screenOffsetY 额外屏幕纵向像素偏移
+     * @param bodyZ 本体精灵层深度基准值
+     */
     private static void addObjectSprites(
             List<SpritePlacement> placements,
             float worldX,
@@ -955,6 +1136,21 @@ final class RetailMapObjectAssembler {
                 bodyZ);
     }
 
+    /**
+     * 分别指定本体与阴影精灵文件生成并追加精灵放置实例，默认深度微调为 {@code 0}。
+     *
+     * @param placements 输出精灵放置列表，不可为 {@code null}
+     * @param worldX 世界连续 X 坐标
+     * @param worldY 世界连续 Y 坐标
+     * @param bodySprite 本体精灵文件包装，不可为 {@code null}
+     * @param shadowSprite 提供阴影帧的精灵文件包装，不可为 {@code null}
+     * @param frame 本体帧索引
+     * @param elevation 实体基准高度层
+     * @param palette 调色盘资产标识，不可为 {@code null}
+     * @param screenOffsetX 额外屏幕横向像素偏移
+     * @param screenOffsetY 额外屏幕纵向像素偏移
+     * @param bodyZ 本体精灵层深度基准值
+     */
     private static void addObjectSprites(
             List<SpritePlacement> placements,
             float worldX,
@@ -982,6 +1178,22 @@ final class RetailMapObjectAssembler {
                 0);
     }
 
+    /**
+     * 分别指定本体精灵、阴影精灵与深度微调值，生成对应的本体与阴影放置实例。
+     *
+     * @param placements 输出精灵放置列表，不可为 {@code null}
+     * @param worldX 世界连续 X 坐标
+     * @param worldY 世界连续 Y 坐标
+     * @param bodySprite 本体精灵文件包装，不可为 {@code null}
+     * @param shadowSprite 提供阴影帧的精灵文件包装，不可为 {@code null}
+     * @param frame 本体帧索引
+     * @param elevation 实体基准高度层
+     * @param palette 调色盘资产标识，不可为 {@code null}
+     * @param screenOffsetX 额外屏幕横向像素偏移
+     * @param screenOffsetY 额外屏幕纵向像素偏移
+     * @param bodyZ 本体精灵层深度基准值
+     * @param zAdjust 叠加在纵向排序深度上的微调像素偏移
+     */
     private static void addObjectSprites(
             List<SpritePlacement> placements,
             float worldX,
@@ -1038,6 +1250,13 @@ final class RetailMapObjectAssembler {
                         zAdjust));
     }
 
+    /**
+     * 检查并校验低矮桥梁覆盖层帧索引在 SHP 中的有效性及非空白状态。
+     *
+     * @param shp SHP 精灵文件，不可为 {@code null}
+     * @param frame 目标帧索引
+     * @return 若帧索引合法且该帧非空则返回原帧号，否则返回 {@code -1}
+     */
     private static int lowBridgeOverlayFrame(ShpFile shp, int frame) {
         if (frame >= 0 && frame < shp.frameCount() && !shp.isBlank(frame)) {
             return frame;
@@ -1045,6 +1264,13 @@ final class RetailMapObjectAssembler {
         return -1;
     }
 
+    /**
+     * 检查并校验精灵本体帧索引在 SHP 中的有效性及非空白状态。
+     *
+     * @param shp SHP 精灵文件，不可为 {@code null}
+     * @param frame 目标帧索引
+     * @return 若帧索引合法且该帧非空则返回原帧号，否则返回 {@code -1}
+     */
     private static int resolveBodyFrame(ShpFile shp, int frame) {
         if (frame >= 0 && frame < shp.frameCount() && !shp.isBlank(frame)) {
             return frame;
@@ -1052,6 +1278,16 @@ final class RetailMapObjectAssembler {
         return -1;
     }
 
+    /**
+     * 查询指定等距地图坐标下地表图块的 TMP 斜坡类型编码。
+     *
+     * @param grid 全图地形视觉与阻挡栅格，不可为 {@code null}
+     * @param templates 已加载的 TMP 地形模板查找表，可为 {@code null}
+     * @param size 地图尺寸描述符，不可为 {@code null}
+     * @param isoX 等距横向坐标
+     * @param isoY 等距纵向坐标
+     * @return TMP 斜坡类型编号；查无模板、越界或无斜坡数据时返回 {@code 0}
+     */
     private static int slopeTypeAt(
             ScenarioPadSelector.TerrainGrid grid,
             Map<String, TmpFile> templates,
@@ -1084,6 +1320,14 @@ final class RetailMapObjectAssembler {
         return tile.map(TmpTile::slopeType).orElse(0);
     }
 
+    /**
+     * 按传入顺序查找并合并多个 INI 资源文件为单一 {@link IniDocument}。
+     *
+     * @param library 零售 MIX 资产库，不可为 {@code null}
+     * @param names 待依次叠加的 INI 条目文件名列表
+     * @return 合并后的 INI 文档；未找到任何文件时返回 {@code null}
+     * @throws IOException 解析 INI 文本内容时发生 I/O 错误
+     */
     private static IniDocument loadMergedIni(RetailMixLibrary library, String... names)
             throws IOException {
         IniDocument merged = null;
@@ -1103,6 +1347,12 @@ final class RetailMapObjectAssembler {
         return merged;
     }
 
+    /**
+     * 判断字符串是否为可带前导负号的十进制整数文本。
+     *
+     * @param raw 待检查的字符串，不可为 {@code null}
+     * @return 若为合法十进制整数格式则返回 {@code true}
+     */
     private static boolean isDecimal(String raw) {
         if (raw.isEmpty()) {
             return false;

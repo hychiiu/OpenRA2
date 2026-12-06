@@ -269,6 +269,17 @@ public final class VoxelAtlasCache {
         return cache.size();
     }
 
+    /**
+     * 按量化朝向桶读取或按需光栅化体素模型的缓存条目。
+     *
+     * @param model 体素模型资产，不可为 {@code null}
+     * @param animation 可选 HVA 骨骼动画资产，不可为 {@code null}
+     * @param direction256 256 级离散朝向角
+     * @param facingCount 朝向量化分桶数
+     * @param lighting 可选 VPL 光照表，不可为 {@code null}
+     * @param shadowSection 单独渲染阴影时使用的节索引，或负数表示默认模式
+     * @return 已命中或新建的缓存条目，永不为 {@code null}
+     */
     private CachedEntry getOrCreate(
             VxlFile model,
             Optional<HvaFile> animation,
@@ -339,6 +350,12 @@ public final class VoxelAtlasCache {
         return created;
     }
 
+    /**
+     * 检查光栅化缓冲中是否存在非透明像素索引。
+     *
+     * @param data 索引像素缓冲，不可为 {@code null}
+     * @return 若至少包含一个非 {@code 0} 像素则返回 {@code true}
+     */
     private static boolean containsNonZero(byte[] data) {
         for (int i = 0; i < data.length; i++) {
             if (data[i] != 0) {
@@ -348,6 +365,12 @@ public final class VoxelAtlasCache {
         return false;
     }
 
+    /**
+     * 校验朝向分桶数量是否处于引擎允许范围 {@code [MIN_FACINGS, MAX_FACINGS]}。
+     *
+     * @param facingCount 待校验的朝向分桶数
+     * @throws IllegalArgumentException 当 {@code facingCount} 越界时抛出
+     */
     private static void checkFacingCount(int facingCount) {
         if (facingCount < MIN_FACINGS || facingCount > MAX_FACINGS) {
             throw new IllegalArgumentException(
@@ -402,8 +425,22 @@ public final class VoxelAtlasCache {
         }
     }
 
+    /**
+     * 用于索引已缓存体素朝向条目的复合查找键。
+     *
+     * @param modelId 体素模型资产标识，永不为 {@code null}
+     * @param facingCount 朝向量化分桶数
+     * @param facingBucket 量化后的朝向桶索引
+     * @param shadowSection 单独渲染阴影的部件索引，或负数表示常规模式
+     */
     private record CacheKey(
             AssetId modelId, int facingCount, int facingBucket, int shadowSection) {}
 
+    /**
+     * 缓存表内部存储的条目元数据与对应精灵帧。
+     *
+     * @param entry 对外暴露的多页图集缓存条目描述，永不为 {@code null}
+     * @param sprite 光栅化生成的单帧 SHP 精灵数据，永不为 {@code null}
+     */
     private record CachedEntry(Entry entry, ShpFile sprite) {}
 }

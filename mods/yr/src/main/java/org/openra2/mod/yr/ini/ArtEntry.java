@@ -105,6 +105,12 @@ public record ArtEntry(
         return spriteFileName(altCameo);
     }
 
+    /**
+     * 将逻辑精灵名称规范化为小写的 {@code .shp} 文件名。
+     *
+     * @param logical 逻辑图标或精灵名称，不可为 {@code null}
+     * @return 规范化后的小写文件名；输入为空白时返回空字符串
+     */
     private static String spriteFileName(String logical) {
         if (logical.isBlank()) {
             return "";

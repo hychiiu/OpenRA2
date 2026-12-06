@@ -80,6 +80,13 @@ public final class TerrainCliffFaceBuilder {
         return List.copyOf(extras);
     }
 
+    /**
+     * 在覆盖标记网格中标注已经带有附加崖壁图形的地形单元格。
+     *
+     * @param placements 已放置地形单元的二维细网格，不可为 {@code null}
+     * @param templates 地形模板查找表，不可为 {@code null}
+     * @param covered 输出布尔网格，对应位置存在附加崖壁图像时置为 {@code true}
+     */
     private static void markExistingFaces(
             CellPlacement[][] placements, Map<String, TmpFile> templates, boolean[][] covered) {
         for (int y = 0; y < placements.length; y++) {
@@ -103,6 +110,20 @@ public final class TerrainCliffFaceBuilder {
         }
     }
 
+    /**
+     * 对跨多格的崖壁与坡道模板补齐缺失的子图块及其附加崖壁层。
+     *
+     * @param entryName 各细网格单元格对应的模板名称二维数组，不可为 {@code null}
+     * @param subTile 各细网格单元格对应的线性子图块索引，不可为 {@code null}
+     * @param heightLevel 各细网格单元格对应的高度层二维数组，不可为 {@code null}
+     * @param templates 已加载的地形模板查找表，不可为 {@code null}
+     * @param bounds 等距网格边界信息，不可为 {@code null}
+     * @param covered 已有崖壁面的占位标记矩阵，不可为 {@code null}
+     * @param occupied 已占用的原始等距坐标键集合，不可为 {@code null}
+     * @param rawHeights 原始坐标键到基准高度的映射，不可为 {@code null}
+     * @param extras 用于收集补充生成的额外图块放置项，不可为 {@code null}
+     * @param palette 地形调色盘资产标识，不可为 {@code null}
+     */
     private static void completeTemplates(
             String[][] entryName,
             int[][] subTile,
@@ -199,6 +220,13 @@ public final class TerrainCliffFaceBuilder {
         }
     }
 
+    /**
+     * 遍历可迭代单元格集合并在占位集合中登记已有崖壁附加图形的原始等距坐标。
+     *
+     * @param cells 地形单元格放置项序列，不可为 {@code null}
+     * @param templates 已加载的地形模板查找表，不可为 {@code null}
+     * @param occupied 输出原始坐标占用键集合，不可为 {@code null}
+     */
     private static void markRawOccupied(
             Iterable<CellPlacement> cells, Map<String, TmpFile> templates, Set<Long> occupied) {
         for (CellPlacement placement : cells) {
@@ -221,6 +249,13 @@ public final class TerrainCliffFaceBuilder {
         }
     }
 
+    /**
+     * 遍历二维单元格网格并在占位集合中登记已有崖壁附加图形的原始等距坐标。
+     *
+     * @param placements 已放置地形单元二维数组，不可为 {@code null}
+     * @param templates 已加载的地形模板查找表，不可为 {@code null}
+     * @param occupied 输出原始坐标占用键集合，不可为 {@code null}
+     */
     private static void markRawOccupied(
             CellPlacement[][] placements, Map<String, TmpFile> templates, Set<Long> occupied) {
         List<CellPlacement> flat = new ArrayList<>();
@@ -234,6 +269,12 @@ public final class TerrainCliffFaceBuilder {
         markRawOccupied(flat, templates, occupied);
     }
 
+    /**
+     * 从可迭代地形单元格序列收集每个原始等距坐标对应的基准地面高度。
+     *
+     * @param cells 地形单元格放置项序列，不可为 {@code null}
+     * @param rawHeights 输出原始坐标键到基准高度的映射，不可为 {@code null}
+     */
     private static void collectRawHeights(
             Iterable<CellPlacement> cells, Map<Long, Integer> rawHeights) {
         for (CellPlacement placement : cells) {
@@ -246,6 +287,12 @@ public final class TerrainCliffFaceBuilder {
         }
     }
 
+    /**
+     * 从二维地形单元格网格收集每个原始等距坐标对应的基准地面高度。
+     *
+     * @param placements 已放置地形单元二维数组，不可为 {@code null}
+     * @param rawHeights 输出原始坐标键到基准高度的映射，不可为 {@code null}
+     */
     private static void collectRawHeights(
             CellPlacement[][] placements, Map<Long, Integer> rawHeights) {
         List<CellPlacement> flat = new ArrayList<>();
@@ -259,10 +306,23 @@ public final class TerrainCliffFaceBuilder {
         collectRawHeights(flat, rawHeights);
     }
 
+    /**
+     * 将原始等距整数坐标 {@code (rawX, rawY)} 压缩编码为 64 位映射键。
+     *
+     * @param rawX 原始等距 X 坐标
+     * @param rawY 原始等距 Y 坐标
+     * @return 唯一的 64 位坐标键值
+     */
     private static long rawOccupyKey(int rawX, int rawY) {
         return (((long) rawX) << 32) ^ (rawY & 0xffffffffL);
     }
 
+    /**
+     * 判断地形模板名称是否属于需要补全多格连接的崖壁或斜坡类型。
+     *
+     * @param name 模板名称，不可为 {@code null}
+     * @return 若为崖壁、坡道或水岸洞窟拼接模板则返回 {@code true}
+     */
     private static boolean isJoinTemplate(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         return lower.startsWith("cliff")
@@ -276,6 +336,12 @@ public final class TerrainCliffFaceBuilder {
                 || lower.startsWith("wcave");
     }
 
+    /**
+     * 判断子图块是否包含用于绘制崖壁立面的附加图形层。
+     *
+     * @param tile TMP 子图块，不可为 {@code null}
+     * @return 若包含附加立体图形则返回 {@code true}
+     */
     private static boolean hasFace(TmpTile tile) {
         return tile.hasExtraGraphics();
     }

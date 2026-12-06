@@ -196,7 +196,18 @@ public final class VoxelRasterizer {
         return (float) Math.toRadians(degrees);
     }
 
-    /** 按 8.8 定点步进从最远包围盒角向观察者绘制一个体素部件。 */
+    /**
+     * 按 8.8 定点步进从最远包围盒角向观察者绘制一个体素部件。
+     *
+     * @param section 待光栅化的 VXL 体素部件，不可为 {@code null}
+     * @param sectionCorners 部件包围盒 8 个顶点的屏幕投影坐标，不可为 {@code null}
+     * @param centerX 投影参考中心 X 坐标（像素）
+     * @param centerY 投影参考中心 Y 坐标（像素）
+     * @param vpl 可选 VPL 光照表，可为 {@code null}
+     * @param lightingPages 各法线索引对应的 VPL 页号查找表，不可为 {@code null}
+     * @param bufferBody 离屏本体颜色索引缓冲，不可为 {@code null}
+     * @param painted 记录已绘制像素外接矩形的 {@code [minX, minY, maxX, maxY]} 数组
+     */
     private static void drawSection(
             VxlSection section,
             float[][] sectionCorners,
@@ -268,7 +279,14 @@ public final class VoxelRasterizer {
         }
     }
 
-    /** 在底面投影上生成 2 像素宽的体素阴影，并向右平移 {@link #SHADOW_SHIFT_X}。 */
+    /**
+     * 在底面投影上生成 2 像素宽的体素阴影，并向右平移 {@link #SHADOW_SHIFT_X}。
+     *
+     * @param section 待投影阴影的 VXL 体素部件，不可为 {@code null}
+     * @param sectionCorners 部件包围盒顶点的屏幕投影坐标，不可为 {@code null}
+     * @param bufferShadow 离屏阴影遮罩缓冲，不可为 {@code null}
+     * @param painted 记录已绘制像素外接矩形的 {@code [minX, minY, maxX, maxY]} 数组
+     */
     private static void drawShadow(
             VxlSection section, float[][] sectionCorners, byte[] bufferShadow, int[] painted) {
         int sizeX = section.sizeX();
@@ -316,7 +334,12 @@ public final class VoxelRasterizer {
         }
     }
 
-    /** 按 (x,y) 列收集体素，保持原始扫描顺序。 */
+    /**
+     * 按 {@code (x, y)} 列收集体素，保持原始扫描顺序。
+     *
+     * @param section 待提取列跨度的 VXL 体素部件，不可为 {@code null}
+     * @return 长度为 {@code sizeX * sizeY} 的列体素列表，永不为 {@code null}
+     */
     private static List<List<VxlVoxel>> columnSpans(VxlSection section) {
         int sizeX = section.sizeX();
         int sizeY = section.sizeY();
@@ -333,7 +356,14 @@ public final class VoxelRasterizer {
         return spans;
     }
 
-    /** 把离屏缓冲裁切到已绘制像素外接矩形并保留 {@link #PADDING} 像素边距。 */
+    /**
+     * 把离屏缓冲裁切到已绘制像素外接矩形并保留 {@link #PADDING} 像素边距。
+     *
+     * @param bufferBody 离屏本体颜色索引缓冲，不可为 {@code null}
+     * @param bufferShadow 离屏阴影遮罩缓冲，不可为 {@code null}
+     * @param painted 已绘制区域的 {@code [minX, minY, maxX, maxY]} 包围框数组
+     * @return 裁切后的体素光栅化结果，永不为 {@code null}
+     */
     private static VoxelRaster cropBuffer(byte[] bufferBody, byte[] bufferShadow, int[] painted) {
         if (painted[2] < painted[0] || painted[3] < painted[1]) {
             return emptyRaster();
@@ -365,6 +395,15 @@ public final class VoxelRasterizer {
         return new VoxelRaster(width, height, body, shadow);
     }
 
+    /**
+     * 在离屏缓冲的指定像素写入索引值并扩展已绘制外接矩形。
+     *
+     * @param buffer 目标离屏字节缓冲，不可为 {@code null}
+     * @param px 缓冲内横坐标（像素）
+     * @param py 缓冲内纵坐标（像素）
+     * @param value 待写入的索引或遮罩值
+     * @param painted 记录已绘制区域边界的 {@code [minX, minY, maxX, maxY]} 数组
+     */
     private static void plot(byte[] buffer, int px, int py, byte value, int[] painted) {
         if (px < 0 || py < 0 || px >= BUFFER_SIZE || py >= BUFFER_SIZE) {
             return;
@@ -376,15 +415,38 @@ public final class VoxelRasterizer {
         painted[3] = Math.max(painted[3], py);
     }
 
+    /**
+     * 将像素偏移量转换为 16 位无符号 8.8 定点数。
+     *
+     * @param pixels 像素坐标或偏移值
+     * @return 低 16 位无符号 8.8 定点整数
+     */
     private static int fixed88ToU16(double pixels) {
         return (int) (float) (pixels * 256.0) & 0xFFFF;
     }
 
+    /**
+     * 将单步体素像素增量转换为 16 位有符号 8.8 定点数。
+     *
+     * @param pixelsPerVoxel 每个体素格对应的屏幕像素步长
+     * @return 有符号 16 位 8.8 定点步长
+     */
     private static int fixed88ToI16(double pixelsPerVoxel) {
         return (short) (int) (pixelsPerVoxel * 256.0);
     }
 
-    /** 把网格坐标（含包围盒最远角）经部件变换与 HVA 变换投影到屏幕。 */
+    /**
+     * 把网格坐标（含包围盒最远角）经部件变换与 HVA 变换投影到屏幕。
+     *
+     * @param model VXL 体素模型资产，不可为 {@code null}
+     * @param animation 可选 HVA 动画资产，不可为 {@code null}
+     * @param sectionIndex VXL 部件索引
+     * @param gridX 部件体素网格 X 坐标
+     * @param gridY 部件体素网格 Y 坐标
+     * @param gridZ 部件体素网格 Z 坐标
+     * @param yaw 物体绕 Z 轴的渲染偏航角（弧度）
+     * @return 投影结果 {@code {screenX, screenY, depth}}，永不为 {@code null}
+     */
     static float[] projectGrid(
             VxlFile model,
             Optional<HvaFile> animation,
@@ -468,7 +530,18 @@ public final class VoxelRasterizer {
         return -1;
     }
 
-    /** 把局部网格体素坐标投影到屏幕，返回 {@code {screenX, screenY, depth}}。 */
+    /**
+     * 把局部网格体素坐标投影到屏幕，返回 {@code {screenX, screenY, depth}}。
+     *
+     * @param model VXL 体素模型资产，不可为 {@code null}
+     * @param animation 可选 HVA 动画资产，不可为 {@code null}
+     * @param sectionIndex VXL 部件索引
+     * @param localX 部件局部网格 X 坐标
+     * @param localY 部件局部网格 Y 坐标
+     * @param localZ 部件局部网格 Z 坐标
+     * @param yaw 物体绕 Z 轴的渲染偏航角（弧度）
+     * @return 投影结果 {@code {screenX, screenY, depth}}，永不为 {@code null}
+     */
     static float[] project(
             VxlFile model,
             Optional<HvaFile> animation,
@@ -494,7 +567,15 @@ public final class VoxelRasterizer {
                 yaw);
     }
 
-    /** 把经过部件与骨架变换后的模型点投影到屏幕，返回 {@code {screenX, screenY, depth}}。 */
+    /**
+     * 把经过部件与骨架变换后的模型点投影到屏幕，返回 {@code {screenX, screenY, depth}}。
+     *
+     * @param x 世界变换前的模型 X 坐标
+     * @param y 世界变换前的模型 Y 坐标
+     * @param z 世界变换前的模型 Z 坐标
+     * @param yaw 物体绕 Z 轴的渲染偏航角（弧度）
+     * @return 投影结果 {@code {screenX, screenY, depth}}，永不为 {@code null}
+     */
     static float[] projectWorld(float x, float y, float z, float yaw) {
         float[] object = rotationZ(yaw);
         float[] world =
@@ -515,6 +596,11 @@ public final class VoxelRasterizer {
         return new float[] {screenX, screenY, depth};
     }
 
+    /**
+     * 返回用于 RA2 等距体素渲染的固定相机观察矩阵（行优先 4×4）。
+     *
+     * @return 长度为 16 的等距观察矩阵，永不为 {@code null}
+     */
     private static float[] isometricLookAt() {
         return new float[] {
             -1.0f, 0.0f, 0.0f, 0.0f,
@@ -524,6 +610,15 @@ public final class VoxelRasterizer {
         };
     }
 
+    /**
+     * 构造与引擎体素投影画幅一致的正交投影矩阵（行优先 4×4）。
+     *
+     * @param width 视景体宽度
+     * @param height 视景体高度
+     * @param zNear 近裁剪面距离
+     * @param zFar 远裁剪面距离
+     * @return 长度为 16 的正交投影矩阵，永不为 {@code null}
+     */
     private static float[] isometricOrtho(float width, float height, float zNear, float zFar) {
         float[] m = identity();
         m[0] = 2.0f / width;
@@ -533,6 +628,11 @@ public final class VoxelRasterizer {
         return m;
     }
 
+    /**
+     * 生成 4×4 单位矩阵（行优先，长度 16）。
+     *
+     * @return 4×4 单位矩阵数组，永不为 {@code null}
+     */
     private static float[] identity() {
         return new float[] {
             1, 0, 0, 0,
@@ -542,6 +642,14 @@ public final class VoxelRasterizer {
         };
     }
 
+    /**
+     * 构造三维平移变换矩阵（行优先 4×4）。
+     *
+     * @param x X 轴平移量
+     * @param y Y 轴平移量
+     * @param z Z 轴平移量
+     * @return 长度为 16 的平移矩阵，永不为 {@code null}
+     */
     private static float[] translation(float x, float y, float z) {
         float[] m = identity();
         m[12] = x;
@@ -550,6 +658,12 @@ public final class VoxelRasterizer {
         return m;
     }
 
+    /**
+     * 构造绕 X 轴旋转的 4×4 行优先变换矩阵。
+     *
+     * @param radians 旋转角度（弧度）
+     * @return 长度为 16 的旋转矩阵，永不为 {@code null}
+     */
     private static float[] rotationX(float radians) {
         float c = (float) Math.cos(radians);
         float s = (float) Math.sin(radians);
@@ -561,6 +675,12 @@ public final class VoxelRasterizer {
         return m;
     }
 
+    /**
+     * 构造绕 Y 轴旋转的 4×4 行优先变换矩阵。
+     *
+     * @param radians 旋转角度（弧度）
+     * @return 长度为 16 的旋转矩阵，永不为 {@code null}
+     */
     private static float[] rotationY(float radians) {
         float c = (float) Math.cos(radians);
         float s = (float) Math.sin(radians);
@@ -572,6 +692,12 @@ public final class VoxelRasterizer {
         return m;
     }
 
+    /**
+     * 构造绕 Z 轴旋转的 4×4 行优先变换矩阵。
+     *
+     * @param radians 旋转角度（弧度）
+     * @return 长度为 16 的旋转矩阵，永不为 {@code null}
+     */
     private static float[] rotationZ(float radians) {
         float c = (float) Math.cos(radians);
         float s = (float) Math.sin(radians);
@@ -583,6 +709,13 @@ public final class VoxelRasterizer {
         return m;
     }
 
+    /**
+     * 计算两个 4×4 行优先矩阵的乘积 {@code a * b}。
+     *
+     * @param a 左矩阵（长度 16），不可为 {@code null}
+     * @param b 右矩阵（长度 16），不可为 {@code null}
+     * @return 结果矩阵数组，永不为 {@code null}
+     */
     private static float[] multiply(float[] a, float[] b) {
         float[] r = new float[16];
         for (int row = 0; row < 4; row++) {
@@ -597,6 +730,16 @@ public final class VoxelRasterizer {
         return r;
     }
 
+    /**
+     * 使用行向量左乘 4×4 变换矩阵。
+     *
+     * @param x 齐次向量 X 分量
+     * @param y 齐次向量 Y 分量
+     * @param z 齐次向量 Z 分量
+     * @param w 齐次向量 W 分量
+     * @param m 4×4 行优先变换矩阵（长度 16），不可为 {@code null}
+     * @return 变换后的四维齐次向量，永不为 {@code null}
+     */
     private static float[] transformRow(float x, float y, float z, float w, float[] m) {
         return new float[] {
             x * m[0] + y * m[4] + z * m[8] + w * m[12],
@@ -606,6 +749,11 @@ public final class VoxelRasterizer {
         };
     }
 
+    /**
+     * 返回 1×1 全透明空白体素光栅结果。
+     *
+     * @return 占位用的空体素光栅实例，永不为 {@code null}
+     */
     private static VoxelRaster emptyRaster() {
         return new VoxelRaster(1, 1, new byte[1], new byte[1]);
     }

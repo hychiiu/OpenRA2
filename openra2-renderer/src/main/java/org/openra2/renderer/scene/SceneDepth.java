@@ -36,6 +36,7 @@ public final class SceneDepth {
 
     private static final float MAX_Z_OFFSET = 255.0f;
 
+    /** 禁止实例化。 */
     private SceneDepth() {}
 
     /**
@@ -91,10 +92,23 @@ public final class SceneDepth {
         return instance.baseDepth();
     }
 
+    /**
+     * 计算精灵在等距排序键上考虑高度偏移后的等效纵坐标。
+     *
+     * @param draw 精灵绘制描述，不可为 {@code null}
+     * @param zoom 当前镜头缩放倍率
+     * @return 等效屏幕排序纵坐标
+     */
     private static float spriteScore(SpriteDraw draw, float zoom) {
         return draw.sortY() + draw.z() * LAYER_STEP_PIXELS * zoom;
     }
 
+    /**
+     * 将浮点深度值钳位到归一化范围 {@code [0.0f, 1.0f]}。
+     *
+     * @param value 待裁剪的浮点深度值
+     * @return 位于 {@code [0.0f, 1.0f]} 内的深度值
+     */
     private static float clamp01(float value) {
         if (value <= 0.0f) {
             return 0.0f;

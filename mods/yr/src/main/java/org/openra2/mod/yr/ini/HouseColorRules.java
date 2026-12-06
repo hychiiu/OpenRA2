@@ -146,6 +146,13 @@ public final class HouseColorRules {
         return !body.getBoolean("TerrainPalette", false) && !body.getBoolean("AnimPalette", false);
     }
 
+    /**
+     * 读取指定所属方或国家条目中配置的原始颜色名称。
+     *
+     * @param rules 规则文档，可为 {@code null}
+     * @param owner 所属方名称，不可为 {@code null}
+     * @return 配置的颜色名称；未配置或规则文档为空时返回 {@code null}
+     */
     private static String countryColorName(IniDocument rules, String owner) {
         if (rules == null) {
             return null;
@@ -160,6 +167,14 @@ public final class HouseColorRules {
         return null;
     }
 
+    /**
+     * 校验并规范化所属方名称。
+     *
+     * @param owner 待校验的所属方名称
+     * @return 去除首尾空白后的所属方名称
+     * @throws NullPointerException 当 {@code owner} 为 {@code null} 时抛出
+     * @throws IllegalArgumentException 当 {@code owner} 去除空白后为空时抛出
+     */
     private static String requireOwner(String owner) {
         Objects.requireNonNull(owner, "owner");
         String name = owner.strip();

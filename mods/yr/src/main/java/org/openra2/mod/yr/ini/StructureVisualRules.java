@@ -248,6 +248,14 @@ public final class StructureVisualRules {
         return section.get().getInt(key, defaultValue);
     }
 
+    /**
+     * 根据建筑受损状态收集指定动画槽位的图像名称。
+     *
+     * @param images 用于收集结果图像名的集合，不可为 {@code null}
+     * @param section 美术配置节，不可为 {@code null}
+     * @param slot 动画槽位键名前缀
+     * @param damaged 是否处于黄血以下受损状态
+     */
     private static void addStructureAnim(
             Set<String> images, IniSection section, String slot, boolean damaged) {
         if (damaged) {
@@ -260,6 +268,12 @@ public final class StructureVisualRules {
         addIfPresent(images, section.get(slot).orElse(""));
     }
 
+    /**
+     * 在原始名称非空白时将其写入目标集合。
+     *
+     * @param images 目标图像名集合，不可为 {@code null}
+     * @param raw 待修剪的原始名称，不可为 {@code null}
+     */
     private static void addIfPresent(Set<String> images, String raw) {
         String name = raw.strip();
         if (!name.isEmpty()) {
@@ -267,6 +281,12 @@ public final class StructureVisualRules {
         }
     }
 
+    /**
+     * 判断字符串是否为可带前导负号的十进制整数文本。
+     *
+     * @param raw 待检查的字符串，不可为 {@code null}
+     * @return 若为合法十进制整数格式则返回 {@code true}
+     */
     private static boolean isDecimal(String raw) {
         if (raw.isEmpty()) {
             return false;

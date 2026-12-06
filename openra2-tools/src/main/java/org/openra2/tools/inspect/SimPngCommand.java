@@ -520,6 +520,12 @@ public final class SimPngCommand {
      */
     private record Focus(float worldX, float worldY, int elevation) {}
 
+    /**
+     * 在当前世界快照中查找首个存活实体的标识。
+     *
+     * @param world 世界只读快照视图，不可为 {@code null}
+     * @return 首个存活实体的标识；没有存活实体时返回 {@code -1}
+     */
     private static int firstLivingId(WorldView world) {
         int[] ids = world.entityIds();
         for (int i = 0; i < ids.length; i++) {
@@ -530,6 +536,13 @@ public final class SimPngCommand {
         return -1;
     }
 
+    /**
+     * 按行列顺序汇总指定实体在网格地图上占用的全部单元格坐标文本。
+     *
+     * @param world 世界只读快照视图，不可为 {@code null}
+     * @param entityId 目标实体标识
+     * @return 以分号分隔的 {@code x,y} 坐标串，永不为 {@code null}
+     */
     private static String occupiedSummary(WorldView world, int entityId) {
         StringBuilder text = new StringBuilder();
         for (int cellY = 0; cellY < world.map().height(); cellY++) {
@@ -714,8 +727,17 @@ public final class SimPngCommand {
      * @param width 视口宽
      * @param height 视口高
      * @param zoom 缩放
+     * @param sidebar 是否叠画侧边栏
+     * @param retail 是否加载原版零售资源
+     * @param explicitSize 是否由命令行显式指定了输出画幅尺寸
+     * @param retailDir 显式指定的零售资源目录，未指定时为 {@code null}
+     * @param mapName 使用的地图名，未指定时为 {@code null}
      * @param spec 世界规格
      * @param rules 规则表
+     * @param explicitTicks 是否显式指定了模拟推进帧数
+     * @param placePlan 放置演示场景计划，非该场景时可为 {@code null}
+     * @param padOriginX 零售地图嵌入场景窗口原点列坐标
+     * @param padOriginY 零售地图嵌入场景窗口原点行坐标
      */
     private record Options(
             Path output,
@@ -747,8 +769,9 @@ public final class SimPngCommand {
          * @param zoom 缩放
          * @param sidebar 是否叠画侧边栏
          * @param retail 是否加载原版资源
+         * @param explicitSize 是否显式指定了画幅宽高
          * @param retailDir 显式零售目录；未指定时为 {@code null}
-         * @param mapName 官方地图名；未指定时为 {@code null}，由默认候选填充
+         * @param mapName 地图名；未指定时为 {@code null}，由默认候选填充
          * @return 选项
          */
         private static Options create(
@@ -874,10 +897,11 @@ public final class SimPngCommand {
         }
 
         /**
-         * 构造第 0 帧的开场指令批次。
+         * 构造指定逻辑帧应当提交的指令批次。
          *
-         * @param initial 加载后的快照
-         * @return 批次
+         * @param tick 当前逻辑帧号
+         * @param initial 加载后的世界初始快照，不可为 {@code null}
+         * @return 对应逻辑帧的指令批次，永不为 {@code null}
          */
         private CommandBatch batchForTick(int tick, WorldView initial) {
             int firstId = initial.entityIds()[0];

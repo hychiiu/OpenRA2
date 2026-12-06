@@ -102,6 +102,18 @@ public final class VoxelLighting {
         return rotateZ(-invSqrt2, -invSqrt2, 0.0f, angle);
     }
 
+    /**
+     * 根据法线方向、光照方向与半程向量计算漫反射加高光后的 VPL 调色盘页号。
+     *
+     * @param normalX 体素法线 X 分量
+     * @param normalY 体素法线 Y 分量
+     * @param normalZ 体素法线 Z 分量
+     * @param light 归一化光照方向向量（长度至少为 3）
+     * @param halfwayX 观察与光照的半程向量 X 分量
+     * @param halfwayY 观察与光照的半程向量 Y 分量
+     * @param halfwayZ 观察与光照的半程向量 Z 分量
+     * @return 钳位在 {@code [0, 255]} 范围内的 VPL 光照表页索引
+     */
     private static int pageForNormal(
             float normalX,
             float normalY,
@@ -130,6 +142,15 @@ public final class VoxelLighting {
         return (int) scaled;
     }
 
+    /**
+     * 绕 Z 轴按指定弧度旋转三维向量。
+     *
+     * @param x 输入向量 X 分量
+     * @param y 输入向量 Y 分量
+     * @param z 输入向量 Z 分量
+     * @param angle 绕 Z 轴逆时针旋转角度（弧度）
+     * @return 旋转后的三维浮点向量 {@code {x, y, z}}，永不为 {@code null}
+     */
     private static float[] rotateZ(float x, float y, float z, float angle) {
         float cosine = (float) Math.cos(angle);
         float sine = (float) Math.sin(angle);

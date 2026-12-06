@@ -318,6 +318,16 @@ public final class TmpFile {
         return List.copyOf(list);
     }
 
+    /**
+     * 使用解码后的图块网格构造 TMP 文件实例。
+     *
+     * @param id 资产标识
+     * @param tilesX 水平方向图块列数
+     * @param tilesY 垂直方向图块行数
+     * @param tileWidth 单个图块宽度（像素）
+     * @param tileHeight 单个图块高度（像素）
+     * @param grid 按行列排列的图块二维数组
+     */
     private TmpFile(
             AssetId id, int tilesX, int tilesY, int tileWidth, int tileHeight, TmpTile[][] grid) {
         this.id = id;
@@ -337,6 +347,7 @@ public final class TmpFile {
      * @param row 行
      * @param tileWidth 单元格宽
      * @param tileHeight 单元格高
+     * @param tileEndOffset 当前图块允许读取的结束偏移（字节）
      * @return 图块
      */
     private static TmpTile readTile(
