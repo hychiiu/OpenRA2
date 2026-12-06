@@ -333,7 +333,10 @@ final class IsoSceneFrustumCullingTest {
                             placement.worldX(), placement.worldY(), placement.elevation());
             float anchorX = top.x() - width / 2.0f + placement.screenOffsetX() * zoom;
             float anchorY = top.y() - height / 2.0f + placement.screenOffsetY() * zoom;
-            float sortY = anchorY + camera.elevationOffset(placement.elevation());
+            float sortY =
+                    top.y()
+                            + camera.elevationOffset(placement.elevation())
+                            - placement.zAdjust() * zoom;
             plan.addSprite(
                     new SpriteDraw(
                             placement.sprite(),
@@ -343,7 +346,9 @@ final class IsoSceneFrustumCullingTest {
                             placement.z(),
                             placement.palette(),
                             SpriteDraw.NO_FACTION_COLOR,
-                            sortY));
+                            sortY,
+                            placement.blendMode(),
+                            placement.opacity()));
         }
         return plan.build();
     }

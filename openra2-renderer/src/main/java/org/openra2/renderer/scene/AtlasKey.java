@@ -20,7 +20,11 @@ public record AtlasKey(Kind kind, AssetId asset, int primary, int secondary) {
         /** TMP 模板中的一个图块。 */
         TILE,
         /** TMP 图块中只含立面附加图形的裁剪。 */
-        TILE_EXTRA
+        TILE_EXTRA,
+        /** 按朝向缓存的体素主体位图。 */
+        VOXEL_BODY,
+        /** 按朝向缓存的体素阴影位图。 */
+        VOXEL_SHADOW
     }
 
     /**
@@ -76,5 +80,33 @@ public record AtlasKey(Kind kind, AssetId asset, int primary, int secondary) {
      */
     public static AtlasKey tileExtra(AssetId asset, int column, int row) {
         return new AtlasKey(Kind.TILE_EXTRA, asset, column, row);
+    }
+
+    /**
+     * 构造体素主体方向缓存键。
+     *
+     * @param modelId 体素模型标识，不得为 {@code null}
+     * @param direction256 量化后的 0–255 地图方向，必须非负
+     * @param shadowSection 阴影节下标，必须非负
+     * @return 键，永不为 {@code null}
+     * @throws NullPointerException 若 {@code modelId} 为 {@code null}
+     * @throws IllegalArgumentException 若方向或节下标为负
+     */
+    public static AtlasKey voxelBody(AssetId modelId, int direction256, int shadowSection) {
+        return new AtlasKey(Kind.VOXEL_BODY, modelId, direction256, shadowSection);
+    }
+
+    /**
+     * 构造体素阴影方向缓存键。
+     *
+     * @param modelId 体素模型标识，不得为 {@code null}
+     * @param direction256 量化后的 0–255 地图方向，必须非负
+     * @param shadowSection 阴影节下标，必须非负
+     * @return 键，永不为 {@code null}
+     * @throws NullPointerException 若 {@code modelId} 为 {@code null}
+     * @throws IllegalArgumentException 若方向或节下标为负
+     */
+    public static AtlasKey voxelShadow(AssetId modelId, int direction256, int shadowSection) {
+        return new AtlasKey(Kind.VOXEL_SHADOW, modelId, direction256, shadowSection);
     }
 }

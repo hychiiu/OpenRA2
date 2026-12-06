@@ -121,6 +121,94 @@ public final class WorldViewIsoScene {
     }
 
     /**
+     * 在两份只读快照之间按 {@code alpha} 执行插值并装配完整等距场景。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param alpha 帧间插值系数，位于 {@code [0, 1]}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @return 插值后的等距场景，永不为 {@code null}
+     * @throws NullPointerException 若 {@code current} 或 {@code binding} 为 {@code null}
+     * @throws IllegalArgumentException 若 {@code alpha} 不在 {@code [0, 1]}
+     */
+    public static IsoScene fromInterpolated(
+            WorldView previous, WorldView current, float alpha, IsoSceneBinding binding) {
+        return fromInterpolated(previous, current, alpha, binding, null);
+    }
+
+    /**
+     * 在两份只读快照之间按 {@code alpha} 执行插值并结合逐格地形外观装配完整等距场景。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param alpha 帧间插值系数，位于 {@code [0, 1]}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @param terrain 可选逐格地形外观
+     * @return 插值后的等距场景，永不为 {@code null}
+     * @throws NullPointerException 若 {@code current} 或 {@code binding} 为 {@code null}
+     * @throws IllegalArgumentException 若 {@code alpha} 不在 {@code [0, 1]}
+     */
+    public static IsoScene fromInterpolated(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain) {
+        Objects.requireNonNull(current, "current");
+        Objects.requireNonNull(binding, "binding");
+        return assembleInterpolated(previous, current, alpha, binding, terrain, null);
+    }
+
+    /**
+     * 仅围绕 {@code camera} 视口覆盖范围，在两份快照之间按 {@code alpha} 执行插值并装配可见场景。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param alpha 帧间插值系数，位于 {@code [0, 1]}
+     * @param camera 已定位的摄像机，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @return 视口内插值场景，永不为 {@code null}
+     * @throws NullPointerException 若 {@code current}、{@code camera} 或 {@code binding} 为 {@code
+     *     null}
+     * @throws IllegalArgumentException 若 {@code alpha} 不在 {@code [0, 1]}
+     */
+    public static IsoScene fromVisibleInterpolated(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            Camera camera,
+            IsoSceneBinding binding) {
+        return fromVisibleInterpolated(previous, current, alpha, camera, binding, null);
+    }
+
+    /**
+     * 仅围绕 {@code camera} 视口覆盖范围，在两份快照之间按 {@code alpha} 执行插值并结合逐格地形外观装配可见场景。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param alpha 帧间插值系数，位于 {@code [0, 1]}
+     * @param camera 已定位的摄像机，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @param terrain 可选逐格地形外观
+     * @return 视口内插值场景，永不为 {@code null}
+     * @throws NullPointerException 若 {@code current}、{@code camera} 或 {@code binding} 为 {@code
+     *     null}
+     * @throws IllegalArgumentException 若 {@code alpha} 不在 {@code [0, 1]}
+     */
+    public static IsoScene fromVisibleInterpolated(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            Camera camera,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain) {
+        Objects.requireNonNull(current, "current");
+        Objects.requireNonNull(camera, "camera");
+        Objects.requireNonNull(binding, "binding");
+        return assembleInterpolated(previous, current, alpha, binding, terrain, camera);
+    }
+
+    /**
      * 统一装配全图场景或经视口粗筛的可见场景。
      *
      * @param world 只读快照
@@ -142,7 +230,14 @@ public final class WorldViewIsoScene {
             if (!entity.isAlive()) {
                 continue;
             }
-            addEntitySprites(builder, entity, binding, terrain, cullingCamera);
+            addEntitySprites(
+                    builder,
+                    entity,
+                    FixedConversions.toFloat(entity.x()),
+                    FixedConversions.toFloat(entity.y()),
+                    binding,
+                    terrain,
+                    cullingCamera);
         }
         int[] projectileIds = world.projectileIds();
         IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
@@ -151,6 +246,55 @@ public final class WorldViewIsoScene {
             float cellX = FixedConversions.toFloat(projectile.x());
             float cellY = FixedConversions.toFloat(projectile.y());
             addChoice(builder, cellX, cellY, projectileChoice, terrain, cullingCamera);
+        }
+        return builder.build();
+    }
+
+    /**
+     * 在两份快照间插值并统一装配全图或视口可见场景。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照
+     * @param alpha 插值系数
+     * @param binding 资源绑定
+     * @param terrain 可选逐格地形外观
+     * @param cullingCamera 可选裁剪摄像机
+     * @return 场景
+     */
+    private static IsoScene assembleInterpolated(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain,
+            Camera cullingCamera) {
+        List<WorldViewInterpolator.InterpolatedEntity> entities =
+                WorldViewInterpolator.interpolateEntities(previous, current, alpha);
+        List<WorldViewInterpolator.InterpolatedProjectile> projectiles =
+                WorldViewInterpolator.interpolateProjectiles(previous, current, alpha);
+        IsoScene.Builder builder = IsoScene.builder();
+        addTerrainCells(builder, current.map(), binding, terrain, cullingCamera);
+        for (int i = 0; i < entities.size(); i++) {
+            WorldViewInterpolator.InterpolatedEntity interpolated = entities.get(i);
+            addEntitySprites(
+                    builder,
+                    interpolated.entity(),
+                    interpolated.x(),
+                    interpolated.y(),
+                    binding,
+                    terrain,
+                    cullingCamera);
+        }
+        IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
+        for (int i = 0; i < projectiles.size(); i++) {
+            WorldViewInterpolator.InterpolatedProjectile interpolated = projectiles.get(i);
+            addChoice(
+                    builder,
+                    interpolated.x(),
+                    interpolated.y(),
+                    projectileChoice,
+                    terrain,
+                    cullingCamera);
         }
         return builder.build();
     }
@@ -260,10 +404,12 @@ public final class WorldViewIsoScene {
     }
 
     /**
-     * 为存活实体追加精灵：1×1 单位使用当前世界坐标；多格建筑按绑定选择按格盖章或只在占地中心放一个 SHP。
+     * 为存活实体追加精灵：1×1 单位使用给定的浮点世界坐标；多格建筑按绑定选择按格盖章或只在占地中心放一个 SHP。
      *
      * @param builder 场景构建器
      * @param entity 实体
+     * @param worldCellX 实体中心 X 格坐标（可为帧间插值坐标）
+     * @param worldCellY 实体中心 Y 格坐标（可为帧间插值坐标）
      * @param binding 资源绑定
      * @param terrain 可选的逐格外观，用于读取所在格高度
      * @param cullingCamera 可选裁剪摄像机
@@ -271,6 +417,8 @@ public final class WorldViewIsoScene {
     private static void addEntitySprites(
             IsoScene.Builder builder,
             EntityView entity,
+            float worldCellX,
+            float worldCellY,
             IsoSceneBinding binding,
             CellTerrainAppearance terrain,
             Camera cullingCamera) {
@@ -278,13 +426,7 @@ public final class WorldViewIsoScene {
         int width = entity.footprintWidth();
         int height = entity.footprintHeight();
         if (width == 1 && height == 1) {
-            addChoice(
-                    builder,
-                    FixedConversions.toFloat(entity.x()),
-                    FixedConversions.toFloat(entity.y()),
-                    choice,
-                    terrain,
-                    cullingCamera);
+            addChoice(builder, worldCellX, worldCellY, choice, terrain, cullingCamera);
             return;
         }
         int originX = entity.occupiedCellX();

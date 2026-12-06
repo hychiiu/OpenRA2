@@ -70,19 +70,13 @@ public final class AtlasPacker {
                     "图集尺寸超出上限 " + MAX_EDGE + ": " + packedWidth + "x" + packedHeight);
         }
         byte[] indices = new byte[packedWidth * packedHeight];
+        byte[] depthOffsets = new byte[packedWidth * packedHeight];
         for (IndexedBitmap bitmap : ordered) {
             AtlasRegion region = regions.get(bitmap.key());
-            byte[] source = bitmap.indicesCopy();
-            for (int row = 0; row < bitmap.height(); row++) {
-                System.arraycopy(
-                        source,
-                        row * bitmap.width(),
-                        indices,
-                        (region.atlasY() + row) * packedWidth + region.atlasX(),
-                        bitmap.width());
-            }
+            bitmap.copyTo(indices, packedWidth, region.atlasX(), region.atlasY());
+            bitmap.copyDepthTo(depthOffsets, packedWidth, region.atlasX(), region.atlasY());
         }
-        return new IndexAtlas(packedWidth, packedHeight, indices, regions);
+        return new IndexAtlas(packedWidth, packedHeight, indices, depthOffsets, regions);
     }
 
     /**

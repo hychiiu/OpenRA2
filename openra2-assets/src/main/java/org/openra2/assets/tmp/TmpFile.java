@@ -119,10 +119,18 @@ public final class TmpFile {
                 throw new AssetFormatException(
                         "第 " + index + " 个图块偏移 " + offsets[index] + " 超出文件范围：" + id.name());
             }
+            int tileEndOffset = bytes.size();
+            for (int other = 0; other < tileCount; other++) {
+                long candidate = offsets[other];
+                if (candidate > offsets[index] && candidate < tileEndOffset) {
+                    tileEndOffset = (int) candidate;
+                }
+            }
             int column = index % tilesX;
             int row = index / tilesX;
             input.seek((int) offsets[index]);
-            grid[row][column] = readTile(input, id, column, row, tileWidth, tileHeight);
+            grid[row][column] =
+                    readTile(input, id, column, row, tileWidth, tileHeight, tileEndOffset);
         }
         return new TmpFile(id, tilesX, tilesY, tileWidth, tileHeight, grid);
     }
@@ -337,12 +345,13 @@ public final class TmpFile {
             int column,
             int row,
             int tileWidth,
-            int tileHeight) {
+            int tileHeight,
+            int tileEndOffset) {
         int cellX = input.readI32();
         int cellY = input.readI32();
         input.readU32();
         input.readU32();
-        input.readU32();
+        long extraZOffset = input.readU32();
         int extraX = input.readI32();
         int extraY = input.readI32();
         int extraWidth = input.readI32();
@@ -421,6 +430,20 @@ public final class TmpFile {
                         "图块 " + column + "," + row + " 的附加图形被截断：" + fileId.name(), exception);
             }
         }
+        byte[] extraZData = null;
+        if (hasExtra && hasZ) {
+            int extraSize = extraWidth * extraHeight;
+            boolean declaredExtraZ = extraZOffset != 0L && extraZOffset != 0xCDCDCDCDL;
+            if (declaredExtraZ || tileEndOffset - input.position() >= extraSize) {
+                try {
+                    extraZData = input.readBytes(extraSize);
+                } catch (AssetFormatException exception) {
+                    throw new AssetFormatException(
+                            "图块 " + column + "," + row + " 的附加 Z 数据被截断：" + fileId.name(),
+                            exception);
+                }
+            }
+        }
         byte[] rectangle = IsoDiamondLayout.unpack(packed, tileWidth, tileHeight);
         AssetId tileId = AssetId.of(AssetKind.TMP, fileId.name() + "#" + column + "," + row);
         return new TmpTile(
@@ -447,7 +470,8 @@ public final class TmpFile {
                 radarRightBlue,
                 rectangle,
                 extraPixels,
-                zData);
+                zData,
+                extraZData);
     }
 
     /**
@@ -462,6 +486,10 @@ public final class TmpFile {
         byte[] packed = IsoDiamondLayout.pack(tile.pixels(), tileWidth, tileHeight);
         byte[] extra = tile.extraPixels().orElse(null);
         byte[] zData = tile.zData().orElse(null);
+        byte[] extraZData = tile.extraZData().orElse(null);
+        if (extraZData != null && zData == null) {
+            zData = new byte[packed.length];
+        }
         int flags = tile.flags() & ~(FLAG_HAS_EXTRA | FLAG_HAS_Z_DATA);
         if (extra != null) {
             flags |= FLAG_HAS_EXTRA;
@@ -475,7 +503,12 @@ public final class TmpFile {
         int extraZOffset = 0;
         if (zData != null) {
             zOffset = dataOffset + packed.length;
-            extraOffset = zOffset + zData.length;
+            if (extra != null) {
+                extraOffset = zOffset + zData.length;
+                if (extraZData != null) {
+                    extraZOffset = extraOffset + extra.length;
+                }
+            }
         } else if (extra != null) {
             extraOffset = dataOffset + packed.length;
         }
@@ -508,6 +541,9 @@ public final class TmpFile {
         }
         if (extra != null) {
             output.writeBytes(extra);
+        }
+        if (extraZData != null) {
+            output.writeBytes(extraZData);
         }
         return output;
     }

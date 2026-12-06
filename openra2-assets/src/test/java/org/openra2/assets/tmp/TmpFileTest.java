@@ -95,6 +95,106 @@ final class TmpFileTest {
         assertThrows(IllegalArgumentException.class, () -> emptyGrid.tileAt(1, 0));
     }
 
+    @Test
+    void roundTripsExtraZDataAndPackedIndexLookup() {
+        int diamondLength60 = IsoDiamondLayout.packedLength(60, 30);
+        int diamondLength48 = IsoDiamondLayout.packedLength(48, 24);
+        assertEquals(900, diamondLength60);
+        assertEquals(576, diamondLength48);
+        assertEquals(-1, IsoDiamondLayout.packedIndex(0, 0, 60, 30));
+        assertEquals(-1, IsoDiamondLayout.packedIndex(0, 0, 48, 24));
+        int center60 = IsoDiamondLayout.packedIndex(30, 14, 60, 30);
+        int center48 = IsoDiamondLayout.packedIndex(24, 11, 48, 24);
+        assertTrue(center60 > 0 && center60 < diamondLength60);
+        assertTrue(center48 > 0 && center48 < diamondLength48);
+
+        byte[] colorData = diamondCanvas(60, 30, (byte) 12);
+        byte[] zData = new byte[diamondLength60];
+        zData[center60] = 37;
+        byte[] extraPixels = new byte[6 * 4];
+        extraPixels[1 * 6 + 2] = 55;
+        byte[] extraZData = new byte[6 * 4];
+        extraZData[1 * 6 + 2] = 91;
+
+        TmpTile withExtraZ =
+                new TmpTile(
+                        AssetId.of(AssetKind.TMP, "cliff.tmp#0,0"),
+                        0,
+                        0,
+                        60,
+                        30,
+                        0,
+                        0,
+                        12,
+                        -8,
+                        6,
+                        4,
+                        TmpFile.FLAG_HAS_EXTRA | TmpFile.FLAG_HAS_Z_DATA,
+                        3,
+                        10,
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        colorData,
+                        extraPixels,
+                        zData,
+                        extraZData);
+        TmpTile plainTile =
+                new TmpTile(
+                        AssetId.of(AssetKind.TMP, "cliff.tmp#1,0"),
+                        1,
+                        0,
+                        60,
+                        30,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        10,
+                        0,
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        6,
+                        colorData,
+                        null,
+                        null);
+
+        TmpFile file =
+                TmpFile.ofTiles(
+                        AssetId.of(AssetKind.TMP, "cliff.tmp"),
+                        2,
+                        1,
+                        60,
+                        30,
+                        List.of(withExtraZ, plainTile));
+        TmpFile parsed = TmpFile.parse(file.id(), file.toAssetBytes());
+
+        TmpTile restoredExtra = parsed.tileAt(0, 0).orElseThrow();
+        assertTrue(restoredExtra.hasExtraZData());
+        assertArrayEquals(extraZData, restoredExtra.extraZData().orElseThrow());
+        assertEquals(37, restoredExtra.zValue(30, 14));
+        assertEquals(0, restoredExtra.zValue(0, 0));
+        assertEquals(91, restoredExtra.extraZValue(2, 1));
+        assertEquals(0, restoredExtra.extraZValue(0, 0));
+        assertThrows(IllegalArgumentException.class, () -> restoredExtra.extraZValue(-1, 0));
+
+        TmpTile restoredPlain = parsed.tileAt(1, 0).orElseThrow();
+        assertFalse(restoredPlain.hasExtraZData());
+        assertEquals(0, restoredPlain.zValue(30, 14));
+        assertThrows(IllegalStateException.class, () -> restoredPlain.extraZValue(0, 0));
+    }
+
     private static byte[] diamondCanvas(int width, int height, byte fill) {
         byte[] rectangle = new byte[width * height];
         int midY = height / 2 - 1;

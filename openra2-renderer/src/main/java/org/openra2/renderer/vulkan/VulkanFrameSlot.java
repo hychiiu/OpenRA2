@@ -12,7 +12,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkFramebufferCreateInfo;
 
-/** 单个并发飞行帧槽位所持有的命令缓冲、同步原语与独立颜色目标。 */
+/** 单个并发飞行帧槽位所持有的命令缓冲、同步原语与独立颜色/深度目标。 */
 final class VulkanFrameSlot implements AutoCloseable {
 
     private final VulkanDevice device;
@@ -20,19 +20,26 @@ final class VulkanFrameSlot implements AutoCloseable {
     private final long inFlightFence;
     private final long imageAvailableSemaphore;
     private VulkanGpuImage colorTarget;
+    private VulkanGpuImage depthTarget;
     private long framebuffer;
 
     /**
-     * 分配一个帧槽位及其颜色附件和帧缓冲。
+     * 分配一个帧槽位及其颜色、深度附件和帧缓冲。
      *
      * @param device Vulkan 设备
      * @param width 画布宽度
      * @param height 画布高度
      * @param renderPass 渲染通道
+     * @param depthFormat 深度附件 Vulkan 格式
      * @param withSurface 是否启用窗口表面信号量
      */
     VulkanFrameSlot(
-            VulkanDevice device, int width, int height, long renderPass, boolean withSurface) {
+            VulkanDevice device,
+            int width,
+            int height,
+            long renderPass,
+            int depthFormat,
+            boolean withSurface) {
         this.device = Objects.requireNonNull(device, "device");
         this.commandBuffer = device.allocatePrimaryCommandBuffer();
         long fence = 0L;
@@ -42,9 +49,9 @@ final class VulkanFrameSlot implements AutoCloseable {
             semaphore = withSurface ? device.createSemaphore() : 0L;
             this.inFlightFence = fence;
             this.imageAvailableSemaphore = semaphore;
-            recreateColorTarget(width, height, renderPass);
+            recreateTargets(width, height, renderPass, depthFormat);
         } catch (RuntimeException exception) {
-            destroyColorTarget();
+            destroyTargets();
             if (semaphore != 0L) {
                 device.destroySemaphore(semaphore);
             }
@@ -93,7 +100,7 @@ final class VulkanFrameSlot implements AutoCloseable {
     }
 
     /**
-     * 返回绑定到当前颜色附件的帧缓冲句柄。
+     * 返回绑定到当前颜色与深度附件的帧缓冲句柄。
      *
      * @return 帧缓冲句柄
      */
@@ -102,21 +109,23 @@ final class VulkanFrameSlot implements AutoCloseable {
     }
 
     /**
-     * 释放旧颜色目标并按新尺寸重新分配颜色附件与帧缓冲。
+     * 释放旧颜色/深度目标并按新尺寸重新分配附件与帧缓冲。
      *
      * @param width 宽度
      * @param height 高度
      * @param renderPass 渲染通道
+     * @param depthFormat 深度附件格式
      */
-    void recreateColorTarget(int width, int height, long renderPass) {
-        destroyColorTarget();
+    void recreateTargets(int width, int height, long renderPass, int depthFormat) {
+        destroyTargets();
         this.colorTarget = VulkanGpuImage.allocateColorTarget(device, width, height);
+        this.depthTarget = VulkanGpuImage.allocateDepthTarget(device, width, height, depthFormat);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkFramebufferCreateInfo createInfo =
                     VkFramebufferCreateInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO)
                             .renderPass(renderPass)
-                            .pAttachments(stack.longs(colorTarget.view()))
+                            .pAttachments(stack.longs(colorTarget.view(), depthTarget.view()))
                             .width(width)
                             .height(height)
                             .layers(1);
@@ -128,11 +137,15 @@ final class VulkanFrameSlot implements AutoCloseable {
         }
     }
 
-    /** 销毁当前颜色附件和帧缓冲。 */
-    void destroyColorTarget() {
+    /** 销毁当前颜色/深度附件和帧缓冲。 */
+    void destroyTargets() {
         if (framebuffer != 0L) {
             vkDestroyFramebuffer(device.logicalDevice(), framebuffer, null);
             framebuffer = 0L;
+        }
+        if (depthTarget != null) {
+            depthTarget.close();
+            depthTarget = null;
         }
         if (colorTarget != null) {
             colorTarget.close();
@@ -142,7 +155,7 @@ final class VulkanFrameSlot implements AutoCloseable {
 
     @Override
     public void close() {
-        destroyColorTarget();
+        destroyTargets();
         device.destroySemaphore(imageAvailableSemaphore);
         if (inFlightFence != 0L) {
             vkDestroyFence(device.logicalDevice(), inFlightFence, null);

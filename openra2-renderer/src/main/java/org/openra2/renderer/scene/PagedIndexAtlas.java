@@ -10,7 +10,7 @@ import java.util.function.Supplier;
 import org.openra2.renderer.api.RenderException;
 
 /**
- * 面向实时渲染的多页持久化 {@code R8_UINT} 索引图集。
+ * 面向实时渲染的多页持久化 {@code R8G8_UINT} 双通道索引与深度图集（R 通道存调色盘索引，G 通道存 {@code TMP} 像素深度偏移）。
  *
  * <p>单页满载后自动追加新页，从而解除单张 4096×4096 图集上限；所有已写入位图均按 {@link AtlasKey} 常驻缓存并保留 1 像素透明边距。每页维护待上传的垂直脏行区间，使
  * GPU 侧可以通过子区域上传增量同步新增精灵与地形块。
@@ -237,6 +237,36 @@ public final class PagedIndexAtlas {
     }
 
     /**
+     * 复制指定页中 {@code [startY, startY + height)} 行的交错 {@code R8G8_UINT} 索引与深度字节（每像素 2 字节），供增量上传 GPU。
+     *
+     * @param pageIndex 页下标，必须位于 {@code [0, pageCount())}
+     * @param startY 起始行，必须非负
+     * @param height 行数，必须为正，且不得超过 {@link #pageHeight()}
+     * @return 长度为 {@code pageWidth() * height * 2} 的交错字节数组，永不为 {@code null}
+     * @throws IllegalArgumentException 若页下标或行区间越界
+     */
+    public byte[] copyPageIndexDepthRows(int pageIndex, int startY, int height) {
+        Page page = pageAt(pageIndex);
+        if (startY < 0 || height <= 0 || startY + height > pageHeight) {
+            throw new IllegalArgumentException(
+                    "图集行复制区间越界: startY="
+                            + startY
+                            + ", height="
+                            + height
+                            + ", pageHeight="
+                            + pageHeight);
+        }
+        int pixels = pageWidth * height;
+        int startPixel = startY * pageWidth;
+        byte[] interleaved = new byte[pixels * 2];
+        for (int i = 0; i < pixels; i++) {
+            interleaved[i * 2] = page.indices[startPixel + i];
+            interleaved[i * 2 + 1] = page.depthOffsets[startPixel + i];
+        }
+        return interleaved;
+    }
+
+    /**
      * 清除指定页的脏行标记，通常在 GPU 上传完成后调用。
      *
      * @param pageIndex 页下标，必须位于 {@code [0, pageCount())}
@@ -267,6 +297,24 @@ public final class PagedIndexAtlas {
     }
 
     /**
+     * 读取指定页上某像素的深度偏移。
+     *
+     * @param pageIndex 页下标，必须位于 {@code [0, pageCount())}
+     * @param x 像素 X，必须位于 {@code [0, pageWidth())}
+     * @param y 像素 Y，必须位于 {@code [0, pageHeight())}
+     * @return 深度偏移 {@code [0, 255]}
+     * @throws IllegalArgumentException 若页下标或像素坐标越界
+     */
+    public int depthOffset(int pageIndex, int x, int y) {
+        Page page = pageAt(pageIndex);
+        if (x < 0 || x >= pageWidth || y < 0 || y >= pageHeight) {
+            throw new IllegalArgumentException(
+                    "图集像素坐标越界: " + x + "," + y + " 于 " + pageWidth + "x" + pageHeight);
+        }
+        return page.depthOffsets[y * pageWidth + x] & 0xFF;
+    }
+
+    /**
      * 返回指定页完整索引数组的防御性副本。
      *
      * @param pageIndex 页下标，必须位于 {@code [0, pageCount())}
@@ -275,6 +323,17 @@ public final class PagedIndexAtlas {
      */
     public byte[] pageIndicesCopy(int pageIndex) {
         return pageAt(pageIndex).indices.clone();
+    }
+
+    /**
+     * 返回指定页完整深度偏移数组的防御性副本。
+     *
+     * @param pageIndex 页下标，必须位于 {@code [0, pageCount())}
+     * @return 副本，永不为 {@code null}
+     * @throws IllegalArgumentException 若页下标越界
+     */
+    public byte[] pageDepthOffsetsCopy(int pageIndex) {
+        return pageAt(pageIndex).depthOffsets.clone();
     }
 
     /** 清空全部已打包页与区域缓存，供切换地图或释放图集内存时使用。 */
@@ -303,6 +362,7 @@ public final class PagedIndexAtlas {
         private final int pageWidth;
         private final int pageHeight;
         private final byte[] indices;
+        private final byte[] depthOffsets;
         private int cursorX = PADDING;
         private int cursorY = PADDING;
         private int shelfHeight;
@@ -319,6 +379,7 @@ public final class PagedIndexAtlas {
             this.pageWidth = pageWidth;
             this.pageHeight = pageHeight;
             this.indices = new byte[pageWidth * pageHeight];
+            this.depthOffsets = new byte[pageWidth * pageHeight];
         }
 
         /**
@@ -352,6 +413,7 @@ public final class PagedIndexAtlas {
                 shelfHeight = height;
             }
             bitmap.copyTo(indices, pageWidth, destX, destY);
+            bitmap.copyDepthTo(depthOffsets, pageWidth, destX, destY);
             int rowStart = Math.max(0, destY - PADDING);
             int rowEnd = Math.min(pageHeight, destY + height + PADDING);
             dirtyMinY = Math.min(dirtyMinY, rowStart);

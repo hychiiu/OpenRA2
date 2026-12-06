@@ -4,7 +4,7 @@
 
 | 文件 | 阶段 | 用途 |
 |------|------|------|
-| `palette_sprite.vert` | 顶点 | 把实例矩形从屏幕像素变换到 Vulkan NDC，并输出图集 UV 与调色盘行 |
-| `palette_sprite.frag` | 片段 | 近邻采样索引图集，索引 0 丢弃，其余在调色盘表中查找 RGBA |
+| `palette_sprite.vert` | 顶点 | 读取 56 字节实例布局（目标矩形、图集 UV、深度与透明度参数、调色盘行、混合模式），变换至 Vulkan NDC |
+| `palette_sprite.frag` | 片段 | 近邻采样 `R8G8_UINT` 索引+深度偏移图集，计算 `gl_FragDepth`，并按 `BlendMode` 输出不透明、阴影半暗、加法、Alpha 与 `AlphaImage` 调制颜色 |
 
 构建可复现性由仓库中的 GLSL 源和锁定的 LWJGL/shaderc 版本保证，不提交预编译的 SPIR-V。

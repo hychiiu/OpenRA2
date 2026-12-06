@@ -8,10 +8,11 @@ import org.openra2.assets.tmp.TmpTile;
 import org.openra2.core.api.AssetId;
 
 /**
- * 一块调色盘索引位图，以及相对于锚点的左上角偏移。
+ * 一块调色盘索引位图，以及相对于锚点的左上角偏移与可选的每像素深度偏移。
  *
  * <p>地形图块的锚点是单元格菱形位图的左上角（宽×高画布的 (0, 0)）。若包含附加图形，位图会被扩大，{@link #originX()} 或 {@link #originY()}
- * 可能为负。精灵的锚点是画布左上角，偏移恒为 0。本类型使用普通类而不是 record，因为像素数组不能作为 record 组件。
+ * 可能为负。地形图块携带 {@code zData}/{@code extraZData} 时，{@link #depthOffset(int, int)}
+ * 记录每像素向前的深度偏移（0–255）。
  */
 public final class IndexedBitmap {
 
@@ -21,9 +22,10 @@ public final class IndexedBitmap {
     private final int width;
     private final int height;
     private final byte[] indices;
+    private final byte[] depthOffsets;
 
     /**
-     * 校验并构造位图。
+     * 校验并构造不带像素深度偏移的位图。
      *
      * @param key 图集键，不得为 {@code null}
      * @param originX 位图左上角相对锚点的 X 偏移
@@ -36,14 +38,43 @@ public final class IndexedBitmap {
      */
     public IndexedBitmap(
             AtlasKey key, int originX, int originY, int width, int height, byte[] indices) {
+        this(key, originX, originY, width, height, indices, null);
+    }
+
+    /**
+     * 校验并构造可携带每像素深度偏移的位图。
+     *
+     * @param key 图集键，不得为 {@code null}
+     * @param originX 位图左上角相对锚点的 X 偏移
+     * @param originY 位图左上角相对锚点的 Y 偏移
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @param indices 长度为 {@code width * height} 的行主序索引，不得为 {@code null}
+     * @param depthOffsets 可选的每像素深度偏移（长度必须为 {@code width * height}）；无深度数据时为 {@code null}
+     * @throws NullPointerException 若键或像素为 {@code null}
+     * @throws IllegalArgumentException 若尺寸不是正数或数组长度不匹配
+     */
+    public IndexedBitmap(
+            AtlasKey key,
+            int originX,
+            int originY,
+            int width,
+            int height,
+            byte[] indices,
+            byte[] depthOffsets) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(indices, "indices");
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("位图尺寸必须为正: " + width + "x" + height);
         }
-        if (indices.length != width * height) {
+        int expectedLength = width * height;
+        if (indices.length != expectedLength) {
             throw new IllegalArgumentException(
-                    "索引长度应为 " + (width * height) + "，实际为 " + indices.length);
+                    "索引长度应为 " + expectedLength + "，实际为 " + indices.length);
+        }
+        if (depthOffsets != null && depthOffsets.length != expectedLength) {
+            throw new IllegalArgumentException(
+                    "深度偏移长度应为 " + expectedLength + "，实际为 " + depthOffsets.length);
         }
         this.key = key;
         this.originX = originX;
@@ -51,6 +82,8 @@ public final class IndexedBitmap {
         this.width = width;
         this.height = height;
         this.indices = indices.clone();
+        this.depthOffsets =
+                depthOffsets == null || isAllZero(depthOffsets) ? null : depthOffsets.clone();
     }
 
     /**
@@ -115,12 +148,46 @@ public final class IndexedBitmap {
     }
 
     /**
+     * 判断本位图是否带有非零每像素深度偏移。
+     *
+     * @return 若存在深度偏移返回 {@code true}
+     */
+    public boolean hasDepthOffsets() {
+        return depthOffsets != null;
+    }
+
+    /**
+     * 读取指定像素的深度偏移（0 表示无额外深度偏移）。
+     *
+     * @param x 像素 X，必须位于 {@code [0, width)}
+     * @param y 像素 Y，必须位于 {@code [0, height)}
+     * @return 深度偏移，位于 {@code [0, 255]}
+     * @throws IllegalArgumentException 若坐标越界
+     */
+    public int depthOffset(int x, int y) {
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            throw new IllegalArgumentException(
+                    "像素坐标越界: " + x + "," + y + " 于 " + width + "x" + height);
+        }
+        return depthOffsets == null ? 0 : (depthOffsets[y * width + x] & 0xFF);
+    }
+
+    /**
      * 返回索引数组的防御性副本。
      *
      * @return 副本，永不为 {@code null}
      */
     public byte[] indicesCopy() {
         return indices.clone();
+    }
+
+    /**
+     * 返回每像素深度偏移数组的防御性副本；若本位图不带深度偏移则返回全 0 数组。
+     *
+     * @return 长度为 {@code width * height} 的深度偏移副本，永不为 {@code null}
+     */
+    public byte[] depthOffsetsCopy() {
+        return depthOffsets == null ? new byte[width * height] : depthOffsets.clone();
     }
 
     /**
@@ -132,24 +199,38 @@ public final class IndexedBitmap {
      * @param destinationY 目标左上角 Y
      */
     void copyTo(byte[] destination, int destinationStride, int destinationX, int destinationY) {
-        Objects.requireNonNull(destination, "destination");
-        if (destinationX < 0 || destinationY < 0 || destinationX + width > destinationStride) {
-            throw new IllegalArgumentException(
-                    "目标图集坐标或行跨度越界: x="
-                            + destinationX
-                            + ", y="
-                            + destinationY
-                            + ", stride="
-                            + destinationStride);
-        }
-        long endIndex =
-                (long) (destinationY + height - 1) * destinationStride + destinationX + width;
-        if (endIndex > destination.length) {
-            throw new IllegalArgumentException("目标图集缓冲长度不足: need=" + endIndex);
-        }
+        checkDestination(destination, destinationStride, destinationX, destinationY);
         for (int row = 0; row < height; row++) {
             System.arraycopy(
                     indices,
+                    row * width,
+                    destination,
+                    (destinationY + row) * destinationStride + destinationX,
+                    width);
+        }
+    }
+
+    /**
+     * 把每像素深度偏移逐行写入目标图集深度缓冲的指定位置；若本位图不带深度偏移则清零目标子矩形。
+     *
+     * @param destination 目标深度缓冲
+     * @param destinationStride 目标缓冲行跨度（像素）
+     * @param destinationX 目标左上角 X
+     * @param destinationY 目标左上角 Y
+     */
+    void copyDepthTo(
+            byte[] destination, int destinationStride, int destinationX, int destinationY) {
+        checkDestination(destination, destinationStride, destinationX, destinationY);
+        if (depthOffsets == null) {
+            for (int row = 0; row < height; row++) {
+                int dstRow = (destinationY + row) * destinationStride + destinationX;
+                Arrays.fill(destination, dstRow, dstRow + width, (byte) 0);
+            }
+            return;
+        }
+        for (int row = 0; row < height; row++) {
+            System.arraycopy(
+                    depthOffsets,
                     row * width,
                     destination,
                     (destinationY + row) * destinationStride + destinationX,
@@ -180,7 +261,7 @@ public final class IndexedBitmap {
     }
 
     /**
-     * 把一个地形图块（含可选附加图形）合成到一张索引位图中。附加图形按相对图块基座原点（{@code extra - cell}）对齐。
+     * 把一个地形图块（含可选附加图形与每像素 Z 数据）合成到一张索引位图中。附加图形按相对图块基座原点（{@code extra - cell}）对齐。
      *
      * @param tile 图块，不得为 {@code null}
      * @param tilesetId 模板标识，用作图集键，不得为 {@code null}
@@ -192,7 +273,7 @@ public final class IndexedBitmap {
     }
 
     /**
-     * 把一个地形图块合成到索引位图中；{@code extraOnly} 为真时只保留向上的立面附加图形。
+     * 把一个地形图块合成到索引位图中；{@code extraOnly} 为真时只保留向上的立面附加图形，并保留 {@code zData}/{@code extraZData} 深度通道。
      *
      * @param tile 图块，不得为 {@code null}
      * @param tilesetId 模板标识，用作图集键，不得为 {@code null}
@@ -207,6 +288,8 @@ public final class IndexedBitmap {
             int width = Math.max(1, tile.extraWidth());
             int height = Math.max(1, tile.extraHeight());
             byte[] extraIndices = new byte[width * height];
+            boolean hasExtraZ = tile.hasExtraGraphics() && tile.hasExtraZData();
+            byte[] extraDepths = hasExtraZ ? new byte[width * height] : null;
             int originX = tile.extraX() - tile.cellX();
             int originY = tile.extraY() - tile.cellY();
             if (tile.hasExtraGraphics()) {
@@ -215,6 +298,9 @@ public final class IndexedBitmap {
                         int color = tile.extraColorIndex(x, y);
                         if (color != 0) {
                             extraIndices[y * width + x] = (byte) color;
+                            if (extraDepths != null) {
+                                extraDepths[y * width + x] = (byte) tile.extraZValue(x, y);
+                            }
                         }
                     }
                 }
@@ -225,7 +311,8 @@ public final class IndexedBitmap {
                     originY,
                     width,
                     height,
-                    extraIndices);
+                    extraIndices,
+                    extraDepths);
         }
         int minX = 0;
         int minY = 0;
@@ -242,15 +329,22 @@ public final class IndexedBitmap {
         int width = maxX - minX;
         int height = maxY - minY;
         byte[] indices = new byte[width * height];
+        boolean hasBaseZ = tile.hasZData();
+        boolean hasExtraZ = tile.hasExtraGraphics() && tile.hasExtraZData();
+        byte[] depthOffsets = (hasBaseZ || hasExtraZ) ? new byte[width * height] : null;
         for (int y = 0; y < tile.height(); y++) {
             int span = IsoDiamondLayout.rowWidth(y, tile.width(), tile.height());
             int startX = IsoDiamondLayout.rowStartX(y, tile.width(), tile.height());
             for (int x = 0; x < span; x++) {
-                int color = tile.colorIndex(startX + x, y);
+                int srcX = startX + x;
+                int color = tile.colorIndex(srcX, y);
                 if (color != 0) {
-                    int destX = startX + x - minX;
+                    int destX = srcX - minX;
                     int destY = y - minY;
                     indices[destY * width + destX] = (byte) color;
+                    if (depthOffsets != null && hasBaseZ) {
+                        depthOffsets[destY * width + destX] = (byte) tile.zValue(srcX, y);
+                    }
                 }
             }
         }
@@ -262,6 +356,10 @@ public final class IndexedBitmap {
                         int destX = relExtraX + x - minX;
                         int destY = relExtraY + y - minY;
                         indices[destY * width + destX] = (byte) color;
+                        if (depthOffsets != null) {
+                            depthOffsets[destY * width + destX] =
+                                    (byte) (hasExtraZ ? tile.extraZValue(x, y) : 0);
+                        }
                     }
                 }
             }
@@ -272,11 +370,12 @@ public final class IndexedBitmap {
                 minY,
                 width,
                 height,
-                indices);
+                indices,
+                depthOffsets);
     }
 
     /**
-     * 按键、偏移、尺寸和像素比较。
+     * 按键、偏移、尺寸、索引与深度数据比较。
      *
      * @param obj 另一个对象，可以为 {@code null}
      * @return 当且仅当内容相同时返回 {@code true}
@@ -294,11 +393,12 @@ public final class IndexedBitmap {
                 && width == other.width
                 && height == other.height
                 && key.equals(other.key)
-                && Arrays.equals(indices, other.indices);
+                && Arrays.equals(indices, other.indices)
+                && Arrays.equals(depthOffsets, other.depthOffsets);
     }
 
     /**
-     * 返回基于键、偏移、尺寸和像素的哈希码。
+     * 返回基于键、偏移、尺寸、索引与深度数据的哈希码。
      *
      * @return 哈希码
      */
@@ -306,6 +406,35 @@ public final class IndexedBitmap {
     public int hashCode() {
         int result = Objects.hash(key, originX, originY, width, height);
         result = 31 * result + Arrays.hashCode(indices);
+        result = 31 * result + Arrays.hashCode(depthOffsets);
         return result;
+    }
+
+    private void checkDestination(
+            byte[] destination, int destinationStride, int destinationX, int destinationY) {
+        Objects.requireNonNull(destination, "destination");
+        if (destinationX < 0 || destinationY < 0 || destinationX + width > destinationStride) {
+            throw new IllegalArgumentException(
+                    "目标图集坐标或行跨度越界: x="
+                            + destinationX
+                            + ", y="
+                            + destinationY
+                            + ", stride="
+                            + destinationStride);
+        }
+        long endIndex =
+                (long) (destinationY + height - 1) * destinationStride + destinationX + width;
+        if (endIndex > destination.length) {
+            throw new IllegalArgumentException("目标图集缓冲长度不足: need=" + endIndex);
+        }
+    }
+
+    private static boolean isAllZero(byte[] values) {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] != 0) {
+                return false;
+            }
+        }
+        return true;
     }
 }

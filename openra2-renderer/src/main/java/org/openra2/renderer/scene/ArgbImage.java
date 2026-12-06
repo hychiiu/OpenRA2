@@ -166,6 +166,77 @@ public final class ArgbImage {
     }
 
     /**
+     * 若坐标位于画布内，把给定源颜色按 {@code opacity} 乘数累加到目标像素上（saturating add），透明度保持不变。
+     *
+     * @param x 像素 X
+     * @param y 像素 Y
+     * @param red 源红色 {@code [0, 255]}
+     * @param green 源绿色 {@code [0, 255]}
+     * @param blue 源蓝色 {@code [0, 255]}
+     * @param opacity 强度乘数 {@code [0, 1]}
+     */
+    public void addPixelIfVisible(int x, int y, int red, int green, int blue, float opacity) {
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            return;
+        }
+        int dst = pixels[y * width + x];
+        int dr = (dst >>> 16) & 0xFF;
+        int dg = (dst >>> 8) & 0xFF;
+        int db = dst & 0xFF;
+        int r = Math.min(255, dr + Math.round((red & 0xFF) * opacity));
+        int g = Math.min(255, dg + Math.round((green & 0xFF) * opacity));
+        int b = Math.min(255, db + Math.round((blue & 0xFF) * opacity));
+        pixels[y * width + x] = (dst & 0xFF000000) | (r << 16) | (g << 8) | b;
+    }
+
+    /**
+     * 若坐标位于画布内，按 {@code src * opacity + dst * (1 - opacity)} 对目标像素做半透明 Alpha 混合，透明度保持不变。
+     *
+     * @param x 像素 X
+     * @param y 像素 Y
+     * @param red 源红色 {@code [0, 255]}
+     * @param green 源绿色 {@code [0, 255]}
+     * @param blue 源蓝色 {@code [0, 255]}
+     * @param opacity 不透明度 {@code [0, 1]}
+     */
+    public void blendPixelAlphaIfVisible(
+            int x, int y, int red, int green, int blue, float opacity) {
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            return;
+        }
+        int dst = pixels[y * width + x];
+        int dr = (dst >>> 16) & 0xFF;
+        int dg = (dst >>> 8) & 0xFF;
+        int db = dst & 0xFF;
+        float inv = 1.0f - opacity;
+        int r = clampByte(Math.round((red & 0xFF) * opacity + dr * inv));
+        int g = clampByte(Math.round((green & 0xFF) * opacity + dg * inv));
+        int b = clampByte(Math.round((blue & 0xFF) * opacity + db * inv));
+        pixels[y * width + x] = (dst & 0xFF000000) | (r << 16) | (g << 8) | b;
+    }
+
+    /**
+     * 若坐标位于画布内，把目标像素的红、绿、蓝分量按 {@code factor} 调制并截断到 {@code [0, 255]}，对应 {@code AlphaImage} 聚光照明与压暗。
+     *
+     * @param x 像素 X
+     * @param y 像素 Y
+     * @param factor 亮度倍率（1.0 不变，小于 1 变暗，大于 1 变亮）
+     */
+    public void modulatePixelIfVisible(int x, int y, float factor) {
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            return;
+        }
+        int dst = pixels[y * width + x];
+        int dr = (dst >>> 16) & 0xFF;
+        int dg = (dst >>> 8) & 0xFF;
+        int db = dst & 0xFF;
+        int r = clampByte(Math.round(dr * factor));
+        int g = clampByte(Math.round(dg * factor));
+        int b = clampByte(Math.round(db * factor));
+        pixels[y * width + x] = (dst & 0xFF000000) | (r << 16) | (g << 8) | b;
+    }
+
+    /**
      * 返回像素数组的防御性副本。
      *
      * @return 副本，永不为 {@code null}
@@ -187,6 +258,22 @@ public final class ArgbImage {
             current = Checksums.updateInt(current, pixel);
         }
         return current;
+    }
+
+    /**
+     * 把整数截断到 {@code [0, 255]}。
+     *
+     * @param value 原值
+     * @return 截断后的字节值
+     */
+    private static int clampByte(int value) {
+        if (value <= 0) {
+            return 0;
+        }
+        if (value >= 255) {
+            return 255;
+        }
+        return value;
     }
 
     /**

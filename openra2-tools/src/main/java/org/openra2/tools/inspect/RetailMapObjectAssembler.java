@@ -656,6 +656,7 @@ final class RetailMapObjectAssembler {
                 int frame = 0;
                 AssetId palette;
                 int layerZ = MapLayerDepths.STRUCTURE_Z;
+                int zAdjust = 0;
                 if (body && rubble && sprite.file().frameCount() >= 8) {
                     frame = StructureVisualRules.structureRubbleFrame(sprite.file().frameCount());
                     palette = terrainPalette;
@@ -689,22 +690,22 @@ final class RetailMapObjectAssembler {
                     frame =
                             DamageFireRules.loopFrame(
                                     animArt.orElse(null), sprite.file().frameCount());
-                    if (StructureVisualRules.structureAnimZAdjust(art, typeName, images.get(n))
-                            < 0) {
-                        layerZ = MapLayerDepths.STRUCTURE_ANIM_Z;
-                    }
+                    zAdjust =
+                            StructureVisualRules.structureAnimZAdjust(art, typeName, images.get(n));
                 }
                 addObjectSprites(
                         placements,
                         worldX,
                         worldY,
                         sprite,
+                        sprite,
                         frame,
                         elevation,
                         palette,
                         0,
                         0,
-                        layerZ);
+                        layerZ,
+                        zAdjust);
             }
             if (DamageFireRules.isOnFire(
                     health,
@@ -966,6 +967,34 @@ final class RetailMapObjectAssembler {
             int screenOffsetX,
             int screenOffsetY,
             int bodyZ) {
+        addObjectSprites(
+                placements,
+                worldX,
+                worldY,
+                bodySprite,
+                shadowSprite,
+                frame,
+                elevation,
+                palette,
+                screenOffsetX,
+                screenOffsetY,
+                bodyZ,
+                0);
+    }
+
+    private static void addObjectSprites(
+            List<SpritePlacement> placements,
+            float worldX,
+            float worldY,
+            ResolvedSprite bodySprite,
+            ResolvedSprite shadowSprite,
+            int frame,
+            int elevation,
+            AssetId palette,
+            int screenOffsetX,
+            int screenOffsetY,
+            int bodyZ,
+            int zAdjust) {
         ShpFile bodyShp = bodySprite.file();
         int body = resolveBodyFrame(bodyShp, frame);
         if (body < 0) {
@@ -1005,7 +1034,8 @@ final class RetailMapObjectAssembler {
                         palette,
                         elevation,
                         screenOffsetX,
-                        screenOffsetY));
+                        screenOffsetY,
+                        zAdjust));
     }
 
     private static int lowBridgeOverlayFrame(ShpFile shp, int frame) {

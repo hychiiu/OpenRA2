@@ -3,9 +3,12 @@ package org.openra2.renderer.scene;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import org.openra2.core.api.AssetBytes;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.BufferDescriptor;
 import org.openra2.renderer.api.BufferUsage;
 import org.openra2.renderer.api.DrawIndexedCommand;
@@ -22,8 +25,8 @@ import org.openra2.renderer.api.RenderException;
 /**
  * 基于持久化 GPU 资源池与多页增量图集的后端无关等距场景渲染器。
  *
- * <p>本类完全通过 {@link RenderBackend} 工作，不依赖任何具体图形 API（例如 Vulkan）。索引图集与调色盘表跨帧常驻并按脏行局部上传；实例缓冲按 {@link
- * RenderBackend#maxFramesInFlight()} 分配环形槽位并在帧间持久复用。
+ * <p>本类完全通过 {@link RenderBackend} 工作，不依赖任何具体图形 API（例如 Vulkan）。双通道索引+深度图集（{@link
+ * ImageFormat#R8G8_UINT}）与调色盘表跨帧常驻并按脏行局部上传；5 种 {@link BlendMode} 图形管线与每并发帧槽位环形实例缓冲跨帧复用。
  */
 public final class GpuSceneRenderer implements IsoSceneRenderer {
 
@@ -37,7 +40,7 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
 
     private final RenderBackend backend;
     private final String backendName;
-    private final GpuPipeline pipeline;
+    private final EnumMap<BlendMode, GpuPipeline> pipelines = new EnumMap<>(BlendMode.class);
     private final GpuBuffer vertexBuffer;
     private final GpuBuffer indexBuffer;
     private final PagedIndexAtlas atlas;
@@ -104,14 +107,31 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
             throw new IllegalArgumentException("并发帧槽位数量必须为正: " + slots);
         }
         this.instanceRingBuffers = new GpuBuffer[slots];
-        this.pipeline =
-                backend.createPipeline(
-                        new PipelineDescriptor("palette-sprite", VERTEX_SHADER, FRAGMENT_SHADER));
-        this.vertexBuffer =
-                backend.createBuffer(new BufferDescriptor(8L * Float.BYTES, BufferUsage.VERTEX));
-        this.indexBuffer = backend.createBuffer(new BufferDescriptor(12L, BufferUsage.INDEX));
-        backend.writeBuffer(vertexBuffer, 0L, new AssetBytes(quadVertices()));
-        backend.writeBuffer(indexBuffer, 0L, new AssetBytes(quadIndices()));
+        try {
+            for (BlendMode mode : BlendMode.values()) {
+                PipelineDescriptor descriptor =
+                        new PipelineDescriptor(
+                                "palette-sprite-" + mode.name().toLowerCase(Locale.ROOT),
+                                VERTEX_SHADER,
+                                FRAGMENT_SHADER,
+                                mode,
+                                true,
+                                mode.writesDepth());
+                this.pipelines.put(mode, backend.createPipeline(descriptor));
+            }
+            this.vertexBuffer =
+                    backend.createBuffer(
+                            new BufferDescriptor(8L * Float.BYTES, BufferUsage.VERTEX));
+            this.indexBuffer = backend.createBuffer(new BufferDescriptor(12L, BufferUsage.INDEX));
+            backend.writeBuffer(vertexBuffer, 0L, new AssetBytes(quadVertices()));
+            backend.writeBuffer(indexBuffer, 0L, new AssetBytes(quadIndices()));
+        } catch (RuntimeException exception) {
+            for (GpuPipeline created : pipelines.values()) {
+                created.close();
+            }
+            pipelines.clear();
+            throw exception;
+        }
     }
 
     /**
@@ -158,6 +178,15 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
     public RenderBackend backend() {
         ensureOpen();
         return backend;
+    }
+
+    /**
+     * 返回常驻多页索引与深度图集，供体素方向缓存等上层缓存模块协同使用。
+     *
+     * @return 多页图集，永不为 {@code null}
+     */
+    public PagedIndexAtlas atlas() {
+        return atlas;
     }
 
     /**
@@ -221,7 +250,10 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
         }
         indexBuffer.close();
         vertexBuffer.close();
-        pipeline.close();
+        for (GpuPipeline modePipeline : pipelines.values()) {
+            modePipeline.close();
+        }
+        pipelines.clear();
         backend.close();
         closed = true;
     }
@@ -260,7 +292,7 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
                             List.of(atlasPageImages.get(run.pageIndex()), paletteImage));
                     backend.drawIndexedInstanced(
                             new DrawIndexedCommand(
-                                    pipeline,
+                                    pipelines.get(run.blendMode()),
                                     vertexBuffer,
                                     instanceBuffer,
                                     indexBuffer,
@@ -280,7 +312,7 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
         framesRendered++;
     }
 
-    /** 懒分配新增图集页并增量上传所有包含脏行区间的图集页。 */
+    /** 懒分配新增图集页并增量上传所有包含脏行区间的 {@link ImageFormat#R8G8_UINT} 双通道图集页。 */
     private void syncAtlasTextures() {
         for (int page = 0; page < atlas.pageCount(); page++) {
             if (page >= atlasPageImages.size()) {
@@ -289,13 +321,13 @@ public final class GpuSceneRenderer implements IsoSceneRenderer {
                                 new ImageDescriptor(
                                         atlas.pageWidth(),
                                         atlas.pageHeight(),
-                                        ImageFormat.R8_UINT)));
+                                        ImageFormat.R8G8_UINT)));
                 totalTextureAllocations++;
             }
             var dirty = atlas.dirtyRows(page);
             if (dirty.isPresent()) {
                 DirtyRowRange range = dirty.get();
-                byte[] rows = atlas.copyPageRows(page, range.startY(), range.height());
+                byte[] rows = atlas.copyPageIndexDepthRows(page, range.startY(), range.height());
                 backend.writeImageRegion(
                         atlasPageImages.get(page),
                         0,

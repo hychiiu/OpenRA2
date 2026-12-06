@@ -15,12 +15,15 @@ import static org.lwjgl.vulkan.KHRSwapchain.vkDestroySwapchainKHR;
 import static org.lwjgl.vulkan.KHRSwapchain.vkGetSwapchainImagesKHR;
 import static org.lwjgl.vulkan.KHRSwapchain.vkQueuePresentKHR;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+import static org.lwjgl.vulkan.VK10.VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_LOAD_OP_CLEAR;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_LOAD_OP_DONT_CARE;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_STORE_OP_DONT_CARE;
 import static org.lwjgl.vulkan.VK10.VK_ATTACHMENT_STORE_OP_STORE;
+import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_DST_COLOR;
 import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_ONE;
 import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_SRC_ALPHA;
 import static org.lwjgl.vulkan.VK10.VK_BLEND_FACTOR_ZERO;
 import static org.lwjgl.vulkan.VK10.VK_BLEND_OP_ADD;
 import static org.lwjgl.vulkan.VK10.VK_BORDER_COLOR_INT_TRANSPARENT_BLACK;
@@ -30,6 +33,7 @@ import static org.lwjgl.vulkan.VK10.VK_COLOR_COMPONENT_G_BIT;
 import static org.lwjgl.vulkan.VK10.VK_COLOR_COMPONENT_R_BIT;
 import static org.lwjgl.vulkan.VK10.VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_COMPARE_OP_ALWAYS;
+import static org.lwjgl.vulkan.VK10.VK_COMPARE_OP_LESS_OR_EQUAL;
 import static org.lwjgl.vulkan.VK10.VK_COMPONENT_SWIZZLE_IDENTITY;
 import static org.lwjgl.vulkan.VK10.VK_CULL_MODE_NONE;
 import static org.lwjgl.vulkan.VK10.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -44,6 +48,7 @@ import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM;
 import static org.lwjgl.vulkan.VK10.VK_FRONT_FACE_COUNTER_CLOCKWISE;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_COLOR_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -55,6 +60,7 @@ import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
 import static org.lwjgl.vulkan.VK10.VK_LOGIC_OP_COPY;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_BIND_POINT_GRAPHICS;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_POLYGON_MODE_FILL;
 import static org.lwjgl.vulkan.VK10.VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -71,6 +77,7 @@ import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_I
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -148,6 +155,7 @@ import org.lwjgl.vulkan.VkImageViewCreateInfo;
 import org.lwjgl.vulkan.VkOffset3D;
 import org.lwjgl.vulkan.VkPipelineColorBlendAttachmentState;
 import org.lwjgl.vulkan.VkPipelineColorBlendStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineDepthStencilStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineDynamicStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineInputAssemblyStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineLayoutCreateInfo;
@@ -173,6 +181,7 @@ import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
 import org.lwjgl.vulkan.VkVertexInputBindingDescription;
 import org.lwjgl.vulkan.VkViewport;
 import org.openra2.core.api.AssetBytes;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.BufferDescriptor;
 import org.openra2.renderer.api.BufferUsage;
 import org.openra2.renderer.api.DrawIndexedCommand;
@@ -184,6 +193,7 @@ import org.openra2.renderer.api.ImageDescriptor;
 import org.openra2.renderer.api.PipelineDescriptor;
 import org.openra2.renderer.api.RenderBackend;
 import org.openra2.renderer.api.RenderException;
+import org.openra2.renderer.scene.SpriteInstance;
 
 /**
  * Vulkan 图形后端：严格隔离「离屏回读模式」与「零回读双帧并行窗口呈现模式」，并通过持久描述符缓存与可复用传输暂存区消除稳态帧中的每帧资源重建开销。
@@ -195,7 +205,7 @@ public final class VulkanRenderBackend implements RenderBackend {
     private static final int SAMPLED_BINDING_COUNT = 2;
     private static final int MAX_WINDOW_FRAMES_IN_FLIGHT = 2;
     private static final long INITIAL_UPLOAD_STAGING_BYTES = 64L * 1024L;
-    private static final long INSTANCE_STRIDE = 40L;
+    private static final long INSTANCE_STRIDE = SpriteInstance.strideInBytes();
 
     private final VulkanDevice device;
     private final boolean readbackEnabled;
@@ -308,7 +318,9 @@ public final class VulkanRenderBackend implements RenderBackend {
         this.frameSlots = new VulkanFrameSlot[slotCount];
         boolean surface = device.hasSurface();
         for (int i = 0; i < slotCount; i++) {
-            this.frameSlots[i] = new VulkanFrameSlot(device, width, height, renderPass, surface);
+            this.frameSlots[i] =
+                    new VulkanFrameSlot(
+                            device, width, height, renderPass, device.depthFormat(), surface);
         }
         if (readbackEnabled) {
             createReadbackBuffer();
@@ -525,7 +537,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                         .stride((int) INSTANCE_STRIDE)
                         .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
                 VkVertexInputAttributeDescription.Buffer attributes =
-                        VkVertexInputAttributeDescription.calloc(5, stack);
+                        VkVertexInputAttributeDescription.calloc(6, stack);
                 attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32_SFLOAT).offset(0);
                 attributes
                         .get(1)
@@ -539,8 +551,14 @@ public final class VulkanRenderBackend implements RenderBackend {
                         .binding(1)
                         .format(VK_FORMAT_R32G32B32A32_SFLOAT)
                         .offset(16);
-                attributes.get(3).location(3).binding(1).format(VK_FORMAT_R32_UINT).offset(32);
-                attributes.get(4).location(4).binding(1).format(VK_FORMAT_R32_UINT).offset(36);
+                attributes
+                        .get(3)
+                        .location(3)
+                        .binding(1)
+                        .format(VK_FORMAT_R32G32B32A32_SFLOAT)
+                        .offset(32);
+                attributes.get(4).location(4).binding(1).format(VK_FORMAT_R32_UINT).offset(48);
+                attributes.get(5).location(5).binding(1).format(VK_FORMAT_R32_UINT).offset(52);
                 VkPipelineVertexInputStateCreateInfo vertexInput =
                         VkPipelineVertexInputStateCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO)
@@ -567,22 +585,17 @@ public final class VulkanRenderBackend implements RenderBackend {
                         VkPipelineMultisampleStateCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO)
                                 .rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-                // 混合公式：dstRGB * (1 - srcA) + srcRGB。不透明精灵输出 alpha=1 直接覆盖，
-                // 阴影实例输出 (0,0,0,0.5) 使目标像素减半，与软件路径保持一致。
+                VkPipelineDepthStencilStateCreateInfo depthStencil =
+                        VkPipelineDepthStencilStateCreateInfo.calloc(stack)
+                                .sType(VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO)
+                                .depthTestEnable(descriptor.depthTestEnabled())
+                                .depthWriteEnable(descriptor.depthWriteEnabled())
+                                .depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL)
+                                .depthBoundsTestEnable(false)
+                                .stencilTestEnable(false);
                 VkPipelineColorBlendAttachmentState.Buffer blendAttachment =
-                        VkPipelineColorBlendAttachmentState.calloc(1, stack)
-                                .colorWriteMask(
-                                        VK_COLOR_COMPONENT_R_BIT
-                                                | VK_COLOR_COMPONENT_G_BIT
-                                                | VK_COLOR_COMPONENT_B_BIT
-                                                | VK_COLOR_COMPONENT_A_BIT)
-                                .blendEnable(true)
-                                .srcColorBlendFactor(VK_BLEND_FACTOR_ONE)
-                                .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
-                                .colorBlendOp(VK_BLEND_OP_ADD)
-                                .srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
-                                .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
-                                .alphaBlendOp(VK_BLEND_OP_ADD);
+                        VkPipelineColorBlendAttachmentState.calloc(1, stack);
+                configureColorBlend(blendAttachment.get(0), descriptor.blendMode());
                 VkPipelineColorBlendStateCreateInfo colorBlend =
                         VkPipelineColorBlendStateCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO)
@@ -605,6 +618,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                                 .pViewportState(viewportState)
                                 .pRasterizationState(rasterization)
                                 .pMultisampleState(multisample)
+                                .pDepthStencilState(depthStencil)
                                 .pColorBlendState(colorBlend)
                                 .pDynamicState(dynamicState)
                                 .layout(pipelineLayout)
@@ -657,13 +671,14 @@ public final class VulkanRenderBackend implements RenderBackend {
             VulkanAvailability.check(
                     vkBeginCommandBuffer(commandBuffer, beginInfo), "vkBeginCommandBuffer");
             transition(commandBuffer, slot.colorTarget(), VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
+            VkClearValue.Buffer clear = VkClearValue.calloc(2, stack);
             clear.get(0)
                     .color()
                     .float32(0, clearRed)
                     .float32(1, clearGreen)
                     .float32(2, clearBlue)
                     .float32(3, clearAlpha);
+            clear.get(1).depthStencil().depth(1.0f).stencil(0);
             VkRenderPassBeginInfo passBegin =
                     VkRenderPassBeginInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO)
@@ -843,7 +858,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         this.width = newWidth;
         this.height = newHeight;
         for (VulkanFrameSlot slot : frameSlots) {
-            slot.recreateColorTarget(width, height, renderPass);
+            slot.recreateTargets(width, height, renderPass, device.depthFormat());
         }
         if (readbackEnabled) {
             destroyReadbackBuffer();
@@ -977,14 +992,14 @@ public final class VulkanRenderBackend implements RenderBackend {
     }
 
     /**
-     * 创建渲染通道。
+     * 创建含颜色附件与硬件深度缓冲附件的渲染通道。
      *
      * @return 渲染通道
      */
     private long createRenderPass() {
         try (MemoryStack stack = MemoryStack.stackPush()) {
-            VkAttachmentDescription.Buffer attachment = VkAttachmentDescription.calloc(1, stack);
-            attachment
+            VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(2, stack);
+            attachments
                     .get(0)
                     .format(VK_FORMAT_R8G8B8A8_UNORM)
                     .samples(VK_SAMPLE_COUNT_1_BIT)
@@ -994,22 +1009,44 @@ public final class VulkanRenderBackend implements RenderBackend {
                     .stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
                     .initialLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL)
                     .finalLayout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            attachments
+                    .get(1)
+                    .format(device.depthFormat())
+                    .samples(VK_SAMPLE_COUNT_1_BIT)
+                    .loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
+                    .storeOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                    .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+                    .stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+                    .initialLayout(VK_IMAGE_LAYOUT_UNDEFINED)
+                    .finalLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             VkAttachmentReference.Buffer colorRef = VkAttachmentReference.calloc(1, stack);
             colorRef.get(0).attachment(0).layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            VkAttachmentReference depthRef =
+                    VkAttachmentReference.calloc(stack)
+                            .attachment(1)
+                            .layout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
-            subpass.pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS).pColorAttachments(colorRef);
+            subpass.pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS)
+                    .pColorAttachments(colorRef)
+                    .pDepthStencilAttachment(depthRef);
             VkSubpassDependency.Buffer dependency = VkSubpassDependency.calloc(1, stack);
             dependency
                     .srcSubpass(VK_SUBPASS_EXTERNAL)
                     .dstSubpass(0)
-                    .srcStageMask(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT)
-                    .dstStageMask(VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT)
+                    .srcStageMask(
+                            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                                    | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT)
+                    .dstStageMask(
+                            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                                    | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT)
                     .srcAccessMask(0)
-                    .dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+                    .dstAccessMask(
+                            VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT
+                                    | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
             VkRenderPassCreateInfo createInfo =
                     VkRenderPassCreateInfo.calloc(stack)
                             .sType(VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO)
-                            .pAttachments(attachment)
+                            .pAttachments(attachments)
                             .pSubpasses(subpass)
                             .pDependencies(dependency);
             LongBuffer pPass = stack.mallocLong(1);
@@ -1017,6 +1054,51 @@ public final class VulkanRenderBackend implements RenderBackend {
                     vkCreateRenderPass(device.logicalDevice(), createInfo, null, pPass),
                     "vkCreateRenderPass");
             return pPass.get(0);
+        }
+    }
+
+    /**
+     * 按精灵混合模式配置颜色附件混合方程与因子。
+     *
+     * @param attachment Vulkan 颜色混合附件状态
+     * @param mode 混合模式
+     */
+    private static void configureColorBlend(
+            VkPipelineColorBlendAttachmentState attachment, BlendMode mode) {
+        attachment.colorWriteMask(
+                VK_COLOR_COMPONENT_R_BIT
+                        | VK_COLOR_COMPONENT_G_BIT
+                        | VK_COLOR_COMPONENT_B_BIT
+                        | VK_COLOR_COMPONENT_A_BIT);
+        switch (mode) {
+            case OPAQUE -> attachment.blendEnable(false);
+            case SHADOW, ALPHA ->
+                    attachment
+                            .blendEnable(true)
+                            .srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
+                            .dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA)
+                            .colorBlendOp(VK_BLEND_OP_ADD)
+                            .srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
+                            .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                            .alphaBlendOp(VK_BLEND_OP_ADD);
+            case ADDITIVE ->
+                    attachment
+                            .blendEnable(true)
+                            .srcColorBlendFactor(VK_BLEND_FACTOR_ONE)
+                            .dstColorBlendFactor(VK_BLEND_FACTOR_ONE)
+                            .colorBlendOp(VK_BLEND_OP_ADD)
+                            .srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
+                            .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                            .alphaBlendOp(VK_BLEND_OP_ADD);
+            case ALPHA_IMAGE ->
+                    attachment
+                            .blendEnable(true)
+                            .srcColorBlendFactor(VK_BLEND_FACTOR_DST_COLOR)
+                            .dstColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA)
+                            .colorBlendOp(VK_BLEND_OP_ADD)
+                            .srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
+                            .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE)
+                            .alphaBlendOp(VK_BLEND_OP_ADD);
         }
     }
 

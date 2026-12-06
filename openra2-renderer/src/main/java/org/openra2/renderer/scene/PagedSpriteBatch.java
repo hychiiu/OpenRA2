@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.assets.tmp.TmpTile;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.RenderException;
 import org.openra2.renderer.api.SpriteDraw;
@@ -17,9 +18,8 @@ import org.openra2.renderer.palette.ShadowPalette;
 /**
  * 消费常驻多页图集与常驻调色盘表的增量精灵批打包结果。
  *
- * <p>打包时优先查询 {@link PagedIndexAtlas} 与 {@link
- * ResidentPaletteTable}，命中缓存时跳过一切位图解包与调色盘查表；跨页绘制时把相邻同页实例合并为 {@link DrawRun}，严格保留 {@link DrawPlan}
- * 原有的画家算法前后顺序。
+ * <p>打包时优先查询 {@link PagedIndexAtlas} 与 {@link ResidentPaletteTable}，命中缓存时跳过一切位图解包与调色盘查表；跨页或切换
+ * {@link BlendMode} 时按连续区间合并为 {@link DrawRun}，严格保留 {@link DrawPlan} 原有的画家算法前后顺序。
  */
 public final class PagedSpriteBatch {
 
@@ -32,7 +32,7 @@ public final class PagedSpriteBatch {
      * 构造多页精灵批。
      *
      * @param instances 已排序实例列表
-     * @param drawRuns 合并后的同页绘制段列表
+     * @param drawRuns 合并后的同页同混合模式绘制段列表
      * @param pageWidth 图集页宽度
      * @param pageHeight 图集页高度
      */
@@ -75,13 +75,18 @@ public final class PagedSpriteBatch {
             return new PagedSpriteBatch(
                     List.of(), List.of(), atlas.pageWidth(), atlas.pageHeight());
         }
+        SceneDepth.Scale depthScale = SceneDepth.fromPlan(plan, zoom);
+        float terrainDepthOffsetScale = depthScale.terrainDepthOffsetScale();
         List<SpriteInstance> instances = new ArrayList<>(totalCount);
         List<DrawRun> runs = new ArrayList<>();
         int currentPage = -1;
+        BlendMode currentBlendMode = null;
         int currentStart = 0;
         int currentCount = 0;
 
-        for (TerrainDraw draw : plan.terrain()) {
+        List<TerrainDraw> terrainDraws = plan.terrain();
+        for (int i = 0; i < terrainDraws.size(); i++) {
+            TerrainDraw draw = terrainDraws.get(i);
             AtlasKey key =
                     draw.extraOnly()
                             ? AtlasKey.tileExtra(draw.tile(), draw.column(), draw.row())
@@ -108,15 +113,28 @@ public final class PagedSpriteBatch {
             int paletteRow =
                     palettes.getOrInsert(draw.palette(), () -> assets.palette(draw.palette()));
             int instanceIndex = instances.size();
+            BlendMode blendMode = BlendMode.OPAQUE;
             instances.add(
-                    instance(region, draw.screenX(), draw.screenY(), zoom, paletteRow, false));
-            if (region.pageIndex() == currentPage) {
+                    instance(
+                            region,
+                            draw.screenX(),
+                            draw.screenY(),
+                            zoom,
+                            paletteRow,
+                            blendMode,
+                            1.0f,
+                            depthScale.groundBaseDepth(i),
+                            depthScale.terrainWorldBase(draw),
+                            terrainDepthOffsetScale));
+            if (region.pageIndex() == currentPage && blendMode == currentBlendMode) {
                 currentCount++;
             } else {
                 if (currentCount > 0) {
-                    runs.add(new DrawRun(currentPage, currentStart, currentCount));
+                    runs.add(
+                            new DrawRun(currentPage, currentBlendMode, currentStart, currentCount));
                 }
                 currentPage = region.pageIndex();
+                currentBlendMode = blendMode;
                 currentStart = instanceIndex;
                 currentCount = 1;
             }
@@ -133,6 +151,11 @@ public final class PagedSpriteBatch {
             int paletteRow =
                     palettes.getOrInsert(draw.palette(), () -> assets.palette(draw.palette()));
             int instanceIndex = instances.size();
+            BlendMode blendMode =
+                    draw.blendMode() == BlendMode.OPAQUE && ShadowPalette.ID.equals(draw.palette())
+                            ? BlendMode.SHADOW
+                            : draw.blendMode();
+            float baseDepth = depthScale.spriteBaseDepth(draw);
             instances.add(
                     instance(
                             region,
@@ -140,21 +163,27 @@ public final class PagedSpriteBatch {
                             draw.screenY(),
                             zoom,
                             paletteRow,
-                            ShadowPalette.ID.equals(draw.palette())));
-            if (region.pageIndex() == currentPage) {
+                            blendMode,
+                            draw.opacity(),
+                            baseDepth,
+                            baseDepth,
+                            0.0f));
+            if (region.pageIndex() == currentPage && blendMode == currentBlendMode) {
                 currentCount++;
             } else {
                 if (currentCount > 0) {
-                    runs.add(new DrawRun(currentPage, currentStart, currentCount));
+                    runs.add(
+                            new DrawRun(currentPage, currentBlendMode, currentStart, currentCount));
                 }
                 currentPage = region.pageIndex();
+                currentBlendMode = blendMode;
                 currentStart = instanceIndex;
                 currentCount = 1;
             }
         }
 
         if (currentCount > 0) {
-            runs.add(new DrawRun(currentPage, currentStart, currentCount));
+            runs.add(new DrawRun(currentPage, currentBlendMode, currentStart, currentCount));
         }
         return new PagedSpriteBatch(
                 Collections.unmodifiableList(instances),
@@ -173,7 +202,7 @@ public final class PagedSpriteBatch {
     }
 
     /**
-     * 返回连续同页合并后的绘制段列表，保持与 {@link #instances()} 完全一致的提交顺序。
+     * 返回连续同页同混合模式合并后的绘制段列表，保持与 {@link #instances()} 完全一致的提交顺序。
      *
      * @return 不可变绘制段列表，永不为 {@code null}
      */
@@ -218,8 +247,8 @@ public final class PagedSpriteBatch {
     }
 
     /**
-     * 把全部实例数据按 40 字节顶点布局以小端字节序写入预分配的 {@code destination} 当前位置，避免每帧堆分配；调用结束后保留原缓冲字节序，position 前进
-     * {@code instanceCount() * 40} 字节。
+     * 把全部实例数据按 56 字节顶点布局以小端字节序写入预分配的 {@code destination} 当前位置，避免每帧堆分配；调用结束后保留原缓冲字节序，position 前进
+     * {@code instanceCount() * 56} 字节。
      *
      * @param destination 目标字节缓冲，不得为 {@code null}
      * @return 实际写入的字节数
@@ -250,8 +279,12 @@ public final class PagedSpriteBatch {
                 destination.putFloat(instance.atlasY() / atlasHeight);
                 destination.putFloat((instance.atlasX() + instance.atlasWidth()) / atlasWidth);
                 destination.putFloat((instance.atlasY() + instance.atlasHeight()) / atlasHeight);
+                destination.putFloat(instance.baseDepth());
+                destination.putFloat(instance.worldDepthBase());
+                destination.putFloat(instance.depthOffsetScale());
+                destination.putFloat(instance.opacity());
                 destination.putInt(instance.paletteRow());
-                destination.putInt(instance.darkenDestination() ? 1 : 0);
+                destination.putInt(instance.blendMode().shaderId());
             }
         } finally {
             destination.order(previousOrder);
@@ -281,7 +314,11 @@ public final class PagedSpriteBatch {
      * @param screenY 屏幕锚点 Y
      * @param zoom 缩放倍数
      * @param paletteRow 调色盘行下标
-     * @param darkenDestination 是否启用 50% 阴影半暗混合
+     * @param blendMode 混合模式
+     * @param opacity 不透明度
+     * @param baseDepth 基准深度
+     * @param worldDepthBase 世界深度起点
+     * @param depthOffsetScale 深度偏移步长
      * @return 实例
      */
     private static SpriteInstance instance(
@@ -290,7 +327,11 @@ public final class PagedSpriteBatch {
             float screenY,
             float zoom,
             int paletteRow,
-            boolean darkenDestination) {
+            BlendMode blendMode,
+            float opacity,
+            float baseDepth,
+            float worldDepthBase,
+            float depthOffsetScale) {
         return new SpriteInstance(
                 screenX + region.originX() * zoom,
                 screenY + region.originY() * zoom,
@@ -301,24 +342,43 @@ public final class PagedSpriteBatch {
                 region.width(),
                 region.height(),
                 paletteRow,
-                darkenDestination);
+                blendMode,
+                opacity,
+                baseDepth,
+                worldDepthBase,
+                depthOffsetScale);
     }
 
     /**
-     * 连续使用同一张图集页的实例化绘制段，保证跨页时仍精确遵循画家算法绘制顺序。
+     * 连续使用同一张图集页与同一种 {@link BlendMode} 的实例化绘制段，保证跨页或切换混合模式时仍精确遵循绘制顺序。
      *
      * @param pageIndex 图集页下标，必须非负
+     * @param blendMode 混合模式，不得为 {@code null}
      * @param firstInstance 起始实例下标，必须非负
      * @param instanceCount 实例数量，必须为正
      */
-    public record DrawRun(int pageIndex, int firstInstance, int instanceCount) {
+    public record DrawRun(
+            int pageIndex, BlendMode blendMode, int firstInstance, int instanceCount) {
+
+        /**
+         * 构造默认使用 {@link BlendMode#OPAQUE} 的绘制段。
+         *
+         * @param pageIndex 图集页下标，必须非负
+         * @param firstInstance 起始实例下标，必须非负
+         * @param instanceCount 实例数量，必须为正
+         */
+        public DrawRun(int pageIndex, int firstInstance, int instanceCount) {
+            this(pageIndex, BlendMode.OPAQUE, firstInstance, instanceCount);
+        }
 
         /**
          * 校验绘制段参数。
          *
+         * @throws NullPointerException 若 {@code blendMode} 为 {@code null}
          * @throws IllegalArgumentException 若下标为负或实例数量非正
          */
         public DrawRun {
+            Objects.requireNonNull(blendMode, "blendMode");
             if (pageIndex < 0) {
                 throw new IllegalArgumentException("图集页下标必须非负: " + pageIndex);
             }

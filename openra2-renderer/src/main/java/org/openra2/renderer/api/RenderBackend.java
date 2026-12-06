@@ -158,7 +158,8 @@ public interface RenderBackend extends AutoCloseable {
      * 把紧密排列的像素写入图像的整幅区域。
      *
      * <p>字节布局由 {@link GpuImage#format()} 决定：{@link ImageFormat#R8_UINT} 为每像素 1 字节；{@link
-     * ImageFormat#R8G8B8A8_UNORM} 为每像素 4 字节，按 R、G、B、A 排列。
+     * ImageFormat#R8G8_UINT} 为每像素 2 字节（R、G 通道顺序）；{@link ImageFormat#R8G8B8A8_UNORM} 为每像素 4 字节，按
+     * R、G、B、A 排列。
      *
      * @param image 目标图像，不得为 {@code null}，且必须由本后端创建
      * @param pixels 像素字节，不得为 {@code null}，长度必须等于格式规定的紧密排列大小

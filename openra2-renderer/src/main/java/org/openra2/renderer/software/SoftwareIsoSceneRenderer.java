@@ -1,5 +1,6 @@
 package org.openra2.renderer.software;
 
+import java.util.Arrays;
 import java.util.Objects;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.scene.ArgbImage;
@@ -10,15 +11,16 @@ import org.openra2.renderer.scene.PagedSpriteBatch;
 import org.openra2.renderer.scene.PaletteTable;
 import org.openra2.renderer.scene.ResidentPaletteTable;
 import org.openra2.renderer.scene.SceneAssets;
+import org.openra2.renderer.scene.SceneDepth;
 import org.openra2.renderer.scene.SpriteBatch;
 import org.openra2.renderer.scene.SpriteInstance;
 
 /**
  * 使用最近邻采样的纯 CPU 等距场景渲染器。
  *
- * <p>它消费与 GPU 路径相同的 {@link SpriteBatch} 与 {@link PagedSpriteBatch}，以便在没有 Vulkan
- * 设备时仍能验收绘制计划、多页批打包和调色盘查找。索引 0 保持透明，不覆盖已经画上的像素。使用 {@link
- * org.openra2.renderer.palette.ShadowPalette} 的精灵按阴影叠画规则把目标像素 RGB 各整除 2。
+ * <p>它消费与 GPU 路径相同的 {@link SpriteBatch} 与 {@link PagedSpriteBatch}，支持每像素深度缓冲遮挡（消费 {@code
+ * TMP.zData}/{@code extraZData}）以及全部 5 种 {@link org.openra2.renderer.api.BlendMode}（不透明、50%
+ * 阴影半暗、加法、Alpha 混合与 {@code AlphaImage} 明暗调制），以便在没有 Vulkan 设备时仍能进行像素级等价验收。
  */
 public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
 
@@ -39,7 +41,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
     }
 
     /**
-     * 把已经打包好的精灵批栅格化到画布。公开此方法是为了让测试能直接验证批数据，而不再经过绘制计划。
+     * 把已经打包好的精灵批按深度缓冲与混合模式栅格化到画布。公开此方法是为了让测试能直接验证批数据，而不再经过绘制计划。
      *
      * @param batch 精灵批，不得为 {@code null}
      * @param width 画布宽度，必须为正
@@ -54,7 +56,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         Objects.requireNonNull(batch, "batch");
         ensureOpen();
         ArgbImage image = new ArgbImage(width, height, backgroundArgb);
-        blitBatch(image, batch);
+        blitBatch(image, batch, true);
         return image;
     }
 
@@ -87,20 +89,22 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         if (batch.isEmpty()) {
             return image;
         }
+        float[] depthBuffer = createDepthBuffer(width, height);
         byte[] paletteRgba = palettes.copyRowsRgba(0, palettes.paletteCount());
         int pageWidth = atlas.pageWidth();
         for (PagedSpriteBatch.DrawRun run : batch.drawRuns()) {
             byte[] pageAtlas = atlas.pageIndicesCopy(run.pageIndex());
+            byte[] pageDepths = atlas.pageDepthOffsetsCopy(run.pageIndex());
             for (int i = 0; i < run.instanceCount(); i++) {
                 SpriteInstance instance = batch.instances().get(run.firstInstance() + i);
-                blit(image, instance, pageAtlas, pageWidth, paletteRgba);
+                blit(image, instance, pageAtlas, pageDepths, pageWidth, paletteRgba, depthBuffer);
             }
         }
         return image;
     }
 
     /**
-     * 按缩放 1 把一份绘制计划叠画到已有画布上，用于不受摄像机缩放影响的屏幕界面。
+     * 按缩放 1 把一份绘制计划叠画到已有画布上，用于不受摄像机缩放或世界深度缓冲影响的屏幕界面。
      *
      * <p>索引 0 保持透明，不会擦除已经画上的像素。
      *
@@ -119,7 +123,7 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
             return;
         }
         SpriteBatch batch = SpriteBatch.pack(plan, assets, 1.0f);
-        blitBatch(image, batch);
+        blitBatch(image, batch, false);
     }
 
     /**
@@ -127,14 +131,17 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
      *
      * @param image 画布
      * @param batch 精灵批
+     * @param depthTest 是否启用像素级深度缓冲
      */
-    private void blitBatch(ArgbImage image, SpriteBatch batch) {
+    private void blitBatch(ArgbImage image, SpriteBatch batch, boolean depthTest) {
         PaletteTable palettes = batch.palettes();
         byte[] paletteRgba = palettes.rgbaCopy();
         byte[] atlas = batch.atlas().indicesCopy();
+        byte[] depthOffsets = batch.atlas().depthOffsetsCopy();
         int atlasWidth = batch.atlas().width();
+        float[] depthBuffer = depthTest ? createDepthBuffer(image.width(), image.height()) : null;
         for (SpriteInstance instance : batch.instances()) {
-            blit(image, instance, atlas, atlasWidth, paletteRgba);
+            blit(image, instance, atlas, depthOffsets, atlasWidth, paletteRgba, depthBuffer);
         }
     }
 
@@ -154,20 +161,26 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
     }
 
     /**
-     * 用最近邻把一个实例画到画布上。
+     * 用最近邻把一个实例按深度测试和混合模式画到画布上。
      *
      * @param image 画布
      * @param instance 实例
      * @param atlas 图集索引
+     * @param depthOffsets 图集深度偏移
      * @param atlasWidth 图集宽度
      * @param paletteRgba 调色盘表
+     * @param depthBuffer 可空深度缓冲，非空时启用 {@code <=} 测试并在不透明模式写入
      */
     private static void blit(
             ArgbImage image,
             SpriteInstance instance,
             byte[] atlas,
+            byte[] depthOffsets,
             int atlasWidth,
-            byte[] paletteRgba) {
+            byte[] paletteRgba,
+            float[] depthBuffer) {
+        int imageWidth = image.width();
+        int imageHeight = image.height();
         int destX = Math.round(instance.destX());
         int destY = Math.round(instance.destY());
         int destWidth = Math.max(1, Math.round(instance.destWidth()));
@@ -175,30 +188,60 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
         int srcWidth = instance.atlasWidth();
         int srcHeight = instance.atlasHeight();
         int paletteRow = instance.paletteRow();
+        float opacity = instance.opacity();
         for (int y = 0; y < destHeight; y++) {
+            int py = destY + y;
+            if (py < 0 || py >= imageHeight) {
+                continue;
+            }
             int srcY = y * srcHeight / destHeight;
             for (int x = 0; x < destWidth; x++) {
+                int px = destX + x;
+                if (px < 0 || px >= imageWidth) {
+                    continue;
+                }
                 int srcX = x * srcWidth / destWidth;
-                int index =
-                        atlas[(instance.atlasY() + srcY) * atlasWidth + (instance.atlasX() + srcX)]
-                                & 0xFF;
+                int srcOffset =
+                        (instance.atlasY() + srcY) * atlasWidth + (instance.atlasX() + srcX);
+                int index = atlas[srcOffset] & 0xFF;
                 if (index == 0) {
                     continue;
                 }
-                if (instance.darkenDestination()) {
-                    // 对齐 VoxelDrawable.BlitVoxelToSurface / ShpRenderer.DrawShadow：目标通道整除 2。
-                    image.darkenPixelByHalfIfVisible(destX + x, destY + y);
-                    continue;
+                if (depthBuffer != null) {
+                    int depthOffset = depthOffsets[srcOffset] & 0xFF;
+                    float pixelDepth = SceneDepth.pixelDepth(instance, depthOffset);
+                    int dstIndex = py * imageWidth + px;
+                    if (pixelDepth > depthBuffer[dstIndex]) {
+                        continue;
+                    }
+                    if (instance.blendMode().writesDepth()) {
+                        depthBuffer[dstIndex] = pixelDepth;
+                    }
                 }
                 int base = (paletteRow * 256 + index) * 4;
-                int argb =
-                        0xFF000000
-                                | ((paletteRgba[base] & 0xFF) << 16)
-                                | ((paletteRgba[base + 1] & 0xFF) << 8)
-                                | (paletteRgba[base + 2] & 0xFF);
-                image.setPixelIfVisible(destX + x, destY + y, argb);
+                int red = paletteRgba[base] & 0xFF;
+                int green = paletteRgba[base + 1] & 0xFF;
+                int blue = paletteRgba[base + 2] & 0xFF;
+                switch (instance.blendMode()) {
+                    case OPAQUE ->
+                            image.setPixelIfVisible(
+                                    px, py, 0xFF000000 | (red << 16) | (green << 8) | blue);
+                    case SHADOW -> image.darkenPixelByHalfIfVisible(px, py);
+                    case ADDITIVE -> image.addPixelIfVisible(px, py, red, green, blue, opacity);
+                    case ALPHA -> image.blendPixelAlphaIfVisible(px, py, red, green, blue, opacity);
+                    case ALPHA_IMAGE -> {
+                        float factor = 1.0f + (index / 128.0f - 1.0f) * opacity;
+                        image.modulatePixelIfVisible(px, py, factor);
+                    }
+                }
             }
         }
+    }
+
+    private static float[] createDepthBuffer(int width, int height) {
+        float[] depth = new float[width * height];
+        Arrays.fill(depth, 1.0f);
+        return depth;
     }
 
     /** 关闭后拒绝再渲染。 */

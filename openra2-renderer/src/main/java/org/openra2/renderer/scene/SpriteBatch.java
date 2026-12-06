@@ -12,6 +12,7 @@ import org.openra2.assets.pal.Palette;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.assets.tmp.TmpTile;
 import org.openra2.core.api.AssetId;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.RenderException;
 import org.openra2.renderer.api.SpriteDraw;
@@ -96,8 +97,12 @@ public final class SpriteBatch {
         }
         IndexAtlas atlas = AtlasPacker.pack(bitmaps);
         PaletteTable paletteTable = new PaletteTable(uniquePalettes);
+        SceneDepth.Scale depthScale = SceneDepth.fromPlan(plan, zoom);
+        float terrainDepthOffsetScale = depthScale.terrainDepthOffsetScale();
         List<SpriteInstance> instances = new ArrayList<>();
-        for (TerrainDraw draw : plan.terrain()) {
+        List<TerrainDraw> terrainDraws = plan.terrain();
+        for (int i = 0; i < terrainDraws.size(); i++) {
+            TerrainDraw draw = terrainDraws.get(i);
             AtlasKey key =
                     draw.extraOnly()
                             ? AtlasKey.tileExtra(draw.tile(), draw.column(), draw.row())
@@ -109,9 +114,18 @@ public final class SpriteBatch {
                             draw.screenY(),
                             zoom,
                             paletteTable.rowOf(draw.palette()),
-                            false));
+                            BlendMode.OPAQUE,
+                            1.0f,
+                            depthScale.groundBaseDepth(i),
+                            depthScale.terrainWorldBase(draw),
+                            terrainDepthOffsetScale));
         }
         for (SpriteDraw draw : plan.sprites()) {
+            BlendMode blendMode =
+                    draw.blendMode() == BlendMode.OPAQUE && ShadowPalette.ID.equals(draw.palette())
+                            ? BlendMode.SHADOW
+                            : draw.blendMode();
+            float baseDepth = depthScale.spriteBaseDepth(draw);
             instances.add(
                     instance(
                             atlas.region(AtlasKey.sprite(draw.sprite(), draw.frame())),
@@ -119,7 +133,11 @@ public final class SpriteBatch {
                             draw.screenY(),
                             zoom,
                             paletteTable.rowOf(draw.palette()),
-                            ShadowPalette.ID.equals(draw.palette())));
+                            blendMode,
+                            draw.opacity(),
+                            baseDepth,
+                            baseDepth,
+                            0.0f));
         }
         return new SpriteBatch(atlas, paletteTable, Collections.unmodifiableList(instances));
     }
@@ -161,8 +179,8 @@ public final class SpriteBatch {
     }
 
     /**
-     * 把实例数据按顶点布局写成小端字节：{@code dest(vec4)}、{@code uv(vec4)}、{@code paletteRow(uint)}、{@code
-     * darkenDestination(uint)}。后一项为 1 时软件与 Vulkan 路径均按官方阴影把目标 RGB 减半。
+     * 把实例数据按 56 字节顶点布局写成小端字节：{@code dest(vec4)}、{@code uv(vec4)}、{@code depthParams(vec4)}、{@code
+     * paletteRow(uint)}、{@code blendMode(uint)}。
      *
      * <p>UV 使用图集归一化坐标，覆盖子矩形的左上到右下边缘，由光栅化在像素中心取样。
      *
@@ -183,8 +201,12 @@ public final class SpriteBatch {
             buffer.putFloat(instance.atlasY() / atlasHeight);
             buffer.putFloat((instance.atlasX() + instance.atlasWidth()) / atlasWidth);
             buffer.putFloat((instance.atlasY() + instance.atlasHeight()) / atlasHeight);
+            buffer.putFloat(instance.baseDepth());
+            buffer.putFloat(instance.worldDepthBase());
+            buffer.putFloat(instance.depthOffsetScale());
+            buffer.putFloat(instance.opacity());
             buffer.putInt(instance.paletteRow());
-            buffer.putInt(instance.darkenDestination() ? 1 : 0);
+            buffer.putInt(instance.blendMode().shaderId());
         }
         buffer.flip();
         return buffer;
@@ -206,14 +228,18 @@ public final class SpriteBatch {
     }
 
     /**
-     * 按图集区域和屏幕锚点生成实例。{@code screenX/Y} 是锚点（地形为单元格位图左上角，精灵为画布左上角），再叠加上附加图形造成的原点偏移，并按缩放放大目标矩形。
+     * 按图集区域和屏幕锚点生成实例。
      *
      * @param region 图集区域
      * @param screenX 锚点 X
      * @param screenY 锚点 Y
      * @param zoom 缩放
      * @param paletteRow 调色盘行
-     * @param darkenDestination 是否按官方阴影把目标 RGB 整除 2
+     * @param blendMode 混合模式
+     * @param opacity 不透明度
+     * @param baseDepth 基准深度
+     * @param worldDepthBase 世界深度起点
+     * @param depthOffsetScale 深度偏移步长
      * @return 实例
      */
     private static SpriteInstance instance(
@@ -222,7 +248,11 @@ public final class SpriteBatch {
             float screenY,
             float zoom,
             int paletteRow,
-            boolean darkenDestination) {
+            BlendMode blendMode,
+            float opacity,
+            float baseDepth,
+            float worldDepthBase,
+            float depthOffsetScale) {
         return new SpriteInstance(
                 screenX + region.originX() * zoom,
                 screenY + region.originY() * zoom,
@@ -233,6 +263,10 @@ public final class SpriteBatch {
                 region.width(),
                 region.height(),
                 paletteRow,
-                darkenDestination);
+                blendMode,
+                opacity,
+                baseDepth,
+                worldDepthBase,
+                depthOffsetScale);
     }
 }

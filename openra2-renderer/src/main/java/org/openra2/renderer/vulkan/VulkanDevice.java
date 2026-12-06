@@ -6,6 +6,11 @@ import static org.lwjgl.vulkan.VK10.VK_API_VERSION_1_0;
 import static org.lwjgl.vulkan.VK10.VK_COMMAND_BUFFER_LEVEL_PRIMARY;
 import static org.lwjgl.vulkan.VK10.VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_FENCE_CREATE_SIGNALED_BIT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D16_UNORM;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D24_UNORM_S8_UINT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D32_SFLOAT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_D32_SFLOAT_S8_UINT;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_MAKE_VERSION;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_APPLICATION_INFO;
 import static org.lwjgl.vulkan.VK10.VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
@@ -28,6 +33,7 @@ import static org.lwjgl.vulkan.VK10.vkDestroySemaphore;
 import static org.lwjgl.vulkan.VK10.vkEnumerateDeviceExtensionProperties;
 import static org.lwjgl.vulkan.VK10.vkEnumeratePhysicalDevices;
 import static org.lwjgl.vulkan.VK10.vkGetDeviceQueue;
+import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceFormatProperties;
 import static org.lwjgl.vulkan.VK10.vkQueueWaitIdle;
 import static org.lwjgl.vulkan.VK10.vkResetFences;
 import static org.lwjgl.vulkan.VK10.vkWaitForFences;
@@ -55,6 +61,7 @@ import org.lwjgl.vulkan.VkDeviceCreateInfo;
 import org.lwjgl.vulkan.VkDeviceQueueCreateInfo;
 import org.lwjgl.vulkan.VkExtensionProperties;
 import org.lwjgl.vulkan.VkFenceCreateInfo;
+import org.lwjgl.vulkan.VkFormatProperties;
 import org.lwjgl.vulkan.VkInstance;
 import org.lwjgl.vulkan.VkInstanceCreateInfo;
 import org.lwjgl.vulkan.VkPhysicalDevice;
@@ -78,6 +85,7 @@ final class VulkanDevice implements AutoCloseable {
     private final long allocator;
     private final String deviceName;
     private final long surface;
+    private final int depthFormat;
     private boolean closed;
 
     /**
@@ -138,6 +146,7 @@ final class VulkanDevice implements AutoCloseable {
     private static VulkanDevice finish(VkInstance instance, long surface) {
         try {
             SelectedDevice selected = selectPhysicalDevice(instance, surface);
+            int depthFormat = selectDepthFormat(selected.device);
             VkDevice logical = createLogicalDevice(selected, surface != 0L);
             try {
                 VkQueue queue;
@@ -157,7 +166,8 @@ final class VulkanDevice implements AutoCloseable {
                         commandPool,
                         allocator,
                         selected.name,
-                        surface);
+                        surface,
+                        depthFormat);
             } catch (RuntimeException exception) {
                 vkDestroyDevice(logical, null);
                 throw exception;
@@ -172,6 +182,33 @@ final class VulkanDevice implements AutoCloseable {
     }
 
     /**
+     * 选择物理设备支持的最优深度附件格式。
+     *
+     * @param physical 物理设备
+     * @return Vulkan 深度格式
+     */
+    private static int selectDepthFormat(VkPhysicalDevice physical) {
+        int[] candidates = {
+            VK_FORMAT_D32_SFLOAT,
+            VK_FORMAT_D24_UNORM_S8_UINT,
+            VK_FORMAT_D32_SFLOAT_S8_UINT,
+            VK_FORMAT_D16_UNORM
+        };
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkFormatProperties properties = VkFormatProperties.calloc(stack);
+            for (int candidate : candidates) {
+                vkGetPhysicalDeviceFormatProperties(physical, candidate, properties);
+                if ((properties.optimalTilingFeatures()
+                                & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)
+                        != 0) {
+                    return candidate;
+                }
+            }
+        }
+        throw new RenderException("物理设备不支持任何可用深度附件格式");
+    }
+
+    /**
      * 保存已经创建的句柄。
      *
      * @param instance 实例
@@ -183,6 +220,7 @@ final class VulkanDevice implements AutoCloseable {
      * @param allocator VMA 分配器
      * @param deviceName 设备名
      * @param surface 表面
+     * @param depthFormat 深度格式
      */
     private VulkanDevice(
             VkInstance instance,
@@ -193,7 +231,8 @@ final class VulkanDevice implements AutoCloseable {
             long commandPool,
             long allocator,
             String deviceName,
-            long surface) {
+            long surface,
+            int depthFormat) {
         this.instance = instance;
         this.physicalDevice = physicalDevice;
         this.logicalDevice = logicalDevice;
@@ -203,6 +242,7 @@ final class VulkanDevice implements AutoCloseable {
         this.allocator = allocator;
         this.deviceName = deviceName;
         this.surface = surface;
+        this.depthFormat = depthFormat;
     }
 
     /**
@@ -290,6 +330,15 @@ final class VulkanDevice implements AutoCloseable {
      */
     long surface() {
         return surface;
+    }
+
+    /**
+     * 返回选定的深度附件 Vulkan 格式。
+     *
+     * @return 深度格式
+     */
+    int depthFormat() {
+        return depthFormat;
     }
 
     /**

@@ -65,6 +65,35 @@ public final class IsoDiamondLayout {
     }
 
     /**
+     * 把矩形画布内的像素坐标 {@code (x, y)} 映射为菱形打包数组中的下标；若坐标落在菱形外则返回 {@code -1}。
+     *
+     * @param x 像素 X，必须位于 {@code [0, width)}
+     * @param y 像素 Y，必须位于 {@code [0, height)}
+     * @param width 矩形宽度
+     * @param height 矩形高度
+     * @return 打包下标；菱形外返回 {@code -1}
+     * @throws IllegalArgumentException 若尺寸不合法或坐标越界
+     */
+    public static int packedIndex(int x, int y, int width, int height) {
+        checkDimensions(width, height);
+        if (x < 0 || x >= width || y < 0 || y >= height) {
+            throw new IllegalArgumentException(
+                    "像素坐标越界: x=" + x + ", y=" + y + ", size=" + width + "x" + height);
+        }
+        int span = rowWidth(y, width, height);
+        int startX = (width - span) / 2;
+        if (span == 0 || x < startX || x >= startX + span) {
+            return -1;
+        }
+        int half = height / 2;
+        int rowOffset =
+                y < half
+                        ? 2 * y * (y + 1)
+                        : 2 * half * (half + 1) + 2 * (y - half) * (2 * half - 1 - (y - half));
+        return rowOffset + (x - startX);
+    }
+
+    /**
      * 把菱形打包数据展开到矩形画布，菱形外的位置写 0。
      *
      * @param packed 打包像素，不得为 {@code null}

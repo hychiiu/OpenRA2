@@ -16,7 +16,8 @@ import org.openra2.renderer.api.TerrainDraw;
  *
  * <p>地形图块的屏幕坐标是单元格菱形顶点再向左偏移半个图块宽度后的位图左上角。精灵把画布中心对齐到单元格菱形顶点（原版落点 Dx×30、(Dy-高度)×15），与原版 SHP
  * 绘制一致。树木等大画布物件的像素往往只在画布上半，若把画布底边对到菱形中心，树脚会偏离所在格，看起来像种进水里；低桥 180×120 画布也会错位留出空隙。单元格高度按半个图块高度抬升屏幕
- * Y，地表、覆层、阴影、单位和建筑都使用所在格的高度；遮挡顺序仍按未抬升的深度 Y，以免高地格子仅仅因为上移就画到更靠前的格子前面。
+ * Y，地表、覆层、阴影、单位和建筑都使用所在格的高度；精灵遮挡排序以单元格脚点 {@code top.y() + elevationOffset - zAdjust * zoom}
+ * 为基准，避免高画布精灵反而在同格或前排矮精灵之后绘制。
  */
 public final class IsoSceneBuilder {
 
@@ -287,7 +288,10 @@ public final class IsoSceneBuilder {
                 continue;
             }
             if (plan != null) {
-                float sortY = anchorY + camera.elevationOffset(placement.elevation());
+                float sortY =
+                        top.y()
+                                + camera.elevationOffset(placement.elevation())
+                                - placement.zAdjust() * zoom;
                 plan.addSprite(
                         new SpriteDraw(
                                 placement.sprite(),
@@ -297,7 +301,9 @@ public final class IsoSceneBuilder {
                                 placement.z(),
                                 placement.palette(),
                                 SpriteDraw.NO_FACTION_COLOR,
-                                sortY));
+                                sortY,
+                                placement.blendMode(),
+                                placement.opacity()));
             }
             if (bounds != null) {
                 bounds.include(anchorX, anchorY, width, height);

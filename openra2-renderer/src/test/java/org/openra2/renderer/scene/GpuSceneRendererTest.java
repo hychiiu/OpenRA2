@@ -15,6 +15,7 @@ import org.openra2.assets.shp.ShpFile;
 import org.openra2.core.api.AssetBytes;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.BufferDescriptor;
 import org.openra2.renderer.api.BufferUsage;
 import org.openra2.renderer.api.DrawIndexedCommand;
@@ -115,7 +116,7 @@ final class GpuSceneRendererTest {
             assertEquals(0, backend.imageCreations);
             assertEquals(1, backend.imageRegionWrites);
             ImageWriteRecord write = backend.imageWriteRecords.get(0);
-            assertEquals(ImageFormat.R8_UINT, write.image.format());
+            assertEquals(ImageFormat.R8G8_UINT, write.image.format());
             assertTrue(write.height < 128);
             assertEquals(0, backend.bufferCreations);
         }
@@ -266,6 +267,60 @@ final class GpuSceneRendererTest {
         }
     }
 
+    @Test
+    void selectsBlendModePipelinesPerDrawRun() {
+        RecordingBackend backend = new RecordingBackend(128, 128, true, 1);
+        AssetId palId = AssetId.of(AssetKind.PAL, "blend.pal");
+        AssetId spriteId = AssetId.of(AssetKind.SHP, "fx.shp");
+        byte[] pixels = new byte[8 * 8];
+        Arrays.fill(pixels, (byte) 1);
+        MemorySceneAssets assets =
+                MemorySceneAssets.builder()
+                        .addPalette(solidPalette(palId, 200, 120, 40))
+                        .addSprite(ShpFile.ofFrames(spriteId, 8, 8, List.of(pixels)))
+                        .build();
+        try (GpuSceneRenderer renderer = new GpuSceneRenderer(backend, "recording")) {
+            assertEquals(BlendMode.values().length, backend.createdPipelines.size());
+            for (int i = 0; i < BlendMode.values().length; i++) {
+                BlendMode expectedMode = BlendMode.values()[i];
+                PipelineDescriptor descriptor = backend.createdPipelines.get(i);
+                assertEquals(expectedMode, descriptor.blendMode());
+                assertTrue(descriptor.depthTestEnabled());
+                assertEquals(expectedMode.writesDepth(), descriptor.depthWriteEnabled());
+            }
+
+            DrawPlan.Builder planBuilder = DrawPlan.builder();
+            for (int i = 0; i < BlendMode.values().length; i++) {
+                BlendMode mode = BlendMode.values()[i];
+                planBuilder.addSprite(
+                        new SpriteDraw(
+                                spriteId,
+                                0,
+                                10.0f + i,
+                                10.0f + i,
+                                i,
+                                palId,
+                                SpriteDraw.NO_FACTION_COLOR,
+                                10.0f + i,
+                                mode,
+                                0.5f));
+            }
+            renderer.render(
+                    new IsoRenderRequest(planBuilder.build(), assets, 128, 128, 0xFF000000, 1.0f));
+            assertEquals(BlendMode.values().length, backend.drawCalls);
+            for (int i = 0; i < BlendMode.values().length; i++) {
+                BlendMode expectedMode = BlendMode.values()[i];
+                String expectedPipelineName = backend.createdPipelines.get(i).name();
+                assertEquals(
+                        expectedPipelineName,
+                        backend.drawCommands.get(i).pipeline().name(),
+                        expectedMode::name);
+                assertEquals(i, backend.drawCommands.get(i).firstInstance());
+                assertEquals(1, backend.drawCommands.get(i).instanceCount());
+            }
+        }
+    }
+
     private static DrawPlan.Builder copyPlan(DrawPlan plan) {
         DrawPlan.Builder builder = DrawPlan.builder();
         for (TerrainDraw terrain : plan.terrain()) {
@@ -295,6 +350,7 @@ final class GpuSceneRendererTest {
         private final boolean readback;
         private final int slots;
         private final List<FakeGpuImage> createdImages = new ArrayList<>();
+        private final List<PipelineDescriptor> createdPipelines = new ArrayList<>();
         private final List<ImageWriteRecord> imageWriteRecords = new ArrayList<>();
         private final List<List<GpuImage>> sampledBindings = new ArrayList<>();
         private final List<DrawIndexedCommand> drawCommands = new ArrayList<>();
@@ -388,6 +444,7 @@ final class GpuSceneRendererTest {
 
         @Override
         public GpuPipeline createPipeline(PipelineDescriptor descriptor) {
+            createdPipelines.add(descriptor);
             return new FakeGpuPipeline(descriptor.name());
         }
 

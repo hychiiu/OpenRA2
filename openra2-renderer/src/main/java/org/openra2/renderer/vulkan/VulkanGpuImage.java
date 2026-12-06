@@ -4,14 +4,18 @@ import static org.lwjgl.util.vma.Vma.VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
 import static org.lwjgl.util.vma.Vma.vmaCreateImage;
 import static org.lwjgl.util.vma.Vma.vmaDestroyImage;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+import static org.lwjgl.vulkan.VK10.VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_SHADER_READ_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_TRANSFER_READ_BIT;
 import static org.lwjgl.vulkan.VK10.VK_ACCESS_TRANSFER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_COMPONENT_SWIZZLE_IDENTITY;
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8B8A8_UNORM;
+import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8G8_UNORM;
 import static org.lwjgl.vulkan.VK10.VK_FORMAT_R8_UNORM;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_COLOR_BIT;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_ASPECT_DEPTH_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -19,12 +23,14 @@ import static org.lwjgl.vulkan.VK10.VK_IMAGE_LAYOUT_UNDEFINED;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_TILING_OPTIMAL;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_TYPE_2D;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_SAMPLED_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 import static org.lwjgl.vulkan.VK10.VK_IMAGE_VIEW_TYPE_2D;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
 import static org.lwjgl.vulkan.VK10.VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -73,8 +79,16 @@ final class VulkanGpuImage implements GpuImage {
      */
     static VulkanGpuImage allocateSampled(
             VulkanDevice device, int width, int height, ImageFormat format) {
+        Objects.requireNonNull(format, "format");
         int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        return allocate(device, width, height, format, usage);
+        return allocate(
+                device,
+                width,
+                height,
+                format,
+                toVkFormat(format),
+                usage,
+                VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
     /**
@@ -92,27 +106,62 @@ final class VulkanGpuImage implements GpuImage {
                 VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                         | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                         | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        return allocate(device, width, height, ImageFormat.R8G8B8A8_UNORM, usage);
+        return allocate(
+                device,
+                width,
+                height,
+                ImageFormat.R8G8B8A8_UNORM,
+                VK_FORMAT_R8G8B8A8_UNORM,
+                usage,
+                VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
     /**
-     * 分配图像并创建颜色视图。
+     * 分配一块离屏深度附件，仅供当前渲染通道内部进行像素级深度测试与写入。
+     *
+     * @param device 设备，不得为 {@code null}
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @param vkDepthFormat 物理设备支持的 Vulkan 深度格式
+     * @return 深度附件图像，永不为 {@code null}
+     */
+    static VulkanGpuImage allocateDepthTarget(
+            VulkanDevice device, int width, int height, int vkDepthFormat) {
+        return allocate(
+                device,
+                width,
+                height,
+                ImageFormat.R8G8B8A8_UNORM,
+                vkDepthFormat,
+                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+                VK_IMAGE_ASPECT_DEPTH_BIT);
+    }
+
+    /**
+     * 分配图像并创建视图。
      *
      * @param device 设备
      * @param width 宽度
      * @param height 高度
-     * @param format 格式
+     * @param format 引擎格式
+     * @param vkFormat Vulkan 格式
      * @param usage 用途标志
+     * @param aspectMask 图像视图 aspect 掩码
      * @return 图像
      */
     private static VulkanGpuImage allocate(
-            VulkanDevice device, int width, int height, ImageFormat format, int usage) {
+            VulkanDevice device,
+            int width,
+            int height,
+            ImageFormat format,
+            int vkFormat,
+            int usage,
+            int aspectMask) {
         Objects.requireNonNull(device, "device");
         Objects.requireNonNull(format, "format");
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("图像尺寸必须为正: " + width + "x" + height);
         }
-        int vkFormat = toVkFormat(format);
         try (MemoryStack stack = MemoryStack.stackPush()) {
             VkImageCreateInfo imageInfo =
                     VkImageCreateInfo.calloc(stack)
@@ -150,7 +199,7 @@ final class VulkanGpuImage implements GpuImage {
                             .viewType(VK_IMAGE_VIEW_TYPE_2D)
                             .format(vkFormat);
             viewInfo.subresourceRange()
-                    .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
+                    .aspectMask(aspectMask)
                     .baseMipLevel(0)
                     .levelCount(1)
                     .baseArrayLayer(0)
@@ -263,6 +312,7 @@ final class VulkanGpuImage implements GpuImage {
     /**
      * 返回布局转换时建议的源访问掩码。
      *
+     * @param imageLayout 布局
      * @return 访问掩码
      */
     static int accessForLayout(int imageLayout) {
@@ -272,6 +322,8 @@ final class VulkanGpuImage implements GpuImage {
             case VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL -> VK_ACCESS_TRANSFER_READ_BIT;
             case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_ACCESS_SHADER_READ_BIT;
             case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL -> VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL ->
+                    VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
             case KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR -> 0;
             default -> 0;
         };
@@ -291,6 +343,8 @@ final class VulkanGpuImage implements GpuImage {
             case VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL -> VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
             case VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL ->
                     VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+            case VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL ->
+                    VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
             case KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR ->
                     VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT;
             default -> VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
@@ -341,7 +395,8 @@ final class VulkanGpuImage implements GpuImage {
     /**
      * 把引擎格式映射为 Vulkan 格式。
      *
-     * <p>索引图集使用 {@code R8_UNORM}，以便片段着色器用 {@code sampler2D} 读取后再还原为 0–255 的索引。
+     * <p>索引与深度图集使用 {@code R8_UNORM} / {@code R8G8_UNORM}，以便片段着色器用 {@code sampler2D} 读取后再还原为 0–255
+     * 值。
      *
      * @param format 引擎格式
      * @return Vulkan 格式
@@ -349,6 +404,7 @@ final class VulkanGpuImage implements GpuImage {
     private static int toVkFormat(ImageFormat format) {
         return switch (format) {
             case R8_UINT -> VK_FORMAT_R8_UNORM;
+            case R8G8_UINT -> VK_FORMAT_R8G8_UNORM;
             case R8G8B8A8_UNORM -> VK_FORMAT_R8G8B8A8_UNORM;
         };
     }
