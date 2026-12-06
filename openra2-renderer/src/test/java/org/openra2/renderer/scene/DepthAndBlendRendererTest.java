@@ -43,9 +43,11 @@ final class DepthAndBlendRendererTest {
         tileColors[14 * 60 + 34] = 1;
 
         byte[] zData = new byte[IsoDiamondLayout.packedLength(60, 30)];
-        // (30, 14) 与 (34, 14) 带高深度偏移 40；(28, 14) 保持平地 0
-        zData[IsoDiamondLayout.packedIndex(30, 14, 60, 30)] = 40;
-        zData[IsoDiamondLayout.packedIndex(34, 14, 60, 30)] = 40;
+        // 按 Westwood TMP 惯例，第 y=14 行的平坦地面 z = 29 - 14 = 15（不突出）；(30,14) 与 (34,14) 设为 0（<
+        // 15）表示突出悬崖立面
+        zData[IsoDiamondLayout.packedIndex(28, 14, 60, 30)] = 15;
+        zData[IsoDiamondLayout.packedIndex(30, 14, 60, 30)] = 0;
+        zData[IsoDiamondLayout.packedIndex(34, 14, 60, 30)] = 0;
 
         TmpTile tile =
                 new TmpTile(
@@ -92,7 +94,8 @@ final class DepthAndBlendRendererTest {
                 DrawPlan.builder()
                         .addTerrain(
                                 new TerrainDraw(tileId, 0, 0, 0.0f, 0.0f, 0, palId, 20.0f, false))
-                        // 背景单位 sortY=30 -> spriteScore=34 < cliffScore=(20+40)=60 -> 在悬崖处被遮挡
+                        // 背景单位 sortY=10 -> spriteScore=(10+15+4)=29 < cliffScore=(20+29)=49 ->
+                        // 在悬崖处被遮挡
                         .addSprite(
                                 new SpriteDraw(
                                         backId,
@@ -102,10 +105,10 @@ final class DepthAndBlendRendererTest {
                                         1,
                                         palId,
                                         SpriteDraw.NO_FACTION_COLOR,
-                                        30.0f,
+                                        10.0f,
                                         BlendMode.OPAQUE,
                                         1.0f))
-                        // 前景单位 sortY=80 -> spriteScore=84 > cliffScore=60 -> 正确盖在悬崖上方
+                        // 前景单位 sortY=40 -> spriteScore=(40+15+4)=59 > cliffScore=49 -> 正确盖在悬崖上方
                         .addSprite(
                                 new SpriteDraw(
                                         frontId,
@@ -115,7 +118,7 @@ final class DepthAndBlendRendererTest {
                                         1,
                                         palId,
                                         SpriteDraw.NO_FACTION_COLOR,
-                                        80.0f,
+                                        40.0f,
                                         BlendMode.OPAQUE,
                                         1.0f))
                         .build();
@@ -124,9 +127,106 @@ final class DepthAndBlendRendererTest {
             ArgbImage singlePage =
                     renderer.render(new IsoRenderRequest(plan, assets, 64, 32, 0xFF000000, 1.0f));
             assertEquals(0xFFDC0000, singlePage.pixel(28, 14), "平地处未被遮挡，应绘制背景红单位");
-            assertEquals(0xFF00C800, singlePage.pixel(34, 14), "悬崖高 zData 像素应遮挡背后红单位");
+            assertEquals(0xFF00C800, singlePage.pixel(34, 14), "悬崖突出 zData 像素应遮挡背后红单位");
             assertEquals(0xFF0000F0, singlePage.pixel(30, 14), "前景蓝单位深度更浅，应遮挡悬崖");
 
+            PagedIndexAtlas atlas = new PagedIndexAtlas(128, 128);
+            ResidentPaletteTable palettes = new ResidentPaletteTable(8);
+            PagedSpriteBatch pagedBatch =
+                    PagedSpriteBatch.pack(plan, assets, 1.0f, atlas, palettes);
+            ArgbImage paged = renderer.rasterize(pagedBatch, atlas, palettes, 64, 32, 0xFF000000);
+            assertEquals(singlePage.checksum(), paged.checksum());
+        }
+    }
+
+    @Test
+    void flatRetailGradientZDataNeverOccludesBuildingBehindForegroundCell() {
+        AssetId tileId = AssetId.of(AssetKind.TMP, "flat-retail-z.tmp");
+        AssetId palId = AssetId.of(AssetKind.PAL, "flat-retail-z.pal");
+        AssetId buildingId = AssetId.of(AssetKind.SHP, "building.shp");
+
+        int[] reds = new int[256];
+        int[] greens = new int[256];
+        int[] blues = new int[256];
+        greens[1] = 160;
+        reds[2] = 230;
+
+        byte[] tileColors = new byte[60 * 30];
+        byte[] zData = new byte[IsoDiamondLayout.packedLength(60, 30)];
+        for (int y = 0; y < 30; y++) {
+            int span = IsoDiamondLayout.rowWidth(y, 60, 30);
+            int startX = IsoDiamondLayout.rowStartX(y, 60, 30);
+            int flatZ = 29 - y;
+            for (int i = 0; i < span; i++) {
+                int x = startX + i;
+                tileColors[y * 60 + x] = 1;
+                zData[IsoDiamondLayout.packedIndex(x, y, 60, 30)] = (byte) flatZ;
+            }
+        }
+        TmpTile tile =
+                new TmpTile(
+                        AssetId.of(AssetKind.TMP, "flat-retail-z.tmp#0,0"),
+                        0,
+                        0,
+                        60,
+                        30,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        TmpFile.FLAG_HAS_Z_DATA,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        0,
+                        tileColors,
+                        null,
+                        zData);
+        TmpFile tileset = TmpFile.ofTiles(tileId, 1, 1, 60, 30, List.of(tile));
+        byte[] buildingPixels = solidFrame(16, 16, (byte) 2);
+        MemorySceneAssets assets =
+                MemorySceneAssets.builder()
+                        .addPalette(PalFile.ofRgb(palId, reds, greens, blues))
+                        .addTileset(tileset)
+                        .addSprite(ShpFile.ofFrames(buildingId, 16, 16, List.of(buildingPixels)))
+                        .build();
+
+        DrawPlan plan =
+                DrawPlan.builder()
+                        .addTerrain(
+                                new TerrainDraw(tileId, 0, 0, 0.0f, 0.0f, 0, palId, 80.0f, false))
+                        .addSprite(
+                                new SpriteDraw(
+                                        buildingId,
+                                        0,
+                                        22.0f,
+                                        7.0f,
+                                        2,
+                                        palId,
+                                        SpriteDraw.NO_FACTION_COLOR,
+                                        20.0f,
+                                        BlendMode.OPAQUE,
+                                        1.0f))
+                        .build();
+
+        try (SoftwareIsoSceneRenderer renderer = new SoftwareIsoSceneRenderer()) {
+            ArgbImage singlePage =
+                    renderer.render(new IsoRenderRequest(plan, assets, 64, 32, 0xFF000000, 1.0f));
+            for (int py = 7; py < 23; py++) {
+                for (int px = 22; px < 38; px++) {
+                    assertEquals(
+                            0xFFE60000,
+                            singlePage.pixel(px, py),
+                            "平坦地表梯度 zData 不得遮挡后方建筑 (" + px + "," + py + ")");
+                }
+            }
             PagedIndexAtlas atlas = new PagedIndexAtlas(128, 128);
             ResidentPaletteTable palettes = new ResidentPaletteTable(8);
             PagedSpriteBatch pagedBatch =

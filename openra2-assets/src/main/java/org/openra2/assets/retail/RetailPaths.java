@@ -33,6 +33,9 @@ public final class RetailPaths {
     /** 用于确认目录可用的主 MIX 文件名。 */
     public static final String PRIMARY_MIX = "ra2.mix";
 
+    /** 打包发行版常见的游戏本体子目录名。 */
+    private static final String GAME_SUBDIRECTORY = "Game";
+
     /** 禁止实例化。 */
     private RetailPaths() {}
 
@@ -109,23 +112,38 @@ public final class RetailPaths {
     }
 
     /**
-     * 把给定路径规范为可用零售目录。
+     * 把给定路径规范为可用零售目录（支持直接指向游戏根目录，或包含 {@code Game/ra2.mix} 的上级安装目录）。
      *
      * @param directory 候选目录，不得为 {@code null}
      * @return 目录
      * @throws NullPointerException 若 {@code directory} 为 {@code null}
-     * @throws IllegalStateException 若该路径不是可用零售目录
+     * @throws IllegalStateException 若该路径及其 {@code Game/} 子目录都不是可用零售目录
      */
     public static Path require(Path directory) {
         Objects.requireNonNull(directory, "directory");
-        if (!looksLikeRetail(directory)) {
-            throw new IllegalStateException("不是可用的原版资源目录（缺少可读的 " + PRIMARY_MIX + "）: " + directory);
-        }
-        return directory;
+        return resolveRetailRoot(directory)
+                .orElseThrow(
+                        () ->
+                                new IllegalStateException(
+                                        "不是可用的原版资源目录（缺少可读的 " + PRIMARY_MIX + "）: " + directory));
     }
 
     /**
-     * 把文本路径转换成已验证的零售目录。
+     * 解析目录或其 {@code Game/} 子目录中的可用零售根目录。
+     *
+     * @param directory 候选目录，不得为 {@code null}
+     * @return 解析到的零售根目录；均不可用时为空
+     */
+    private static Optional<Path> resolveRetailRoot(Path directory) {
+        if (looksLikeRetail(directory)) {
+            return Optional.of(directory);
+        }
+        Path nested = directory.resolve(GAME_SUBDIRECTORY);
+        return looksLikeRetail(nested) ? Optional.of(nested) : Optional.empty();
+    }
+
+    /**
+     * 把文本路径转换成已验证的零售目录（支持直接命中或命中 {@code Game/} 子目录）。
      *
      * @param raw 路径文本，可以为 {@code null}
      * @return 目录；无效时为空
@@ -135,7 +153,7 @@ public final class RetailPaths {
             return Optional.empty();
         }
         Path directory = Path.of(raw.trim());
-        return looksLikeRetail(directory) ? Optional.of(directory) : Optional.empty();
+        return resolveRetailRoot(directory);
     }
 
     /**

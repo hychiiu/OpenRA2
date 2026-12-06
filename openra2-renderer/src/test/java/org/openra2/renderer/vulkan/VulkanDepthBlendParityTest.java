@@ -56,7 +56,8 @@ final class VulkanDepthBlendParityTest {
         byte[] tileColors = new byte[60 * 30];
         tileColors[14 * 60 + 30] = 1;
         byte[] zData = new byte[IsoDiamondLayout.packedLength(60, 30)];
-        zData[IsoDiamondLayout.packedIndex(30, 14, 60, 30)] = 40;
+        // y=14 平坦地面 z=15，此处设为 0 表示突出悬崖像素
+        zData[IsoDiamondLayout.packedIndex(30, 14, 60, 30)] = 0;
 
         TmpTile tile =
                 new TmpTile(
@@ -119,7 +120,7 @@ final class VulkanDepthBlendParityTest {
                                         1,
                                         palId,
                                         SpriteDraw.NO_FACTION_COLOR,
-                                        30.0f,
+                                        10.0f,
                                         BlendMode.OPAQUE,
                                         1.0f))
                         .addSprite(

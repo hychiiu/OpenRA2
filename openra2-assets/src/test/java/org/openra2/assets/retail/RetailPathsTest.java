@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,6 +24,17 @@ final class RetailPathsTest {
         assertTrue(exception.getMessage().contains("ra2.mix"));
         assertEquals("retail.dir", RetailPaths.LOCAL_DIRECTORY_KEY);
         assertEquals("/workspace/yr-retail", RetailPaths.DEFAULT_DIRECTORY.toString());
+    }
+
+    @Test
+    void resolvesNestedGameDirectoryWhenParentContainsGameRa2Mix() throws IOException {
+        Path gameDir = tempDirectory.resolve("Game");
+        Files.createDirectories(gameDir);
+        Files.write(gameDir.resolve(RetailPaths.PRIMARY_MIX), new byte[] {1, 2, 3});
+        assertFalse(RetailPaths.looksLikeRetail(tempDirectory));
+        assertTrue(RetailPaths.looksLikeRetail(gameDir));
+        assertEquals(gameDir, RetailPaths.require(tempDirectory));
+        assertEquals(gameDir, RetailPaths.require(gameDir));
     }
 
     @Test

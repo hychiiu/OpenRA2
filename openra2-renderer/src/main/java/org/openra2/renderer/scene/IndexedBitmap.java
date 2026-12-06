@@ -6,13 +6,15 @@ import org.openra2.assets.shp.ShpSprite;
 import org.openra2.assets.tmp.IsoDiamondLayout;
 import org.openra2.assets.tmp.TmpTile;
 import org.openra2.core.api.AssetId;
+import org.openra2.renderer.api.Camera;
 
 /**
  * 一块调色盘索引位图，以及相对于锚点的左上角偏移与可选的每像素深度偏移。
  *
  * <p>地形图块的锚点是单元格菱形位图的左上角（宽×高画布的 (0, 0)）。若包含附加图形，位图会被扩大，{@link #originX()} 或 {@link #originY()}
- * 可能为负。地形图块携带 {@code zData}/{@code extraZData} 时，{@link #depthOffset(int, int)}
- * 记录每像素向前的深度偏移（0–255）。
+ * 可能为负。地形图块携带 {@code zData}/{@code extraZData} 时，{@link #depthOffset(int, int)} 记录编码后的突出深度偏移（{@code
+ * 0} 表示贴合平坦地表平面，{@code 1..255} 表示按 {@link Camera#CLASSIC_TILE_HEIGHT} 基准校准的 {@code zValue + 1}
+ * 突出深度）。
  */
 public final class IndexedBitmap {
 
@@ -273,7 +275,8 @@ public final class IndexedBitmap {
     }
 
     /**
-     * 把一个地形图块合成到索引位图中；{@code extraOnly} 为真时只保留向上的立面附加图形，并保留 {@code zData}/{@code extraZData} 深度通道。
+     * 把一个地形图块合成到索引位图中；{@code extraOnly} 为真时只保留向上的立面附加图形，并按平坦地表基准平面剔除仅贴合地面的 {@code zData}/{@code
+     * extraZData} 梯度，仅保留真正向上突出的悬崖/坡道深度偏移。
      *
      * @param tile 图块，不得为 {@code null}
      * @param tilesetId 模板标识，用作图集键，不得为 {@code null}
@@ -284,14 +287,14 @@ public final class IndexedBitmap {
     public static IndexedBitmap fromTile(TmpTile tile, AssetId tilesetId, boolean extraOnly) {
         Objects.requireNonNull(tile, "tile");
         Objects.requireNonNull(tilesetId, "tilesetId");
+        int relExtraX = tile.extraX() - tile.cellX();
+        int relExtraY = tile.extraY() - tile.cellY();
         if (extraOnly) {
             int width = Math.max(1, tile.extraWidth());
             int height = Math.max(1, tile.extraHeight());
             byte[] extraIndices = new byte[width * height];
             boolean hasExtraZ = tile.hasExtraGraphics() && tile.hasExtraZData();
             byte[] extraDepths = hasExtraZ ? new byte[width * height] : null;
-            int originX = tile.extraX() - tile.cellX();
-            int originY = tile.extraY() - tile.cellY();
             if (tile.hasExtraGraphics()) {
                 for (int y = 0; y < tile.extraHeight(); y++) {
                     for (int x = 0; x < tile.extraWidth(); x++) {
@@ -299,7 +302,12 @@ public final class IndexedBitmap {
                         if (color != 0) {
                             extraIndices[y * width + x] = (byte) color;
                             if (extraDepths != null) {
-                                extraDepths[y * width + x] = (byte) tile.extraZValue(x, y);
+                                extraDepths[y * width + x] =
+                                        (byte)
+                                                encodeTerrainDepthOffset(
+                                                        tile.height(),
+                                                        relExtraY + y,
+                                                        tile.extraZValue(x, y));
                             }
                         }
                     }
@@ -307,8 +315,8 @@ public final class IndexedBitmap {
             }
             return new IndexedBitmap(
                     AtlasKey.tileExtra(tilesetId, tile.column(), tile.row()),
-                    originX,
-                    originY,
+                    relExtraX,
+                    relExtraY,
                     width,
                     height,
                     extraIndices,
@@ -318,8 +326,6 @@ public final class IndexedBitmap {
         int minY = 0;
         int maxX = tile.width();
         int maxY = tile.height();
-        int relExtraX = tile.extraX() - tile.cellX();
-        int relExtraY = tile.extraY() - tile.cellY();
         if (tile.hasExtraGraphics()) {
             minX = Math.min(minX, relExtraX);
             minY = Math.min(minY, relExtraY);
@@ -343,7 +349,10 @@ public final class IndexedBitmap {
                     int destY = y - minY;
                     indices[destY * width + destX] = (byte) color;
                     if (depthOffsets != null && hasBaseZ) {
-                        depthOffsets[destY * width + destX] = (byte) tile.zValue(srcX, y);
+                        depthOffsets[destY * width + destX] =
+                                (byte)
+                                        encodeTerrainDepthOffset(
+                                                tile.height(), y, tile.zValue(srcX, y));
                     }
                 }
             }
@@ -358,7 +367,13 @@ public final class IndexedBitmap {
                         indices[destY * width + destX] = (byte) color;
                         if (depthOffsets != null) {
                             depthOffsets[destY * width + destX] =
-                                    (byte) (hasExtraZ ? tile.extraZValue(x, y) : 0);
+                                    (byte)
+                                            (hasExtraZ
+                                                    ? encodeTerrainDepthOffset(
+                                                            tile.height(),
+                                                            relExtraY + y,
+                                                            tile.extraZValue(x, y))
+                                                    : 0);
                         }
                     }
                 }
@@ -372,6 +387,30 @@ public final class IndexedBitmap {
                 height,
                 indices,
                 depthOffsets);
+    }
+
+    /**
+     * 将 Westwood {@code TMP.zData}/{@code extraZData} 编码为图集 G 通道深度偏移。
+     *
+     * <p>Westwood TMP 中的 {@code zData} 表示朝屏幕内侧的深度（数值越大越靠后），平坦地表的第 {@code tileLocalY} 行恒满足 {@code
+     * zValue == (tileHeight - 1) - tileLocalY}。只有当 {@code zValue < flatZ} 时像素才真正凸出于地表平面之上，编码为
+     * {@code 1..255}；否则返回 {@code 0} 以保留在平坦地表深度段中。
+     *
+     * @param tileHeight 单元格图块高度（像素）
+     * @param tileLocalY 相对图块顶边的局部 Y 坐标（像素）
+     * @param zValue 原始无符号 {@code zData} 值
+     * @return 编码后的深度偏移（{@code 0} 表示贴地平坦像素，{@code 1..255} 表示突出地形）
+     */
+    private static int encodeTerrainDepthOffset(int tileHeight, int tileLocalY, int zValue) {
+        int flatZ = (tileHeight - 1) - tileLocalY;
+        if (zValue >= flatZ) {
+            return 0;
+        }
+        int encoded = zValue + (Camera.CLASSIC_TILE_HEIGHT - tileHeight) + 1;
+        if (encoded <= 1) {
+            return 1;
+        }
+        return Math.min(255, encoded);
     }
 
     /**

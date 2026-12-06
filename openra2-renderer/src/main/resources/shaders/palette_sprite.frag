@@ -17,7 +17,7 @@ void main() {
     }
     float depthOffset = round(texel.g * 255.0);
     gl_FragDepth = depthOffset > 0.0
-        ? clamp(fragDepthParams.y - depthOffset * fragDepthParams.z, 0.0, 1.0)
+        ? clamp(fragDepthParams.y + depthOffset * fragDepthParams.z, 0.0, 1.0)
         : fragDepthParams.x;
 
     // blendMode: 0=OPAQUE, 1=SHADOW, 2=ADDITIVE, 3=ALPHA, 4=ALPHA_IMAGE

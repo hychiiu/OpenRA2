@@ -2,6 +2,7 @@ package org.openra2.renderer.scene;
 
 import java.util.List;
 import java.util.Objects;
+import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.SpriteDraw;
 import org.openra2.renderer.api.TerrainDraw;
@@ -13,8 +14,9 @@ import org.openra2.renderer.api.TerrainDraw;
  *
  * <ul>
  *   <li>平坦地表像素（{@code depthOffset == 0}）位于 {@code [0.75, 0.99]}，按地表提交次序严格微调递减；
- *   <li>站立于地表之上的物体与地形凸起（{@code zData}/{@code extraZData > 0}）映射到 {@code [0.05,
- *       0.70]}，因此任何地表都不会遮挡平面之上的单位，而悬崖/桥墩等带有正 {@code zData} 的地形凸起像素能够按像素高度准确遮挡背后单位。
+ *   <li>站立于地表之上的物体与真正突出的地形立面（编码 {@code depthOffset > 0}）映射到 {@code [0.05,
+ *       0.70]}，因此平坦地表永不会遮挡平面之上的单位或建筑，而悬崖/桥墩等突出地形像素会按 {@code worldDepthBase + depthOffset *
+ *       depthOffsetScale} 向后推进至对应地面深度（越大越靠后），精确遮挡背后单位。
  * </ul>
  */
 public final class SceneDepth {
@@ -62,8 +64,8 @@ public final class SceneDepth {
         float maxScore = Float.NEGATIVE_INFINITY;
         for (int i = 0; i < terrain.size(); i++) {
             float sortY = terrain.get(i).sortY();
-            minScore = Math.min(minScore, sortY);
-            maxScore = Math.max(maxScore, sortY + MAX_Z_OFFSET * zoom);
+            minScore = Math.min(minScore, sortY - MAX_Z_OFFSET * zoom);
+            maxScore = Math.max(maxScore, sortY + Camera.CLASSIC_TILE_HEIGHT * zoom);
         }
         for (int i = 0; i < sprites.size(); i++) {
             SpriteDraw sprite = sprites.get(i);
@@ -76,8 +78,8 @@ public final class SceneDepth {
     }
 
     /**
-     * 计算指定像素的最终 NDC 深度：当图集 G 通道给出正的 {@code depthOffset} 时前推至 {@code worldDepthBase - depthOffset *
-     * depthOffsetScale}，否则使用图元基准深度。
+     * 计算指定像素的最终 NDC 深度：当图集 G 通道给出正的突出 {@code depthOffset}（即编码后的 {@code zValue + 1}）时，按 {@code
+     * worldDepthBase + depthOffset * depthOffsetScale} 向后推算至真实地面纵坐标；否则使用图元基准深度。
      *
      * @param instance 精灵实例，不得为 {@code null}
      * @param depthOffset 像素深度偏移 {@code [0, 255]}
@@ -87,20 +89,22 @@ public final class SceneDepth {
     public static float pixelDepth(SpriteInstance instance, int depthOffset) {
         Objects.requireNonNull(instance, "instance");
         if (depthOffset > 0) {
-            return clamp01(instance.worldDepthBase() - depthOffset * instance.depthOffsetScale());
+            return clamp01(instance.worldDepthBase() + depthOffset * instance.depthOffsetScale());
         }
         return instance.baseDepth();
     }
 
     /**
-     * 计算精灵在等距排序键上考虑高度偏移后的等效纵坐标。
+     * 计算精灵在等距排序键上对齐到单元格菱形中心并叠加图层步进后的等效纵坐标。
      *
      * @param draw 精灵绘制描述，不可为 {@code null}
      * @param zoom 当前镜头缩放倍率
      * @return 等效屏幕排序纵坐标
      */
     private static float spriteScore(SpriteDraw draw, float zoom) {
-        return draw.sortY() + draw.z() * LAYER_STEP_PIXELS * zoom;
+        return draw.sortY()
+                + (Camera.CLASSIC_TILE_HEIGHT / 2.0f) * zoom
+                + draw.z() * LAYER_STEP_PIXELS * zoom;
     }
 
     /**
@@ -157,7 +161,8 @@ public final class SceneDepth {
         }
 
         /**
-         * 计算地形图块带有 {@code zData}/{@code extraZData} 时所使用的深度基准起点。
+         * 计算地形图块带有突出 {@code zData}/{@code extraZData} 时所使用的深度基准起点（对应图块最前缘，{@code depthOffset == 1}
+         * 时映射为 {@code sortY + 29 * zoom}）。
          *
          * @param draw 地形绘制项，不得为 {@code null}
          * @return 世界空间基准 NDC 深度
@@ -165,7 +170,7 @@ public final class SceneDepth {
          */
         public float terrainWorldBase(TerrainDraw draw) {
             Objects.requireNonNull(draw, "draw");
-            return worldScoreToNdc(draw.sortY());
+            return worldScoreToNdc(draw.sortY() + Camera.CLASSIC_TILE_HEIGHT * zoom);
         }
 
         /**

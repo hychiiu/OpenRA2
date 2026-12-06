@@ -19,8 +19,9 @@ import org.openra2.core.api.AssetKind;
 /**
  * 在零售目录中查找官方地图正文。
  *
- * <p>会扫描 {@code maps/} 下的 {@code .mmx}/{@code .yro}/{@code .map}/{@code .mpr}，以及同目录中的 {@code
- * mapsmd*.mix}。{@code .mmx} 与 {@code .yro} 是 MIX 包装，读取其中体积最大的条目作为地图 INI。本定位器只在运行时读取，不会复制或写出地图文件。
+ * <p>会扫描 {@code maps/} 与零售根目录下的 {@code .mmx}/{@code .yro}/{@code .map}/{@code .mpr}，以及这两处目录中的
+ * {@code mapsmd*.mix}。{@code .mmx} 与 {@code .yro} 是 MIX 包装，读取其中体积最大的条目作为地图
+ * INI。本定位器只在运行时读取，不会复制或写出地图文件。
  */
 public final class RetailMapLocator {
 
@@ -91,7 +92,7 @@ public final class RetailMapLocator {
                         + retailDirectory
                         + " 中找不到默认温带官方地图（已尝试 "
                         + String.join("、", missing)
-                        + "）。Incomplete 安装可能缺少 maps/ 下的 .yro/.mmx。");
+                        + "）。Incomplete 安装可能缺少 maps/ 或根目录下的 .yro/.mmx。");
     }
 
     /**
@@ -112,7 +113,7 @@ public final class RetailMapLocator {
                                 new IllegalStateException(
                                         "未在零售目录 "
                                                 + retailDirectory
-                                                + " 的 maps/ 与 mapsmd*.mix 中找到地图 "
+                                                + " 的 maps/、根目录与 mapsmd*.mix 中找到地图 "
                                                 + mapName
                                                 + "。"));
     }
@@ -136,26 +137,37 @@ public final class RetailMapLocator {
             throw new IllegalArgumentException("地图名称不能为空白");
         }
         Path maps = retailDirectory.resolve(MAPS_DIRECTORY);
-        Optional<LocatedMap> loose = findLoose(maps, logical);
-        if (loose.isPresent()) {
-            return loose;
+        Optional<LocatedMap> looseInMaps = findLoose(retailDirectory, maps, logical);
+        if (looseInMaps.isPresent()) {
+            return looseInMaps;
         }
-        return findInCampaignMixes(maps, logical);
+        Optional<LocatedMap> looseInRoot = findLoose(retailDirectory, retailDirectory, logical);
+        if (looseInRoot.isPresent()) {
+            return looseInRoot;
+        }
+        Optional<LocatedMap> campaignInMaps = findInCampaignMixes(retailDirectory, maps, logical);
+        if (campaignInMaps.isPresent()) {
+            return campaignInMaps;
+        }
+        return findInCampaignMixes(retailDirectory, retailDirectory, logical);
     }
 
     /**
-     * 在 {@code maps/} 中查找松散或 MIX 包装的文件。
+     * 在指定目录中查找松散或 MIX 包装的地图文件。
      *
-     * @param maps 地图目录
+     * @param retailRoot 零售根目录，用于生成相对来源说明
+     * @param searchDirectory 待扫描的目录
      * @param logical 逻辑名
      * @return 定位结果
+     * @throws IOException 若读取目录或地图文件失败
      */
-    private static Optional<LocatedMap> findLoose(Path maps, String logical) throws IOException {
-        if (!Files.isDirectory(maps)) {
+    private static Optional<LocatedMap> findLoose(
+            Path retailRoot, Path searchDirectory, String logical) throws IOException {
+        if (!Files.isDirectory(searchDirectory)) {
             return Optional.empty();
         }
         List<Path> matches = new ArrayList<>();
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(maps)) {
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(searchDirectory)) {
             for (Path path : stream) {
                 String fileName = path.getFileName().toString();
                 if (fileName.startsWith("._") || Files.isDirectory(path)) {
@@ -173,23 +185,26 @@ public final class RetailMapLocator {
             return Optional.empty();
         }
         Path path = matches.get(0);
-        return Optional.of(readMapFile(logical, relativeLabel(maps.getParent(), path), path));
+        return Optional.of(readMapFile(logical, relativeLabel(retailRoot, path), path));
     }
 
     /**
-     * 在战役 MIX 中按常见文件名查找。
+     * 在指定目录的战役 MIX 中按常见文件名查找。
      *
-     * @param maps 地图目录
+     * @param retailRoot 零售根目录，用于生成相对来源说明
+     * @param searchDirectory 待扫描的目录
      * @param logical 逻辑名
      * @return 定位结果
+     * @throws IOException 若读取目录或 MIX 档案失败
      */
-    private static Optional<LocatedMap> findInCampaignMixes(Path maps, String logical)
-            throws IOException {
-        if (!Files.isDirectory(maps)) {
+    private static Optional<LocatedMap> findInCampaignMixes(
+            Path retailRoot, Path searchDirectory, String logical) throws IOException {
+        if (!Files.isDirectory(searchDirectory)) {
             return Optional.empty();
         }
         List<Path> mixes = new ArrayList<>();
-        try (DirectoryStream<Path> stream = Files.newDirectoryStream(maps, "mapsmd*.mix")) {
+        try (DirectoryStream<Path> stream =
+                Files.newDirectoryStream(searchDirectory, "mapsmd*.mix")) {
             for (Path path : stream) {
                 if (!path.getFileName().toString().startsWith("._")) {
                     mixes.add(path);
@@ -210,8 +225,7 @@ public final class RetailMapLocator {
             for (int j = 0; j < candidates.size(); j++) {
                 Optional<AssetBytes> body = mix.find(candidates.get(j));
                 if (body.isPresent()) {
-                    String label =
-                            relativeLabel(maps.getParent(), mixPath) + "::" + candidates.get(j);
+                    String label = relativeLabel(retailRoot, mixPath) + "::" + candidates.get(j);
                     return Optional.of(new LocatedMap(logical, label, body.get()));
                 }
             }
