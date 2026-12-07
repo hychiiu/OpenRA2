@@ -61,7 +61,10 @@ public final class HudOverlayAssets {
     /** 淡青悬停微标帧。 */
     public static final int FRAME_HOVER = 8;
 
-    private static final int FRAME_COUNT = 9;
+    /** 纯黑帧（地图 {@code LocalSize} 可视区之外的世界视口遮罩）。 */
+    public static final int FRAME_BLACK = 9;
+
+    private static final int FRAME_COUNT = 10;
 
     /** 禁止实例化。 */
     private HudOverlayAssets() {}
@@ -99,6 +102,7 @@ public final class HudOverlayAssets {
         setRgb(reds, greens, blues, FRAME_AMBER + 1, 0xFF, 0x9E, 0x2C);
         setRgb(reds, greens, blues, FRAME_SKY + 1, 0x5D, 0xC8, 0xFF);
         setRgb(reds, greens, blues, FRAME_HOVER + 1, 0xC8, 0xE6, 0xFF);
+        setRgb(reds, greens, blues, FRAME_BLACK + 1, 0x00, 0x00, 0x00);
         return PalFile.ofRgb(PALETTE_ID, reds, greens, blues);
     }
 

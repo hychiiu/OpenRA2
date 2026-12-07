@@ -8,6 +8,7 @@ import org.openra2.client.audio.AudioEngine;
 import org.openra2.client.audio.OpenAlAudioEngine;
 import org.openra2.client.audio.RecordingAudioEngine;
 import org.openra2.client.scenario.PlayableScenario;
+import org.openra2.client.ui.PlayableAreaMask;
 import org.openra2.client.ui.RadarMinimapController;
 import org.openra2.client.ui.RadarMinimapRenderer;
 import org.openra2.client.ui.SidebarController;
@@ -62,6 +63,7 @@ public final class DesktopGameApplication implements GameApplication {
     private final TacticalInputController tacticalInput;
     private final TacticalHudOverlay tacticalHud;
     private final EntityVisualTimeline visualTimeline;
+    private final IsoSceneBuilder.ScreenBounds playableBounds;
 
     private volatile boolean stopRequested;
     private boolean started;
@@ -110,7 +112,8 @@ public final class DesktopGameApplication implements GameApplication {
         WorldView initialView = this.session.sampleRenderState(System.nanoTime()).current();
         this.visualTimeline = new EntityVisualTimeline();
         this.visualTimeline.seed(initialView);
-        this.cameraController.setWorldBounds(measureWorldBounds(initialView, scenario));
+        this.playableBounds = measurePlayableBounds(initialView, scenario);
+        this.cameraController.setWorldBounds(this.playableBounds);
         this.cameraController.lookAt(
                 scenario.focusWorldX(), scenario.focusWorldY(), scenario.focusElevation());
         this.dynamicUiAssets = new DynamicSceneAssets(scenario.uiAssets());
@@ -132,7 +135,9 @@ public final class DesktopGameApplication implements GameApplication {
                 new RadarMinimapController(
                         scenario, this.cameraController, this.tacticalInput, this.userInterface);
         this.tacticalHud = new TacticalHudOverlay();
-        this.window = GlfwGameWindow.open(scenario.title(), options.width(), options.height());
+        this.window =
+                GlfwGameWindow.open(
+                        scenario.title(), options.width(), options.height(), options.pixelScale());
     }
 
     @Override
@@ -163,8 +168,9 @@ public final class DesktopGameApplication implements GameApplication {
             double elapsedSeconds = Math.max(0.0, (now - startNanos) / 1_000_000_000.0);
             lastNanos = now;
 
-            int windowWidth = window.windowWidth();
-            int windowHeight = window.windowHeight();
+            // 画布按物理帧缓冲 ÷ 像素缩放计算：默认 1 个游戏像素对应 1 个物理像素，Retina 上不再被 2× 放大而发虚。
+            int windowWidth = window.canvasWidth();
+            int windowHeight = window.canvasHeight();
             if (windowWidth != userInterface.width() || windowHeight != userInterface.height()) {
                 userInterface.resize(windowWidth, windowHeight);
             }
@@ -239,24 +245,28 @@ public final class DesktopGameApplication implements GameApplication {
             userInterface.setSelectedEntityId(tacticalInput.selection().primarySelectedId());
 
             visualTimeline.sync(frameState.current(), scenario.rules(), elapsedSeconds);
+            // 世界、HUD 与雷达共用同一整数像素原点副本，避免最近邻采样下的半像素锯齿与发虚。
+            Camera renderCamera = cameraController.camera().pixelSnapped();
             IsoScene worldScene =
                     assembleVisibleWorldScene(
                             frameState.previous(),
                             frameState.current(),
                             frameState.alpha(),
-                            camera,
+                            renderCamera,
                             scenario,
                             visualTimeline);
             DrawPlan worldPlan =
                     IsoSceneBuilder.build(
-                            camera, worldScene, scenario.worldAssets(), elapsedSeconds);
+                            renderCamera, worldScene, scenario.worldAssets(), elapsedSeconds);
             DrawPlan.Builder uiBuilder = DrawPlan.builder();
+            PlayableAreaMask.contribute(
+                    uiBuilder, renderCamera, playableBounds, worldViewportWidth, windowHeight);
             tacticalHud.contribute(
                     uiBuilder,
                     frameState.previous(),
                     frameState.current(),
                     frameState.alpha(),
-                    camera,
+                    renderCamera,
                     scenario,
                     tacticalInput,
                     worldViewportWidth,
@@ -270,7 +280,7 @@ public final class DesktopGameApplication implements GameApplication {
                     uiBuilder,
                     dynamicUiAssets,
                     frameState.current(),
-                    camera,
+                    renderCamera,
                     scenario,
                     tacticalInput.selection(),
                     userInterface.radarRect());
@@ -455,6 +465,19 @@ public final class DesktopGameApplication implements GameApplication {
                 WorldViewIsoScene.from(
                         initialView, scenario.sceneBinding(), scenario.terrainAppearance());
         return IsoSceneBuilder.measure(1.0f, full, scenario.worldAssets());
+    }
+
+    /**
+     * 返回摄像机钳制与世界视口遮罩共用的地图可视区：零售地图取 {@code [Map] LocalSize} 直边矩形，其余场景回退为完整地图屏幕包围盒。
+     *
+     * @param initialView 初始快照
+     * @param scenario 可玩场景描述
+     * @return 原点为零、缩放 1 下的可视区屏幕矩形，永不为 {@code null}
+     */
+    static IsoSceneBuilder.ScreenBounds measurePlayableBounds(
+            WorldView initialView, PlayableScenario scenario) {
+        IsoSceneBuilder.ScreenBounds declared = scenario.playableScreenBounds();
+        return declared != null ? declared : measureWorldBounds(initialView, scenario);
     }
 
     /**

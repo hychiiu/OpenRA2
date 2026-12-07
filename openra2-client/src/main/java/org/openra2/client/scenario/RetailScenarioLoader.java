@@ -189,7 +189,9 @@ public final class RetailScenarioLoader {
                 0,
                 mission,
                 mapSession.lightingMap(),
-                soundBank);
+                soundBank,
+                PlayableAreaBounds.fromLocalSize(
+                        mapSession.mapSpec().size(), mapSession.mapSpec().localSize()));
     }
 
     /** 根据官方地图 {@code [Waypoints]} 0/1 构造双人遭遇战出生点规格；若地图唯一可行走格不足两格则回退嵌入式单人规格。 */
@@ -406,10 +408,16 @@ public final class RetailScenarioLoader {
         ShpSprite buildupShp = tryLoadFirstShp(library, assets, loadedShps, buildupCandidates);
         IsoSceneBinding.BuildupAnimSpec buildupSpec = toBuildupSpec(buildupShp);
 
+        int offsetX =
+                IsoSceneBinding.foundationScreenOffsetX(
+                        unitRules.footprintWidth(), unitRules.footprintHeight());
+        int offsetY =
+                IsoSceneBinding.foundationScreenOffsetY(
+                        unitRules.footprintWidth(), unitRules.footprintHeight());
         if (isPowerPlant || isBarracks) {
             RetailSceneAssets.ResolvedBuilding structure =
                     isPowerPlant ? retailWorld.powerPlant() : retailWorld.barracks();
-            mapStructureBinding(builder, typeId, structure, buildupSpec);
+            mapStructureBinding(builder, typeId, structure, buildupSpec, offsetX, offsetY);
             return;
         }
 
@@ -428,34 +436,26 @@ public final class RetailScenarioLoader {
                             ruleBundle.structureBodyFrame(bodyShp.frameCount(), false),
                             bodyShp.frameCount());
             int bodyShadowOffset = spriteShadowOffset(bodyShp, bodyFrame);
-            AssetId overlayId = null;
-            SpriteAnimation overlayAnimation = null;
-            if (images.size() > 1) {
-                String animName = images.get(1);
-                List<String> animCandidates = new ArrayList<>();
-                animCandidates.addAll(ruleBundle.objectSpriteCandidates(animName, theater));
-                animCandidates.add(ruleBundle.shpFileName(animName));
-                ShpSprite overlayShp = tryLoadFirstShp(library, assets, loadedShps, animCandidates);
-                if (overlayShp != null) {
-                    overlayId = overlayShp.id();
-                    int fc = overlayShp.frameCount();
-                    int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
-                    if (loopFrames > 1) {
-                        int fps = ruleBundle.animRateFps(animName);
-                        overlayAnimation = new SpriteAnimation(0, loopFrames, 0, (float) fps);
-                    }
-                }
-            }
-            builder.mapStructureType(
+            List<IsoSceneBinding.StructureLayer> layers =
+                    structureLayers(
+                            library,
+                            assets,
+                            ruleBundle,
+                            theater,
+                            loadedShps,
+                            logicalId,
+                            bodyShp.id(),
+                            images);
+            builder.mapLayeredStructureType(
                     typeId,
                     bodyShp.id(),
                     bodyFrame,
                     RetailSceneAssets.UNIT_PALETTE_ID,
-                    overlayId,
-                    0,
-                    overlayAnimation,
+                    layers,
                     buildupSpec,
-                    bodyShadowOffset);
+                    bodyShadowOffset,
+                    offsetX,
+                    offsetY);
             return;
         }
 
@@ -469,8 +469,84 @@ public final class RetailScenarioLoader {
                                     || logicalId.endsWith("REFN"))
                             ? retailWorld.powerPlant()
                             : retailWorld.barracks();
-            mapStructureBinding(builder, typeId, fallback, buildupSpec);
+            mapStructureBinding(builder, typeId, fallback, buildupSpec, offsetX, offsetY);
         }
+    }
+
+    /**
+     * 收集建筑主体之外的全部附加图层：先是 {@code BibShape} 地基，再是 {@code structureImages} 中主体之后的每一个活动动画（{@code
+     * IdleAnim}、{@code SuperAnim}、{@code ActiveAnim}…{@code ActiveAnimFour}）。
+     *
+     * <p>此前只绑定第一个叠加动画且从不加载地基，导致苏军战车工厂缺少出口坡道、盟军战车工厂与苏军建造厂缺少第二个活动动画部件。 与主体解析到同一 SHP 的条目（艺术节 {@code
+     * Image} 别名）会被跳过，避免主体被当作动画重复叠画。
+     */
+    private static List<IsoSceneBinding.StructureLayer> structureLayers(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            RetailRuleBundle ruleBundle,
+            RetailTheaterProfile theater,
+            Map<AssetId, ShpSprite> loadedShps,
+            String logicalId,
+            AssetId bodyId,
+            List<String> images) {
+        List<IsoSceneBinding.StructureLayer> layers = new ArrayList<>();
+        Optional<String> bib = ruleBundle.structureBibShape(logicalId);
+        if (bib.isPresent()) {
+            ShpSprite bibShp =
+                    tryLoadFirstShp(
+                            library,
+                            assets,
+                            loadedShps,
+                            imageCandidates(ruleBundle, theater, bib.get()));
+            if (bibShp != null && !bibShp.id().equals(bodyId)) {
+                int frame =
+                        clampFrame(
+                                ruleBundle.structureBodyFrame(bibShp.frameCount(), false),
+                                bibShp.frameCount());
+                layers.add(new IsoSceneBinding.StructureLayer(bibShp.id(), frame, null, 0, true));
+            }
+        }
+        for (int i = 1; i < images.size(); i++) {
+            String animName = images.get(i);
+            ShpSprite animShp =
+                    tryLoadFirstShp(
+                            library,
+                            assets,
+                            loadedShps,
+                            imageCandidates(ruleBundle, theater, animName));
+            if (animShp == null || animShp.id().equals(bodyId)) {
+                continue;
+            }
+            int fc = animShp.frameCount();
+            int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
+            int frame = clampFrame(ruleBundle.structureAnimLoopFrame(animName, fc), loopFrames);
+            SpriteAnimation animation = null;
+            if (loopFrames > 1) {
+                animation =
+                        new SpriteAnimation(
+                                0,
+                                loopFrames,
+                                Math.floorMod(frame, loopFrames),
+                                (float) ruleBundle.animRateFps(animName));
+            }
+            layers.add(
+                    new IsoSceneBinding.StructureLayer(
+                            animShp.id(),
+                            frame,
+                            animation,
+                            ruleBundle.structureAnimZAdjust(logicalId, animName),
+                            false));
+        }
+        return List.copyOf(layers);
+    }
+
+    /** 给出某逻辑图像名的 SHP 候选文件名（剧院专用、通用回退与原名）。 */
+    private static List<String> imageCandidates(
+            RetailRuleBundle ruleBundle, RetailTheaterProfile theater, String imageName) {
+        List<String> candidates =
+                new ArrayList<>(ruleBundle.objectSpriteCandidates(imageName, theater));
+        candidates.add(ruleBundle.shpFileName(imageName));
+        return candidates;
     }
 
     /** 绑定步兵单位及其 8 方向待机/行走动作序列（在包含完整序列帧的 SHP 上启用动作切换，迷你回退精灵保持静态帧）。 */
@@ -576,14 +652,17 @@ public final class RetailScenarioLoader {
         }
     }
 
-    /** 把已解析建筑（含可选顶层时钟动画及建造展开序列）映射到绑定构建器。 */
+    /** 把已解析建筑（含可选顶层时钟动画及建造展开序列）以多图层绑定映射到构建器，并应用地基对齐屏幕偏移。 */
     private static void mapStructureBinding(
             IsoSceneBinding.Builder builder,
             int typeId,
             RetailSceneAssets.ResolvedBuilding structure,
-            IsoSceneBinding.BuildupAnimSpec buildupSpec) {
-        SpriteAnimation overlayAnimation = null;
+            IsoSceneBinding.BuildupAnimSpec buildupSpec,
+            int offsetX,
+            int offsetY) {
+        List<IsoSceneBinding.StructureLayer> layers = new ArrayList<>();
         if (structure.overlay() != null) {
+            SpriteAnimation overlayAnimation = null;
             int fc = structure.overlay().frameCount();
             int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
             if (loopFrames > 1) {
@@ -594,18 +673,25 @@ public final class RetailScenarioLoader {
                                 Math.floorMod(structure.overlayFrame(), loopFrames),
                                 15.0f);
             }
+            layers.add(
+                    new IsoSceneBinding.StructureLayer(
+                            structure.overlay().id(),
+                            structure.overlayFrame(),
+                            overlayAnimation,
+                            0,
+                            false));
         }
         int shadowOffset = spriteShadowOffset(structure.sprite(), structure.frame());
-        builder.mapStructureType(
+        builder.mapLayeredStructureType(
                 typeId,
                 structure.sprite().id(),
                 structure.frame(),
                 RetailSceneAssets.UNIT_PALETTE_ID,
-                structure.overlay() == null ? null : structure.overlay().id(),
-                structure.overlayFrame(),
-                overlayAnimation,
+                layers,
                 buildupSpec,
-                shadowOffset);
+                shadowOffset,
+                offsetX,
+                offsetY);
     }
 
     /** 构造建筑建造展开动画规格；若无有效多帧动画则返回 {@code null}。 */

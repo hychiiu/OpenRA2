@@ -21,7 +21,8 @@ final class DesktopLaunchOptionsTest {
         assertNull(defaults.retailDirectory());
         assertFalse(defaults.forceSynthetic());
         assertTrue(defaults.edgeScrollEnabled());
-        assertEquals(ControlScheme.MODERN, defaults.controlScheme());
+        assertEquals(ControlScheme.CLASSIC, defaults.controlScheme());
+        assertEquals(1, defaults.pixelScale());
         assertFalse(defaults.helpRequested());
 
         DesktopLaunchOptions custom =
@@ -39,7 +40,9 @@ final class DesktopLaunchOptionsTest {
                             "/tmp/yr",
                             "--no-edge-scroll",
                             "--control-scheme",
-                            "classic",
+                            "modern",
+                            "--pixel-scale",
+                            "2",
                             "--synthetic"
                         });
         assertEquals(1600, custom.width());
@@ -48,12 +51,19 @@ final class DesktopLaunchOptionsTest {
         assertEquals("RiverRam", custom.mapName());
         assertEquals(Path.of("/tmp/yr"), custom.retailDirectory());
         assertFalse(custom.edgeScrollEnabled());
-        assertEquals(ControlScheme.CLASSIC, custom.controlScheme());
+        assertEquals(ControlScheme.MODERN, custom.controlScheme());
+        assertEquals(2, custom.pixelScale());
         assertTrue(custom.forceSynthetic());
     }
 
     @Test
     void rejectsInvalidFlagsAndHandlesHelpExitCode() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> DesktopLaunchOptions.parse(new String[] {"--pixel-scale", "0"}));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> DesktopLaunchOptions.parse(new String[] {"--pixel-scale", "9"}));
         assertThrows(
                 IllegalArgumentException.class,
                 () -> DesktopLaunchOptions.parse(new String[] {"--width", "0"}));

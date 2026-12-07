@@ -205,6 +205,22 @@ public final class Camera {
     }
 
     /**
+     * 返回原点对齐到整数像素的独立副本，供单帧渲染与 HUD 使用。
+     *
+     * <p>平移与缩放可以累积亚像素原点，但调色盘精灵按最近邻采样：若原点带小数，所有图块与精灵都会落在半像素位置，纹素在像素边界上被重复或丢弃，表现为锯齿与“发虚”。渲染前把原点四舍五入到整数像素，可在
+     * 1.0 缩放下保证每个纹素恰好映射一个屏幕像素，同时不影响本摄像机自身的平滑滚屏状态。
+     *
+     * @return 原点已取整的新摄像机，永不为 {@code null}
+     */
+    public Camera pixelSnapped() {
+        Camera snapped = new Camera(tileWidth, tileHeight, viewportWidth, viewportHeight);
+        snapped.zoom = zoom;
+        snapped.originX = Math.round(originX);
+        snapped.originY = Math.round(originY);
+        return snapped;
+    }
+
+    /**
      * 把定点世界坐标投影到屏幕。
      *
      * @param worldX 世界 X，不得为 {@code null}

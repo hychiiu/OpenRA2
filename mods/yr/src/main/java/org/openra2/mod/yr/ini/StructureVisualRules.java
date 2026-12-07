@@ -36,19 +36,7 @@ public final class StructureVisualRules {
             String typeName, IniDocument rules, IniDocument art, boolean damaged, boolean rubble) {
         LinkedHashSet<String> images = new LinkedHashSet<>();
         images.add(typeName);
-        if (art == null) {
-            return List.copyOf(images);
-        }
-        Optional<IniSection> artSection = art.section(typeName);
-        if (artSection.isEmpty() && rules != null) {
-            Optional<IniSection> ruleSection = rules.section(typeName);
-            if (ruleSection.isPresent()) {
-                String listed = ruleSection.get().get("Image").orElse("").strip();
-                if (!listed.isEmpty()) {
-                    artSection = art.section(listed);
-                }
-            }
-        }
+        Optional<IniSection> artSection = structureArtSection(typeName, rules, art);
         if (artSection.isEmpty()) {
             return List.copyOf(images);
         }
@@ -61,6 +49,53 @@ public final class StructureVisualRules {
             addStructureAnim(images, section, ANIM_SLOTS[i], damaged);
         }
         return List.copyOf(images);
+    }
+
+    /**
+     * 读取建筑艺术节的地基图像 {@code BibShape}（如 {@code GAWEAPBB} 战车工厂出口坡道）。
+     *
+     * <p>地基只在建筑艺术节中声明，与主体共用画布中心锚点；缺少它时战车工厂等建筑的前部会露出裸地，看起来像渲染不完整。
+     *
+     * @param typeName 建筑类型名
+     * @param rules 规则文档，可为 {@code null}
+     * @param art 艺术表文档，可为 {@code null}
+     * @return 地基逻辑图像名；未声明或文档缺失时为空
+     */
+    public static Optional<String> structureBibShape(
+            String typeName, IniDocument rules, IniDocument art) {
+        if (typeName == null || typeName.isBlank()) {
+            return Optional.empty();
+        }
+        return structureArtSection(typeName, rules, art)
+                .flatMap(section -> section.get("BibShape"))
+                .map(String::strip)
+                .filter(name -> !name.isEmpty());
+    }
+
+    /**
+     * 按建筑类型名查找艺术节；类型节缺失时回退到规则节 {@code Image} 指向的艺术节。
+     *
+     * @param typeName 建筑类型名
+     * @param rules 规则文档，可为 {@code null}
+     * @param art 艺术表文档，可为 {@code null}
+     * @return 艺术节；找不到时为空
+     */
+    private static Optional<IniSection> structureArtSection(
+            String typeName, IniDocument rules, IniDocument art) {
+        if (art == null) {
+            return Optional.empty();
+        }
+        Optional<IniSection> artSection = art.section(typeName);
+        if (artSection.isEmpty() && rules != null) {
+            Optional<IniSection> ruleSection = rules.section(typeName);
+            if (ruleSection.isPresent()) {
+                String listed = ruleSection.get().get("Image").orElse("").strip();
+                if (!listed.isEmpty()) {
+                    artSection = art.section(listed);
+                }
+            }
+        }
+        return artSection;
     }
 
     /**

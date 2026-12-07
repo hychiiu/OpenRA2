@@ -94,6 +94,7 @@ public final class GlfwGameWindow implements AutoCloseable {
     private final GLFWCursorEnterCallback cursorEnterCallback;
     private final GLFWScrollCallback scrollCallback;
     private final List<WindowInputEvent> inputEvents = new ArrayList<>();
+    private final int pixelScale;
 
     private int windowWidth;
     private int windowHeight;
@@ -130,7 +131,27 @@ public final class GlfwGameWindow implements AutoCloseable {
      * @throws RenderException 若当前环境没有可用显示服务器或 Vulkan 图形设备
      */
     public static GlfwGameWindow open(String title, int initialWidth, int initialHeight) {
+        return open(title, initialWidth, initialHeight, DesktopLaunchOptions.DEFAULT_PIXEL_SCALE);
+    }
+
+    /**
+     * 打开一个以指定整数像素缩放渲染的可缩放 GLFW 窗口：游戏画布尺寸为物理帧缓冲尺寸除以 {@code pixelScale}，最终整数倍最近邻放大到交换链。
+     *
+     * @param title 初始窗口标题，不得为 {@code null} 或空白
+     * @param initialWidth 初始逻辑宽度（窗口点），必须为正
+     * @param initialHeight 初始逻辑高度（窗口点），必须为正
+     * @param pixelScale 每个游戏像素占用的物理像素边长，必须位于 {@code [1, DesktopLaunchOptions.MAX_PIXEL_SCALE]}
+     * @return 已打开的窗口句柄包装，永不为 {@code null}
+     * @throws NullPointerException 若 {@code title} 为 {@code null}
+     * @throws IllegalArgumentException 若标题空白、尺寸非正或像素缩放越界
+     * @throws RenderException 若当前环境没有可用显示服务器或 Vulkan 图形设备
+     */
+    public static GlfwGameWindow open(
+            String title, int initialWidth, int initialHeight, int pixelScale) {
         Objects.requireNonNull(title, "title");
+        if (pixelScale < 1 || pixelScale > DesktopLaunchOptions.MAX_PIXEL_SCALE) {
+            throw new IllegalArgumentException("像素缩放越界: " + pixelScale);
+        }
         if (title.isBlank()) {
             throw new IllegalArgumentException("窗口标题不能为空白");
         }
@@ -141,11 +162,12 @@ public final class GlfwGameWindow implements AutoCloseable {
         if (!probe.canRender()) {
             throw new RenderException("无法打开实时 Vulkan 桌面窗口: " + probe.summary());
         }
-        return new GlfwGameWindow(title, initialWidth, initialHeight);
+        return new GlfwGameWindow(title, initialWidth, initialHeight, pixelScale);
     }
 
     /** 初始化 GLFW、创建窗口、注册输入/尺寸回调并绑定 Vulkan 窗口后端。 */
-    private GlfwGameWindow(String title, int initialWidth, int initialHeight) {
+    private GlfwGameWindow(String title, int initialWidth, int initialHeight, int pixelScale) {
+        this.pixelScale = pixelScale;
         this.errorCallback = GLFWErrorCallback.create(GlfwGameWindow::logGlfwError);
         this.previousErrorCallback = glfwSetErrorCallback(this.errorCallback);
         boolean glfwInitialized = false;
@@ -210,7 +232,7 @@ public final class GlfwGameWindow implements AutoCloseable {
             createdRenderer =
                     new VulkanIsoSceneRenderer(
                             VulkanRenderBackend.createForGlfwWindow(
-                                    createdWindow, this.windowWidth, this.windowHeight));
+                                    createdWindow, canvasWidth(), canvasHeight()));
             this.renderer = createdRenderer;
         } catch (RuntimeException exception) {
             if (createdRenderer != null) {
@@ -280,6 +302,38 @@ public final class GlfwGameWindow implements AutoCloseable {
      */
     public int windowHeight() {
         return windowHeight;
+    }
+
+    /**
+     * 返回游戏画布宽度（游戏像素）：物理帧缓冲宽度除以像素缩放；渲染、界面布局与输入坐标统一使用此空间。
+     *
+     * @return 画布宽度，恒为正
+     */
+    public int canvasWidth() {
+        int physical = framebufferWidth > 0 ? framebufferWidth : windowWidth;
+        return Math.max(1, physical / pixelScale);
+    }
+
+    /**
+     * 返回游戏画布高度（游戏像素）：物理帧缓冲高度除以像素缩放。
+     *
+     * @return 画布高度，恒为正
+     */
+    public int canvasHeight() {
+        int physical = framebufferHeight > 0 ? framebufferHeight : windowHeight;
+        return Math.max(1, physical / pixelScale);
+    }
+
+    /** 返回窗口点坐标到画布游戏像素的横向换算系数（Retina 内容缩放除以像素缩放）。 */
+    private double cursorScaleX() {
+        int physical = framebufferWidth > 0 ? framebufferWidth : windowWidth;
+        return (double) physical / Math.max(1, windowWidth) / pixelScale;
+    }
+
+    /** 返回窗口点坐标到画布游戏像素的纵向换算系数。 */
+    private double cursorScaleY() {
+        int physical = framebufferHeight > 0 ? framebufferHeight : windowHeight;
+        return (double) physical / Math.max(1, windowHeight) / pixelScale;
     }
 
     /**
@@ -353,7 +407,7 @@ public final class GlfwGameWindow implements AutoCloseable {
     }
 
     /**
-     * 返回光标当前所在窗口逻辑 X 坐标（像素）。
+     * 返回光标当前所在画布 X 坐标（游戏像素）。
      *
      * @return 光标 X 坐标
      */
@@ -362,7 +416,7 @@ public final class GlfwGameWindow implements AutoCloseable {
     }
 
     /**
-     * 返回光标当前所在窗口逻辑 Y 坐标（像素）。
+     * 返回光标当前所在画布 Y 坐标（游戏像素）。
      *
      * @return 光标 Y 坐标
      */
@@ -484,7 +538,10 @@ public final class GlfwGameWindow implements AutoCloseable {
     }
 
     /** 处理光标移动：入队指针移动事件并在达到拖拽阈值后累计拖屏增量。 */
-    private void onCursorPos(double x, double y) {
+    private void onCursorPos(double windowX, double windowY) {
+        // GLFW 光标以窗口点为单位，换算到与渲染一致的画布游戏像素空间，避免 Retina 下点击与画面错位。
+        double x = windowX * cursorScaleX();
+        double y = windowY * cursorScaleY();
         this.cursorX = x;
         this.cursorY = y;
         inputEvents.add(new WindowInputEvent.MouseMove((float) x, (float) y));

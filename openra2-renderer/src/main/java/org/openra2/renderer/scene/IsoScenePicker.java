@@ -386,8 +386,15 @@ public final class IsoScenePicker {
                     (fpWidth == 1 && fpHeight == 1)
                             ? item.y()
                             : entity.occupiedCellY() + (fpHeight - 1) * 0.5f;
-            float worldX = terrain == null ? rectX : terrain.displayX(rectX, rectY);
-            float worldY = terrain == null ? rectY : terrain.displayY(rectX, rectY);
+            // 单格实体与渲染端一致地绘制在所占菱形中心，多格建筑沿用占地中心格顶点约定。
+            float centreOffset =
+                    (fpWidth == 1 && fpHeight == 1)
+                            ? WorldViewIsoScene.UNIT_DISPLAY_CENTRE_OFFSET
+                            : 0.0f;
+            float worldX =
+                    (terrain == null ? rectX : terrain.displayX(rectX, rectY)) + centreOffset;
+            float worldY =
+                    (terrain == null ? rectY : terrain.displayY(rectX, rectY)) + centreOffset;
             int elevation = elevationAt(terrain, Math.round(rectX), Math.round(rectY));
             ScreenPoint anchor = camera.worldToScreen(worldX, worldY, elevation);
             float sortY = anchor.y() + camera.elevationOffset(elevation);
@@ -397,8 +404,16 @@ public final class IsoScenePicker {
             int frame = Math.min(choice.frame(), Math.max(0, sprite.frameCount() - 1));
             float spriteWidth = sprite.width(frame) * zoom;
             float spriteHeight = sprite.height(frame) * zoom;
-            float spriteLeft = anchor.x() - spriteWidth / 2.0f;
-            float spriteTop = anchor.y() - spriteHeight / 2.0f;
+            // 多格建筑与 WorldViewIsoScene 一致：画布中心在占地中心格菱形顶点，再叠加该类型屏幕偏移。
+            boolean multiCellSprite = fpWidth > 1 || fpHeight > 1;
+            float spriteLeft =
+                    anchor.x()
+                            - spriteWidth / 2.0f
+                            + (multiCellSprite ? choice.screenOffsetX() * zoom : 0.0f);
+            float spriteTop =
+                    anchor.y()
+                            - spriteHeight / 2.0f
+                            + (multiCellSprite ? choice.screenOffsetY() * zoom : 0.0f);
 
             ScreenBox box =
                     computeSelectionBox(

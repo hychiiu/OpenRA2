@@ -365,6 +365,14 @@ public interface RetailRuleBundle {
     List<String> structureImages(String typeName, boolean damaged, boolean rubble);
 
     /**
+     * 查询建筑艺术节声明的地基图像 {@code BibShape}（如战车工厂出口坡道），它与主体共用画布锚点并压在主体之下绘制。
+     *
+     * @param typeName 建筑类型名，不得为 {@code null}
+     * @return 地基逻辑图像名；未声明时为空
+     */
+    Optional<String> structureBibShape(String typeName);
+
+    /**
      * 计算正常或损坏状态下建筑主体的帧号。
      *
      * @param frameCount SHP 总帧数

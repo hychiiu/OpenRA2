@@ -166,7 +166,7 @@ final class IsoScenePickerTest {
 
         // Interpolated front unit sits at (4, 4.4) when alpha = 0.5, strictly in front of back unit
         // at (4, 4)
-        ScreenPoint frontCenter = camera.worldToScreen(4.0f, 4.4f, 0);
+        ScreenPoint frontCenter = camera.worldToScreen(4.5f, 4.9f, 0);
         OptionalInt hit =
                 IsoScenePicker.pickEntity(
                         prev,
@@ -212,7 +212,7 @@ final class IsoScenePickerTest {
         EntityView adjUnit = entity(10, 0, 1, 4, 4, 1, 1);
         EntityView adjBldg = entity(11, 0, 2, 5, 4, 2, 2);
         WorldView adjWorld = world(16, 16, List.of(adjUnit, adjBldg));
-        ScreenPoint adjUnitScr = camera.worldToScreen(4.0f, 4.0f, 0);
+        ScreenPoint adjUnitScr = camera.worldToScreen(4.5f, 4.5f, 0);
         OptionalInt adjHit =
                 IsoScenePicker.pickEntity(
                         null,

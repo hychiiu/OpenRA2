@@ -1,6 +1,7 @@
 package org.openra2.renderer.scene;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.EntityView;
@@ -163,6 +164,9 @@ public final class IsoSceneBinding {
      * @param infantryAnim 可选的 8 方向步兵动作序列；非步兵或静态回退时为 {@code null}
      * @param buildupAnim 可选的建筑建造动画规格；无建造动画时为 {@code null}
      * @param shadowFrameOffset 主体阴影帧偏移（{@code 0} 表示无阴影帧）
+     * @param layers 多格建筑的附加图层（地基 {@code BibShape} 与全部 {@code *Anim} 活动动画），不得为 {@code null}
+     * @param screenOffsetX 多格建筑精灵画布中心相对占地中心格菱形顶点的屏幕 X 偏移（缩放 1 像素）
+     * @param screenOffsetY 多格建筑精灵画布中心相对占地中心格菱形顶点的屏幕 Y 偏移（缩放 1 像素）
      */
     public record SpriteChoice(
             AssetId sprite,
@@ -174,17 +178,21 @@ public final class IsoSceneBinding {
             int facingCount,
             InfantryAnimSpec infantryAnim,
             BuildupAnimSpec buildupAnim,
-            int shadowFrameOffset) {
+            int shadowFrameOffset,
+            List<StructureLayer> layers,
+            int screenOffsetX,
+            int screenOffsetY) {
 
         /**
-         * 校验精灵与调色盘不得为 {@code null}，且帧下标与阴影偏移非负。
+         * 校验精灵与调色盘不得为 {@code null}，且帧下标与阴影偏移非负，并固化附加图层只读副本。
          *
-         * @throws NullPointerException 若精灵或调色盘为 {@code null}
+         * @throws NullPointerException 若精灵、调色盘或图层列表为 {@code null}
          * @throws IllegalArgumentException 若帧下标、朝向帧数或阴影偏移为负
          */
         public SpriteChoice {
             Objects.requireNonNull(sprite, "sprite");
             Objects.requireNonNull(palette, "palette");
+            Objects.requireNonNull(layers, "layers");
             if (frame < 0) {
                 throw new IllegalArgumentException("帧下标不能为负: " + frame);
             }
@@ -197,6 +205,48 @@ public final class IsoSceneBinding {
             if (shadowFrameOffset < 0) {
                 throw new IllegalArgumentException("阴影帧偏移不能为负: " + shadowFrameOffset);
             }
+            layers = List.copyOf(layers);
+        }
+
+        /**
+         * 兼容不带附加图层与屏幕偏移的 10 参构造器（图层为空、偏移为 0）。
+         *
+         * @param sprite 精灵标识
+         * @param frame 帧下标
+         * @param palette 调色盘标识
+         * @param overlay 叠加精灵标识
+         * @param overlayFrame 叠加帧下标
+         * @param overlayAnimation 叠加动画规格
+         * @param facingCount 朝向帧数
+         * @param infantryAnim 步兵动作序列
+         * @param buildupAnim 建造动画规格
+         * @param shadowFrameOffset 阴影帧偏移
+         */
+        public SpriteChoice(
+                AssetId sprite,
+                int frame,
+                AssetId palette,
+                AssetId overlay,
+                int overlayFrame,
+                SpriteAnimation overlayAnimation,
+                int facingCount,
+                InfantryAnimSpec infantryAnim,
+                BuildupAnimSpec buildupAnim,
+                int shadowFrameOffset) {
+            this(
+                    sprite,
+                    frame,
+                    palette,
+                    overlay,
+                    overlayFrame,
+                    overlayAnimation,
+                    facingCount,
+                    infantryAnim,
+                    buildupAnim,
+                    shadowFrameOffset,
+                    List.of(),
+                    0,
+                    0);
         }
 
         /**
@@ -350,6 +400,75 @@ public final class IsoSceneBinding {
          */
         public double durationSeconds() {
             return frameCount / (double) fps;
+        }
+    }
+
+    /**
+     * 多格建筑在主体之外叠画的一个附加图层：地基 {@code BibShape}（压在主体与阴影之下）或 {@code IdleAnim}/{@code
+     * ActiveAnim*}/{@code SuperAnim} 活动动画（叠在主体之上）。
+     *
+     * <p>原版建筑的完整外观由主体 SHP 与这些图层共同组成：例如战车工厂的出口坡道只存在于 {@code BibShape}，苏军建造厂的吊臂只存在于第二个活动动画中。
+     * 全部图层与主体共用同一画布中心锚点。
+     *
+     * @param sprite 图层精灵标识，不得为 {@code null}
+     * @param frame 初始帧下标，必须为非负
+     * @param animation 可选的循环动画时钟规格；静态图层为 {@code null}
+     * @param zAdjust 原版 {@code *ZAdjust} 深度微调（负值更靠前），相对建筑占地左上（后缘）格计算
+     * @param belowBody 是否为压在主体与阴影之下的地基图层
+     */
+    public record StructureLayer(
+            AssetId sprite, int frame, SpriteAnimation animation, int zAdjust, boolean belowBody) {
+
+        /**
+         * 校验图层精灵与帧下标。
+         *
+         * @throws NullPointerException 若 {@code sprite} 为 {@code null}
+         * @throws IllegalArgumentException 若帧下标为负
+         */
+        public StructureLayer {
+            Objects.requireNonNull(sprite, "sprite");
+            if (frame < 0) {
+                throw new IllegalArgumentException("图层帧下标不能为负: " + frame);
+            }
+        }
+    }
+
+    /**
+     * 计算多格建筑 SHP 画布中心相对占地中心格菱形顶点的屏幕 X 偏移（经典 60×30 图块、缩放 1 像素）。
+     *
+     * <p>原版建筑 SHP 的画布中心对齐占地左上格的格中心，{@code W×H} 地基菱形中心位于画布中心右下 {@code ((W-H)·15, (W+H)·7.5-15)}
+     * 处。为使地基菱形中心与模拟占地区域中心（中心格菱形顶点下方半格）重合，画布中心需相对中心格顶点偏移 {@code (-(W-H)·15, 30-(W+H)·7.5)}； {@code
+     * 1×1} 时退化为格中心 {@code (0, 15)}，与单格实体的半格中心约定一致。
+     *
+     * @param footprintWidth 占地宽度（格），必须为正
+     * @param footprintHeight 占地高度（格），必须为正
+     * @return 屏幕 X 偏移（像素）
+     * @throws IllegalArgumentException 若占地尺寸不是正数
+     */
+    public static int foundationScreenOffsetX(int footprintWidth, int footprintHeight) {
+        requirePositiveFootprint(footprintWidth, footprintHeight);
+        return -(footprintWidth - footprintHeight) * 15;
+    }
+
+    /**
+     * 计算多格建筑 SHP 画布中心相对占地中心格菱形顶点的屏幕 Y 偏移（经典 60×30 图块、缩放 1 像素），推导见 {@link
+     * #foundationScreenOffsetX(int, int)}。
+     *
+     * @param footprintWidth 占地宽度（格），必须为正
+     * @param footprintHeight 占地高度（格），必须为正
+     * @return 屏幕 Y 偏移（像素，半像素向零取整）
+     * @throws IllegalArgumentException 若占地尺寸不是正数
+     */
+    public static int foundationScreenOffsetY(int footprintWidth, int footprintHeight) {
+        requirePositiveFootprint(footprintWidth, footprintHeight);
+        return (60 - 15 * (footprintWidth + footprintHeight)) / 2;
+    }
+
+    /** 校验占地尺寸为正。 */
+    private static void requirePositiveFootprint(int footprintWidth, int footprintHeight) {
+        if (footprintWidth <= 0 || footprintHeight <= 0) {
+            throw new IllegalArgumentException(
+                    "占地尺寸必须为正: " + footprintWidth + "x" + footprintHeight);
         }
     }
 
@@ -632,6 +751,56 @@ public final class IsoSceneBinding {
                             null,
                             buildupAnim,
                             shadowFrameOffset);
+            return this;
+        }
+
+        /**
+         * 为原版建筑类型注册完整多图层可视化绑定：常态主体、地基与全部活动动画图层、部署建造序列、主体阴影偏移以及使地基菱形对齐占地区域的画布屏幕偏移。
+         *
+         * @param typeId 类型标识，必须为非负
+         * @param sprite 建筑常态精灵标识，不得为 {@code null}
+         * @param frame 常态帧下标，必须为非负
+         * @param palette 调色盘标识，不得为 {@code null}
+         * @param layers 附加图层（地基与活动动画），不得为 {@code null}
+         * @param buildupAnim 可选建造展开动画规格，可为 {@code null}
+         * @param shadowFrameOffset 常态主体阴影帧偏移（{@code 0} 表示无阴影）
+         * @param screenOffsetX 画布中心相对占地中心格顶点的屏幕 X 偏移（缩放 1 像素）
+         * @param screenOffsetY 画布中心相对占地中心格顶点的屏幕 Y 偏移（缩放 1 像素）
+         * @return 本构建器，永不为 {@code null}
+         * @throws NullPointerException 若主体、调色盘或图层列表为 {@code null}
+         * @throws IllegalArgumentException 若类型、帧下标或偏移为负
+         */
+        public Builder mapLayeredStructureType(
+                int typeId,
+                AssetId sprite,
+                int frame,
+                AssetId palette,
+                List<StructureLayer> layers,
+                BuildupAnimSpec buildupAnim,
+                int shadowFrameOffset,
+                int screenOffsetX,
+                int screenOffsetY) {
+            if (typeId < 0) {
+                throw new IllegalArgumentException("类型标识不能为负: " + typeId);
+            }
+            if (typeId >= byType.length) {
+                byType = Arrays.copyOf(byType, typeId + 1);
+            }
+            byType[typeId] =
+                    new SpriteChoice(
+                            sprite,
+                            frame,
+                            palette,
+                            null,
+                            0,
+                            null,
+                            0,
+                            null,
+                            buildupAnim,
+                            shadowFrameOffset,
+                            layers,
+                            screenOffsetX,
+                            screenOffsetY);
             return this;
         }
 

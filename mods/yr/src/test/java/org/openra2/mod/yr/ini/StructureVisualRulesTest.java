@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.StringReader;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 final class StructureVisualRulesTest {
@@ -76,5 +77,47 @@ final class StructureVisualRulesTest {
                 StructureVisualRules.structureImages("GAPILE", rules, art, true, true));
         assertEquals(-12, StructureVisualRules.structureAnimZAdjust(art, "GAPILE", "GAPILE_A"));
         assertEquals(-4, StructureVisualRules.structureAnimZAdjust(art, "GAPILE", "GAPILE_AD"));
+    }
+
+    @Test
+    void bibShapeIsReadFromTheStructureArtSectionOrItsRulesImageAlias() throws IOException {
+        IniDocument rules =
+                IniParser.parse(
+                        new StringReader(
+                                """
+                                [YAWEAP]
+                                Image=NAWEAP
+                                [NAHAND]
+                                TechLevel=1
+                                """));
+        IniDocument art =
+                IniParser.parse(
+                        new StringReader(
+                                """
+                                [NAWEAP]
+                                Foundation=5x3
+                                ActiveAnim=NAWEAP_A
+                                BibShape= NAWEAPBB
+                                [NAHAND]
+                                Foundation=2x2
+                                [EMPTYBIB]
+                                BibShape=
+                                """));
+        assertEquals(
+                Optional.of("NAWEAPBB"),
+                StructureVisualRules.structureBibShape("NAWEAP", rules, art));
+        assertEquals(
+                Optional.of("NAWEAPBB"),
+                StructureVisualRules.structureBibShape("YAWEAP", rules, art));
+        assertEquals(
+                Optional.empty(), StructureVisualRules.structureBibShape("NAHAND", rules, art));
+        assertEquals(
+                Optional.empty(), StructureVisualRules.structureBibShape("EMPTYBIB", rules, art));
+        assertEquals(
+                Optional.empty(), StructureVisualRules.structureBibShape("NAWEAP", rules, null));
+        // 地基不是活动动画：不得混入叠加动画列表。
+        assertEquals(
+                List.of("NAWEAP", "NAWEAP_A"),
+                StructureVisualRules.structureImages("NAWEAP", rules, art, false, false));
     }
 }

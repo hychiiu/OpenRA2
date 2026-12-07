@@ -658,6 +658,7 @@ public final class VulkanRenderBackend implements RenderBackend {
         VulkanFrameSlot slot = frameSlots[slotIndex];
         device.waitFence(slot.inFlightFence());
         if (device.hasSurface()) {
+            recreateSwapchainIfSurfaceResized();
             currentSwapchainImage = acquireSwapchainImage(slot.imageAvailableSemaphore());
             long inUseFence = swapchainImagesInFlight[currentSwapchainImage];
             if (inUseFence != 0L && inUseFence != slot.inFlightFence()) {
@@ -1369,6 +1370,32 @@ public final class VulkanRenderBackend implements RenderBackend {
             }
             VulkanAvailability.check(result, "vkQueuePresentKHR");
         }
+    }
+
+    /**
+     * 若窗口表面当前物理像素尺寸已与交换链不一致（例如在 Retina 与普通显示器之间拖动窗口、或 macOS 实时缩放时驱动未报告过期），立即重建交换链。
+     *
+     * <p>否则合成器会把旧尺寸交换链图像以线性滤波拉伸到窗口，导致整帧模糊、锯齿以及光标与画面错位。
+     */
+    private void recreateSwapchainIfSurfaceResized() {
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            VkSurfaceCapabilitiesKHR capabilities = VkSurfaceCapabilitiesKHR.calloc(stack);
+            VulkanAvailability.check(
+                    vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
+                            device.physicalDevice(), device.surface(), capabilities),
+                    "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
+            int extentWidth = capabilities.currentExtent().width();
+            int extentHeight = capabilities.currentExtent().height();
+            if (extentWidth == 0xFFFFFFFF || extentWidth <= 0 || extentHeight <= 0) {
+                return;
+            }
+            if (extentWidth == swapchainWidth && extentHeight == swapchainHeight) {
+                return;
+            }
+        }
+        device.waitIdle();
+        destroySwapchain();
+        createSwapchain();
     }
 
     /** 创建或重建交换链、图像视图及每图像呈现信号量。 */

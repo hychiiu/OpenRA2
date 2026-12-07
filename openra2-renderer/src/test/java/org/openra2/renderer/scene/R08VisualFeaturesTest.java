@@ -286,7 +286,7 @@ final class R08VisualFeaturesTest {
                         fogOpts,
                         hiddenStructScreen.x(),
                         hiddenStructScreen.y()));
-        ScreenPoint exploredStructScreen = pickCamera.worldToScreen(2.0f, 0.0f, 0);
+        ScreenPoint exploredStructScreen = pickCamera.worldToScreen(2.5f, 0.5f, 0);
         assertEquals(
                 java.util.OptionalInt.of(4),
                 IsoScenePicker.pickEntity(

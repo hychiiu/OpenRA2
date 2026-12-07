@@ -100,4 +100,22 @@ final class CameraTest {
         assertThrows(IllegalArgumentException.class, () -> camera.setZoom(Float.NaN));
         assertThrows(IllegalArgumentException.class, () -> camera.resizeViewport(0, 10));
     }
+
+    @Test
+    void pixelSnappedCopyRoundsOriginWithoutMutatingSourceSoTexelsLandOnWholePixels() {
+        Camera camera = Camera.classicRa2(640, 480);
+        camera.setZoom(1.0f);
+        camera.setOrigin(100.4f, -37.6f);
+        Camera snapped = camera.pixelSnapped();
+        assertEquals(100.0f, snapped.originX());
+        assertEquals(-38.0f, snapped.originY());
+        assertEquals(camera.zoom(), snapped.zoom());
+        assertEquals(640, snapped.viewportWidth());
+        assertEquals(480, snapped.viewportHeight());
+        // 原摄像机保留亚像素原点，保证平滑滚屏不丢失累积位移。
+        assertEquals(100.4f, camera.originX());
+        ScreenPoint tile = snapped.worldToScreen(3.0f, 2.0f, 1);
+        assertEquals(Math.round(tile.x()), tile.x());
+        assertEquals(Math.round(tile.y()), tile.y());
+    }
 }

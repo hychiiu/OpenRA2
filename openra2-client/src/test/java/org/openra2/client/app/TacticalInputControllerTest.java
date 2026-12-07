@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.openra2.client.audio.RecordingAudioEngine;
 import org.openra2.client.scenario.PlayableScenario;
 import org.openra2.client.ui.HudOverlayAssets;
+import org.openra2.client.ui.SidebarState;
 import org.openra2.client.ui.SyntheticSidebarSkin;
 import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.core.api.AssetId;
@@ -209,7 +210,7 @@ final class TacticalInputControllerTest {
                 sink);
         assertEquals(List.of(friendlyUnitA, friendlyUnitB), selection.selectedIds());
 
-        // 3. Right-click empty ground (cell 7, 7) issues MOVE & records MOVE marker
+        // 3. Right-click empty ground (cell 7, 7) issues MOVE & records RA2-style order lines
         ScreenPoint groundTop = camera.worldToScreen(7.0f, 7.0f, 0);
         float groundX = groundTop.x();
         float groundY = groundTop.y() + camera.tileHeight() * 0.5f * camera.zoom();
@@ -235,9 +236,22 @@ final class TacticalInputControllerTest {
         assertEquals(CommandType.MOVE, emitted.get(0).type());
         assertEquals(7, emitted.get(0).cellX());
         assertEquals(7, emitted.get(0).cellY());
+        assertTrue(controller.activeOrderMarkers(320_000_000L).isEmpty());
+        List<TacticalInputController.OrderLine> lines =
+                controller.activeOrderLines(view, 320_000_000L);
+        assertEquals(2, lines.size());
+        for (TacticalInputController.OrderLine line : lines) {
+            assertEquals(TacticalInputController.OrderMarkerKind.MOVE, line.kind());
+            assertEquals(7, line.targetCellX());
+            assertEquals(7, line.targetCellY());
+            assertFalse(line.targetsEntity());
+        }
         assertEquals(
-                TacticalInputController.OrderMarkerKind.MOVE,
-                controller.activeOrderMarkers(320_000_000L).get(0).kind());
+                0,
+                controller
+                        .activeOrderLines(
+                                view, 310_000_000L + TacticalInputController.ORDER_LINE_MAX_NANOS)
+                        .size());
 
         // 4. Right-drag >= 6px suppresses MOVE command
         emitted.clear();
@@ -525,6 +539,13 @@ final class TacticalInputControllerTest {
                     height,
                     210_000_000L,
                     session::submitCommand);
+            // 原版风格指令实线：下令后从单位连向目的格，不再生成落点准星。
+            List<TacticalInputController.OrderLine> lines =
+                    controller.activeOrderLines(view, 220_000_000L);
+            assertEquals(1, lines.size());
+            assertEquals(friendlyId, lines.get(0).unitId());
+            assertEquals(targetX, lines.get(0).targetCellX());
+            assertTrue(controller.activeOrderMarkers(220_000_000L).isEmpty());
 
             for (int step = 0; step < 90; step++) {
                 session.stepOnceForTesting();
@@ -532,6 +553,8 @@ final class TacticalInputControllerTest {
             WorldView after = session.sampleRenderState(System.nanoTime()).current();
             assertEquals(targetX, after.entity(friendlyId).occupiedCellX());
             assertEquals(initialY, after.entity(friendlyId).occupiedCellY());
+            // 单位抵达目的格后连线自动消失。
+            assertTrue(controller.activeOrderLines(after, 230_000_000L).isEmpty());
 
             // Selected -> left click enemy issues ATTACK
             List<Command> emitted = new ArrayList<>();
@@ -580,6 +603,118 @@ final class TacticalInputControllerTest {
                     410_000_000L,
                     f -> {});
             assertTrue(controller.selection().isEmpty());
+        }
+    }
+
+    @Test
+    void classicSchemeGroundClickWithOnlyBuildingSelectedDeselectsInsteadOfMoving() {
+        PlayableScenario scenario = twoPlayerScenario();
+        RecordingAudioEngine audio = new RecordingAudioEngine();
+        try (RealtimeGameSession session = new RealtimeGameSession(scenario, audio, true)) {
+            session.submitCommand(
+                    tick ->
+                            ScenarioCommands.produce(
+                                    tick, 0, SyntheticRules.POWER_PLANT_TYPE_ID, 1));
+            for (int step = 0; step < SyntheticRules.POWER_PLANT_PRODUCTION_TICKS + 2; step++) {
+                session.stepOnceForTesting();
+            }
+            session.submitCommand(
+                    tick ->
+                            ScenarioCommands.place(
+                                    tick, 0, SyntheticRules.POWER_PLANT_TYPE_ID, 6, 6));
+            session.stepOnceForTesting();
+            WorldView view = session.sampleRenderState(System.nanoTime()).current();
+            int buildingId = -1;
+            for (int id : view.entityIds()) {
+                if (view.entity(id).typeId() == SyntheticRules.POWER_PLANT_TYPE_ID) {
+                    buildingId = id;
+                }
+            }
+            assertTrue(buildingId >= 0, "测试前置：电厂应已放置");
+
+            int worldWidth = 800 - scenario.sidebarSkin().width();
+            int height = 600;
+            Camera camera = Camera.classicRa2(worldWidth, height);
+            CameraController camCtrl = new CameraController(camera);
+            camCtrl.lookAt(6.0f, 6.0f, 0);
+            SelectionManager selection = new SelectionManager();
+            selection.selectSingle(buildingId, false);
+            TacticalInputController controller =
+                    new TacticalInputController(
+                            ControlScheme.CLASSIC, scenario, camCtrl, selection);
+
+            ScreenPoint ground = camera.worldToScreen(12.5f, 12.5f, 0);
+            List<Command> emitted = new ArrayList<>();
+            for (boolean pressed : new boolean[] {true, false}) {
+                controller.handle(
+                        new WindowInputEvent.MouseButton(
+                                KeyCodes.MOUSE_LEFT, pressed, ground.x(), ground.y(), 0),
+                        null,
+                        view,
+                        1.0f,
+                        worldWidth,
+                        height,
+                        pressed ? 100_000_000L : 110_000_000L,
+                        f -> emitted.add(f.create(1)));
+            }
+            assertTrue(emitted.isEmpty(), "仅选中建筑时左键地面不得向建筑下达移动指令");
+            assertTrue(selection.isEmpty());
+            assertTrue(controller.activeOrderLines(view, 120_000_000L).isEmpty());
+        }
+    }
+
+    @Test
+    void placementClickSurvivesPerEventSidebarSyncAndSubmitsPlaceCommand() {
+        PlayableScenario scenario = twoPlayerScenario();
+        RecordingAudioEngine audio = new RecordingAudioEngine();
+        try (RealtimeGameSession session = new RealtimeGameSession(scenario, audio, true)) {
+            session.submitCommand(
+                    tick ->
+                            ScenarioCommands.produce(
+                                    tick, 0, SyntheticRules.POWER_PLANT_TYPE_ID, 1));
+            for (int step = 0; step < SyntheticRules.POWER_PLANT_PRODUCTION_TICKS + 2; step++) {
+                session.stepOnceForTesting();
+            }
+            WorldView view = session.sampleRenderState(System.nanoTime()).current();
+            int worldWidth = 800 - scenario.sidebarSkin().width();
+            int height = 600;
+            Camera camera = Camera.classicRa2(worldWidth, height);
+            CameraController camCtrl = new CameraController(camera);
+            camCtrl.lookAt(5.0f, 5.0f, 0);
+            SidebarState sidebar = new SidebarState();
+            sidebar.startPlacing(SyntheticRules.POWER_PLANT_TYPE_ID);
+            TacticalInputController controller =
+                    new TacticalInputController(
+                            ControlScheme.CLASSIC,
+                            scenario,
+                            camCtrl,
+                            new SelectionManager(),
+                            sidebar);
+            controller.syncWithSidebar();
+            assertEquals(
+                    TacticalInputController.CommandMode.PLACE_BUILDING, controller.commandMode());
+
+            ScreenPoint cell = camera.worldToScreen(5.5f, 5.5f, 0);
+            List<Command> emitted = new ArrayList<>();
+            for (boolean pressed : new boolean[] {true, false}) {
+                controller.handle(
+                        new WindowInputEvent.MouseButton(
+                                KeyCodes.MOUSE_LEFT, pressed, cell.x(), cell.y(), 0),
+                        null,
+                        view,
+                        1.0f,
+                        worldWidth,
+                        height,
+                        pressed ? 100_000_000L : 110_000_000L,
+                        f -> emitted.add(f.create(1)));
+                // 与 DesktopGameApplication 主循环一致：每个输入事件之后都会同步侧边栏模式。
+                controller.syncWithSidebar();
+            }
+            assertEquals(1, emitted.size(), "放置模式下的左键点击必须提交 PLACE 指令");
+            assertEquals(CommandType.PLACE, emitted.get(0).type());
+            assertEquals(5, emitted.get(0).cellX());
+            assertEquals(5, emitted.get(0).cellY());
+            assertFalse(sidebar.isPlacing());
         }
     }
 }

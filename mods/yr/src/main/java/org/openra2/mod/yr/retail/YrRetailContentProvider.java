@@ -919,6 +919,12 @@ public final class YrRetailContentProvider implements RetailContentProvider {
         }
 
         @Override
+        public Optional<String> structureBibShape(String typeName) {
+            Objects.requireNonNull(typeName, "typeName");
+            return StructureVisualRules.structureBibShape(typeName, rules, art);
+        }
+
+        @Override
         public int structureBodyFrame(int frameCount, boolean damaged) {
             return StructureVisualRules.structureBodyFrame(frameCount, damaged);
         }

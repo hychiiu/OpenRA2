@@ -135,16 +135,16 @@ final class WorldViewInterpolatorTest {
 
         IsoScene full = WorldViewIsoScene.fromInterpolated(prev, curr, 0.5f, binding);
         assertEquals(2, full.sprites().size());
-        assertEquals(2.5f, full.sprites().get(0).worldX(), 1e-4f);
-        assertEquals(2.0f, full.sprites().get(0).worldY(), 1e-4f);
+        assertEquals(3.0f, full.sprites().get(0).worldX(), 1e-4f);
+        assertEquals(2.5f, full.sprites().get(0).worldY(), 1e-4f);
 
         Camera camera = Camera.classicRa2(160, 120);
         camera.lookAt(2.5f, 2.0f);
         IsoScene visible =
                 WorldViewIsoScene.fromVisibleInterpolated(prev, curr, 0.5f, camera, binding);
-        assertTrue(visible.sprites().stream().anyMatch(s -> Math.abs(s.worldX() - 2.5f) < 1e-4f));
+        assertTrue(visible.sprites().stream().anyMatch(s -> Math.abs(s.worldX() - 3.0f) < 1e-4f));
         assertTrue(
-                visible.sprites().stream().noneMatch(s -> Math.abs(s.worldX() - 50.0f) < 1e-4f),
+                visible.sprites().stream().noneMatch(s -> Math.abs(s.worldX() - 50.5f) < 1e-4f),
                 "视口外实体应被 fromVisibleInterpolated 裁剪");
     }
 

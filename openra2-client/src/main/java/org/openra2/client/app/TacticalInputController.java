@@ -1,6 +1,7 @@
 package org.openra2.client.app;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
@@ -22,14 +23,15 @@ import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.FogRenderOptions;
 import org.openra2.renderer.scene.IsoScenePicker;
+import org.openra2.renderer.scene.WorldViewIsoScene;
 import org.openra2.sim.scenario.ScenarioCommands;
 import org.openra2.sim.world.BuildingPlacement;
 
 /**
  * 桌面实时战术输入控制器：把鼠标与键盘事件转译为本地选中、编队切换、镜头回中与确定性模拟指令。
  *
- * <p>本类不依赖 GLFW 原生符号，可同时驱动现代右键方案（{@link ControlScheme#MODERN}）与经典 RA2 左键方案（{@link
- * ControlScheme#CLASSIC}），所有模拟交互严格经 {@link CommandSink} 提交 {@link org.openra2.core.api.Command}。
+ * <p>本类不依赖 GLFW 原生符号，可同时驱动经典 RA2 左键方案（{@link ControlScheme#CLASSIC}，默认）与现代右键方案（{@link
+ * ControlScheme#MODERN}），所有模拟交互严格经 {@link CommandSink} 提交 {@link org.openra2.core.api.Command}。
  */
 public final class TacticalInputController {
 
@@ -44,6 +46,12 @@ public final class TacticalInputController {
 
     /** 地面/目标指令回馈动画持续时长（600 毫秒）。 */
     public static final long ORDER_MARKER_DURATION_NANOS = 600_000_000L;
+
+    /** 原版风格单位→目的地指令连线的最长显示时长（4 秒），到达、改令、死亡或取消选中时提前移除。 */
+    public static final long ORDER_LINE_MAX_NANOS = 4_000_000_000L;
+
+    /** 判定单位已抵达连线目的格的矩形格距离阈值。 */
+    private static final float ORDER_LINE_ARRIVAL_CELLS = 0.25f;
 
     /** 战术命令接收端，将延迟命令工厂投递至独立模拟线程。 */
     @FunctionalInterface
@@ -138,6 +146,44 @@ public final class TacticalInputController {
     }
 
     /**
+     * 原版 RA2 风格的单位指令连线：从被命令单位的实时位置连到移动目的格中心或攻击目标实体，单位移动时终点不变、起点随单位刷新。
+     *
+     * @param kind 连线种类（{@link OrderMarkerKind#MOVE}、{@link OrderMarkerKind#ATTACK} 或 {@link
+     *     OrderMarkerKind#ATTACK_MOVE}），不得为 {@code null}
+     * @param unitId 被命令单位实体标识
+     * @param targetEntityId 攻击目标实体标识；地面目的地时为 {@link InputContext#NO_TARGET}
+     * @param targetCellX 目的地矩形格 X（攻击实体时为下令时目标所在格）
+     * @param targetCellY 目的地矩形格 Y（攻击实体时为下令时目标所在格）
+     * @param createdNanos 创建单调纳秒时间戳
+     */
+    public record OrderLine(
+            OrderMarkerKind kind,
+            int unitId,
+            int targetEntityId,
+            int targetCellX,
+            int targetCellY,
+            long createdNanos) {
+
+        /**
+         * 校验连线种类非空。
+         *
+         * @throws NullPointerException 若 {@code kind} 为 {@code null}
+         */
+        public OrderLine {
+            Objects.requireNonNull(kind, "kind");
+        }
+
+        /**
+         * 判断连线是否指向实体目标（而非地面目的格）。
+         *
+         * @return 若指向实体返回 {@code true}
+         */
+        public boolean targetsEntity() {
+            return targetEntityId != InputContext.NO_TARGET;
+        }
+    }
+
+    /**
      * 当前正在拖拽中的屏幕框选矩形。
      *
      * @param left 左缘（像素）
@@ -154,6 +200,7 @@ public final class TacticalInputController {
     private final SidebarState sidebarState;
     private final Consumer<AudioCue> audioSink;
     private final List<OrderMarker> orderMarkers = new ArrayList<>();
+    private final List<OrderLine> orderLines = new ArrayList<>();
 
     private CommandMode commandMode = CommandMode.NORMAL;
     private int hoveredEntityId = InputContext.NO_TARGET;
@@ -282,22 +329,27 @@ public final class TacticalInputController {
 
     /** 根据侧边栏当前修理、出售或建筑放置模式同步世界命令光标模式。 */
     public void syncWithSidebar() {
+        // 只在模式切换的瞬间清除左键按下状态（丢弃切换前开始的框选）；本方法每帧且每个输入事件后都会调用，
+        // 若无条件清除，放置/出售/维修模式下左键按下会在抬起前被抹掉，导致点击永远不生效。
         if (sidebarState.isPlacing()) {
-            commandMode = CommandMode.PLACE_BUILDING;
-            leftPressed = false;
-            leftStartedInWorld = false;
+            enterSidebarMode(CommandMode.PLACE_BUILDING);
         } else if (sidebarState.isSellMode()) {
-            commandMode = CommandMode.SELL_MODE;
-            leftPressed = false;
-            leftStartedInWorld = false;
+            enterSidebarMode(CommandMode.SELL_MODE);
         } else if (sidebarState.isRepairMode()) {
-            commandMode = CommandMode.REPAIR_MODE;
-            leftPressed = false;
-            leftStartedInWorld = false;
+            enterSidebarMode(CommandMode.REPAIR_MODE);
         } else if (commandMode == CommandMode.PLACE_BUILDING
                 || commandMode == CommandMode.SELL_MODE
                 || commandMode == CommandMode.REPAIR_MODE) {
             commandMode = CommandMode.NORMAL;
+        }
+    }
+
+    /** 切换到侧边栏驱动的交互模式；仅在模式实际变化时丢弃尚未完成的左键按下。 */
+    private void enterSidebarMode(CommandMode mode) {
+        if (commandMode != mode) {
+            commandMode = mode;
+            leftPressed = false;
+            leftStartedInWorld = false;
         }
     }
 
@@ -354,6 +406,63 @@ public final class TacticalInputController {
             }
         }
         return List.copyOf(orderMarkers);
+    }
+
+    /**
+     * 移除已抵达、已改令、已死亡、已取消选中或超时的指令连线，并返回仍需绘制的连线快照。
+     *
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param nowNanos 当前单调纳秒时间戳
+     * @return 活动连线列表，永不为 {@code null}
+     * @throws NullPointerException 若 {@code current} 为 {@code null}
+     */
+    public List<OrderLine> activeOrderLines(WorldView current, long nowNanos) {
+        Objects.requireNonNull(current, "current");
+        int[] ids = current.entityIds();
+        Iterator<OrderLine> it = orderLines.iterator();
+        while (it.hasNext()) {
+            OrderLine line = it.next();
+            if (nowNanos - line.createdNanos() >= ORDER_LINE_MAX_NANOS
+                    || !selection.isSelected(line.unitId())
+                    || !isLiveEntity(current, ids, line.unitId())) {
+                it.remove();
+                continue;
+            }
+            if (line.targetsEntity()) {
+                if (!isLiveEntity(current, ids, line.targetEntityId())) {
+                    it.remove();
+                }
+                continue;
+            }
+            EntityView unit = current.entity(line.unitId());
+            float dx = FixedConversions.toFloat(unit.x()) - line.targetCellX();
+            float dy = FixedConversions.toFloat(unit.y()) - line.targetCellY();
+            if (Math.abs(dx) <= ORDER_LINE_ARRIVAL_CELLS
+                    && Math.abs(dy) <= ORDER_LINE_ARRIVAL_CELLS) {
+                it.remove();
+            }
+        }
+        return List.copyOf(orderLines);
+    }
+
+    /** 判断标识是否为快照中存活的实体（二分查找有序实体标识表）。 */
+    private static boolean isLiveEntity(WorldView current, int[] sortedIds, int entityId) {
+        return entityId >= 0
+                && Arrays.binarySearch(sortedIds, entityId) >= 0
+                && current.entity(entityId).isAlive();
+    }
+
+    /** 为单位登记新的指令连线，并替换该单位此前的旧连线。 */
+    private void recordOrderLine(
+            OrderMarkerKind kind,
+            int unitId,
+            int targetEntityId,
+            int targetCellX,
+            int targetCellY,
+            long nowNanos) {
+        orderLines.removeIf(line -> line.unitId() == unitId);
+        orderLines.add(
+                new OrderLine(kind, unitId, targetEntityId, targetCellX, targetCellY, nowNanos));
     }
 
     /**
@@ -628,7 +737,6 @@ public final class TacticalInputController {
                             typeId,
                             "PlaceBuilding",
                             "BuildingSlam");
-                    recordMarkerOnCell(OrderMarkerKind.MOVE, pickedCell.get(), nowNanos);
                     sidebarState.clearActionModes();
                     commandMode = CommandMode.NORMAL;
                 } else {
@@ -736,8 +844,9 @@ public final class TacticalInputController {
             return true;
         }
 
-        // CLASSIC 方案：若已选中我方实体且未按住 Shift，左键点击地面移动、敌方攻击、友方切换选中或双击全选。
-        if (!owned.isEmpty() && !shiftHeld) {
+        // CLASSIC 方案（原版 RA2）：若已选中我方可移动单位且未按住 Shift，左键点击地面移动、敌方攻击、友方切换选中或双击全选；
+        // 仅选中建筑时左键地面与现代方案一致视为取消选择。
+        if (hasMovable(owned, current) && !shiftHeld) {
             if (hit.isPresent()) {
                 EntityView target = current.entity(hit.getAsInt());
                 if (target.ownerId() != localPlayerId) {
@@ -1023,6 +1132,7 @@ public final class TacticalInputController {
             for (int i = 0; i < owned.size(); i++) {
                 int id = owned.get(i);
                 commandSink.submit(tick -> ScenarioCommands.stop(tick, localPlayerId, id));
+                orderLines.removeIf(line -> line.unitId() == id);
             }
             emitUnitVoice(AudioCueKind.VOICE_MOVE, current, owned.get(0));
             recordMarkerOnEntity(OrderMarkerKind.STOP, current.entity(owned.get(0)), nowNanos);
@@ -1100,12 +1210,18 @@ public final class TacticalInputController {
                 }
                 commandSink.submit(
                         tick -> ScenarioCommands.attack(tick, localPlayerId, id, targetId));
+                recordOrderLine(
+                        OrderMarkerKind.ATTACK,
+                        id,
+                        targetId,
+                        target.occupiedCellX(),
+                        target.occupiedCellY(),
+                        nowNanos);
             }
         }
         if (firstAttacker != InputContext.NO_TARGET) {
             emitUnitVoice(AudioCueKind.VOICE_ATTACK, current, firstAttacker);
         }
-        recordMarkerOnEntity(OrderMarkerKind.ATTACK, target, nowNanos);
     }
 
     /** 对选中单位下达攻击移动指令并添加琥珀色反馈标记。 */
@@ -1122,11 +1238,17 @@ public final class TacticalInputController {
                     tick ->
                             ScenarioCommands.attackMove(
                                     tick, localPlayerId, id, cell.cellX(), cell.cellY()));
+            recordOrderLine(
+                    OrderMarkerKind.ATTACK_MOVE,
+                    id,
+                    InputContext.NO_TARGET,
+                    cell.cellX(),
+                    cell.cellY(),
+                    nowNanos);
         }
         if (!units.isEmpty()) {
             emitUnitVoice(AudioCueKind.VOICE_ATTACK, current, units.get(0));
         }
-        recordMarkerOnCell(OrderMarkerKind.ATTACK_MOVE, cell, nowNanos);
     }
 
     /** 对选中单位下达移动指令并添加绿色反馈标记。 */
@@ -1143,11 +1265,17 @@ public final class TacticalInputController {
                     tick ->
                             ScenarioCommands.move(
                                     tick, localPlayerId, id, cell.cellX(), cell.cellY()));
+            recordOrderLine(
+                    OrderMarkerKind.MOVE,
+                    id,
+                    InputContext.NO_TARGET,
+                    cell.cellX(),
+                    cell.cellY(),
+                    nowNanos);
         }
         if (!units.isEmpty()) {
             emitUnitVoice(AudioCueKind.VOICE_MOVE, current, units.get(0));
         }
-        recordMarkerOnCell(OrderMarkerKind.MOVE, cell, nowNanos);
     }
 
     private void emitSelectionVoice(WorldView current) {
@@ -1227,6 +1355,18 @@ public final class TacticalInputController {
         cameraController.lookAt(worldX, worldY, elev);
     }
 
+    /** 判断选集中是否至少包含一个可移动（非建筑）单位。 */
+    private boolean hasMovable(List<Integer> owned, WorldView current) {
+        Rules rules = scenario.rules();
+        for (int i = 0; i < owned.size(); i++) {
+            int typeId = current.entity(owned.get(i)).typeId();
+            if (!(rules.hasUnit(typeId) && rules.unit(typeId).isStructure())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** 过滤出可移动单位；若选集中没有任何可移动单位则返回原集合。 */
     private List<Integer> movableOrAll(List<Integer> owned, WorldView current) {
         Rules rules = scenario.rules();
@@ -1256,29 +1396,17 @@ public final class TacticalInputController {
         return List.copyOf(structures);
     }
 
-    /** 在指定单元格记录反馈标记。 */
-    private void recordMarkerOnCell(
-            OrderMarkerKind kind, IsoScenePicker.PickedCell cell, long nowNanos) {
-        CellTerrainAppearance terrain = scenario.terrainAppearance();
-        float baseX = terrain == null ? cell.cellX() : terrain.displayX(cell.cellX(), cell.cellY());
-        float baseY = terrain == null ? cell.cellY() : terrain.displayY(cell.cellX(), cell.cellY());
-        addOrderMarker(
-                new OrderMarker(
-                        kind,
-                        baseX + 0.5f,
-                        baseY + 0.5f,
-                        cell.elevation(),
-                        nowNanos,
-                        ORDER_MARKER_DURATION_NANOS));
-    }
-
     /** 在指定实体中心记录反馈标记。 */
     private void recordMarkerOnEntity(OrderMarkerKind kind, EntityView entity, long nowNanos) {
         CellTerrainAppearance terrain = scenario.terrainAppearance();
         float cellX = FixedConversions.toFloat(entity.x());
         float cellY = FixedConversions.toFloat(entity.y());
-        float worldX = terrain == null ? cellX : terrain.displayX(cellX, cellY);
-        float worldY = terrain == null ? cellY : terrain.displayY(cellX, cellY);
+        float centre =
+                entity.footprintWidth() == 1 && entity.footprintHeight() == 1
+                        ? WorldViewIsoScene.UNIT_DISPLAY_CENTRE_OFFSET
+                        : 0.0f;
+        float worldX = (terrain == null ? cellX : terrain.displayX(cellX, cellY)) + centre;
+        float worldY = (terrain == null ? cellY : terrain.displayY(cellX, cellY)) + centre;
         int elev = elevationAt(terrain, Math.round(cellX), Math.round(cellY));
         addOrderMarker(
                 new OrderMarker(kind, worldX, worldY, elev, nowNanos, ORDER_MARKER_DURATION_NANOS));

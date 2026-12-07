@@ -37,8 +37,12 @@ final class WorldViewIsoSceneTest {
         assertEquals(1, scene.cells().get(1).tileColumn());
         assertEquals(1, scene.sprites().size());
         SpritePlacement unit = scene.sprites().get(0);
-        assertEquals(FixedConversions.toFloat(Fixed16.fromRatio(3, 2)), unit.worldX());
-        assertEquals(1.0f, unit.worldY());
+        // 单格实体绘制在所占 TMP 菱形中心：矩形格坐标再加半格中心偏移。
+        assertEquals(
+                FixedConversions.toFloat(Fixed16.fromRatio(3, 2))
+                        + WorldViewIsoScene.UNIT_DISPLAY_CENTRE_OFFSET,
+                unit.worldX());
+        assertEquals(1.0f + WorldViewIsoScene.UNIT_DISPLAY_CENTRE_OFFSET, unit.worldY());
         assertEquals(SyntheticIsoScenes.SPRITE_ID, unit.sprite());
     }
 

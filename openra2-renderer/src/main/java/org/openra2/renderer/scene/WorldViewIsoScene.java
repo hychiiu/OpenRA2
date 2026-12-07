@@ -23,6 +23,14 @@ import org.openra2.renderer.voxel.VoxelAtlasCache;
  */
 public final class WorldViewIsoScene {
 
+    /**
+     * 单格实体（步兵、载具、抛射体）从格顶点移到 TMP 菱形中心所需的绘制世界坐标偏移。
+     *
+     * <p>地形图块以 {@code worldToScreen(display(x, y))} 为菱形顶点绘制，而原版单位精灵帧中心对齐的是格中心，因此单格实体需在绘制世界 X/Y
+     * 上各加半格，才能与所占地块、点击拾取格及指令连线终点重合。
+     */
+    public static final float UNIT_DISPLAY_CENTRE_OFFSET = 0.5f;
+
     private static final float SHROUD_EDGE_OPACITY = 1.0f;
     private static final float FOG_EDGE_OPACITY = 0.50f;
 
@@ -395,6 +403,7 @@ public final class WorldViewIsoScene {
                     builder,
                     cellX,
                     cellY,
+                    UNIT_DISPLAY_CENTRE_OFFSET,
                     projectileChoice,
                     projectileChoice.frame(),
                     -1,
@@ -468,6 +477,7 @@ public final class WorldViewIsoScene {
                     builder,
                     interpolated.x(),
                     interpolated.y(),
+                    UNIT_DISPLAY_CENTRE_OFFSET,
                     projectileChoice,
                     projectileChoice.frame(),
                     -1,
@@ -811,14 +821,32 @@ public final class WorldViewIsoScene {
                                 ? buildupFrame + buildup.shadowFrameOffset()
                                 : -1;
                 RgbTint tint = entityTintAt(centerX, centerY, terrain, lightingMap, fogDimmed);
-                addSpriteAndShadow(
+                if (width == 1 && height == 1) {
+                    addSpriteAndShadow(
+                            builder,
+                            centerX,
+                            centerY,
+                            UNIT_DISPLAY_CENTRE_OFFSET,
+                            buildup.sprite(),
+                            buildupFrame,
+                            buildupShadow,
+                            choice.palette(),
+                            tint,
+                            terrain,
+                            cullingCamera);
+                    return;
+                }
+                addStructureSprites(
                         builder,
-                        centerX,
-                        centerY,
+                        originX,
+                        originY,
+                        width,
+                        height,
                         buildup.sprite(),
                         buildupFrame,
                         buildupShadow,
-                        choice.palette(),
+                        null,
+                        choice,
                         tint,
                         terrain,
                         cullingCamera);
@@ -864,6 +892,7 @@ public final class WorldViewIsoScene {
                     builder,
                     worldCellX,
                     worldCellY,
+                    UNIT_DISPLAY_CENTRE_OFFSET,
                     choice,
                     bodyFrame,
                     shadowFrame,
@@ -878,13 +907,17 @@ public final class WorldViewIsoScene {
             float worldX = originX + (width - 1) * 0.5f;
             float worldY = originY + (height - 1) * 0.5f;
             RgbTint tint = entityTintAt(worldX, worldY, terrain, lightingMap, fogDimmed);
-            addChoice(
+            addStructureSprites(
                     builder,
-                    worldX,
-                    worldY,
-                    choice,
+                    originX,
+                    originY,
+                    width,
+                    height,
+                    choice.sprite(),
                     bodyFrame,
                     shadowFrame,
+                    choice,
+                    choice,
                     tint,
                     terrain,
                     cullingCamera);
@@ -897,6 +930,7 @@ public final class WorldViewIsoScene {
                         builder,
                         (float) cellX,
                         (float) cellY,
+                        0.0f,
                         choice,
                         bodyFrame,
                         shadowFrame,
@@ -905,6 +939,203 @@ public final class WorldViewIsoScene {
                         cullingCamera);
             }
         }
+    }
+
+    /**
+     * 发射一个多格建筑的全部精灵：地基、阴影、主体与活动动画图层。
+     *
+     * <p>锚点约定：全部图层的画布中心对齐占地中心格（{@code origin + (size - 1) / 2}）的菱形顶点，再叠加 {@link
+     * IsoSceneBinding.SpriteChoice#screenOffsetX()}/{@link
+     * IsoSceneBinding.SpriteChoice#screenOffsetY()}
+     * 屏幕偏移。深度约定：主体与阴影的排序脚点移到占地最前（右下）格的菱形顶点，使占地区域内及其后方的覆层、地形物件与迷雾边缘不会再按中心格深度切掉建筑下半部；
+     * 地基压在阴影之下，活动动画按原版 {@code *ZAdjust}（相对占地左上后缘格）且至少比主体靠前一像素叠画。
+     *
+     * @param builder 场景构建器
+     * @param originX 占地左上格 X
+     * @param originY 占地左上格 Y
+     * @param width 占地宽度（格）
+     * @param height 占地高度（格）
+     * @param sprite 主体（或建造动画）精灵
+     * @param bodyFrame 主体帧
+     * @param shadowFrame 阴影帧；无阴影为 {@code -1}
+     * @param layerSource 提供叠加层与附加图层的选择；建造动画期间为 {@code null}（不叠画图层）
+     * @param choice 提供调色盘与屏幕偏移的选择
+     * @param tint 照明与迷雾组合染色
+     * @param terrain 可空逐格地形外观
+     * @param cullingCamera 可空裁剪摄像机
+     */
+    private static void addStructureSprites(
+            IsoScene.Builder builder,
+            int originX,
+            int originY,
+            int width,
+            int height,
+            AssetId sprite,
+            int bodyFrame,
+            int shadowFrame,
+            IsoSceneBinding.SpriteChoice layerSource,
+            IsoSceneBinding.SpriteChoice choice,
+            RgbTint tint,
+            CellTerrainAppearance terrain,
+            Camera cullingCamera) {
+        float centerX = originX + (width - 1) * 0.5f;
+        float centerY = originY + (height - 1) * 0.5f;
+        float worldX = displayX(terrain, centerX, centerY);
+        float worldY = displayY(terrain, centerX, centerY);
+        int elevation = elevationAt(terrain, centerX, centerY);
+        if (cullingCamera != null
+                && !IsoViewportCuller.isWorldPointVisible(
+                        cullingCamera,
+                        worldX,
+                        worldY,
+                        elevation,
+                        IsoViewportCuller.DEFAULT_SPRITE_MARGIN_PIXELS)) {
+            return;
+        }
+        float halfTile = Camera.CLASSIC_TILE_HEIGHT / 2.0f;
+        float anchorDepth = worldX + worldY;
+        int lastX = originX + width - 1;
+        int lastY = originY + height - 1;
+        float frontDy =
+                (displayX(terrain, lastX, lastY) + displayY(terrain, lastX, lastY) - anchorDepth)
+                        * halfTile;
+        float backDy =
+                (displayX(terrain, originX, originY)
+                                + displayY(terrain, originX, originY)
+                                - anchorDepth)
+                        * halfTile;
+        int bodyZAdjust = -Math.round(frontDy);
+        int backZAdjust = -Math.round(backDy);
+        int offsetX = choice.screenOffsetX();
+        int offsetY = choice.screenOffsetY();
+        AssetId palette = choice.palette();
+
+        if (layerSource != null) {
+            List<IsoSceneBinding.StructureLayer> layers = layerSource.layers();
+            for (int i = 0; i < layers.size(); i++) {
+                IsoSceneBinding.StructureLayer layer = layers.get(i);
+                if (layer.belowBody()) {
+                    builder.addSprite(
+                            structureSprite(
+                                    worldX,
+                                    worldY,
+                                    layer.sprite(),
+                                    layer.frame(),
+                                    0,
+                                    palette,
+                                    elevation,
+                                    offsetX,
+                                    offsetY,
+                                    bodyZAdjust + 1,
+                                    tint,
+                                    layer.animation()));
+                }
+            }
+        }
+        if (shadowFrame >= 0) {
+            builder.addSprite(
+                    new SpritePlacement(
+                            worldX,
+                            worldY,
+                            sprite,
+                            shadowFrame,
+                            0,
+                            ShadowPalette.ID,
+                            elevation,
+                            offsetX,
+                            offsetY,
+                            bodyZAdjust,
+                            BlendMode.SHADOW,
+                            1.0f,
+                            RgbTint.NEUTRAL,
+                            null));
+        }
+        builder.addSprite(
+                structureSprite(
+                        worldX,
+                        worldY,
+                        sprite,
+                        bodyFrame,
+                        1,
+                        palette,
+                        elevation,
+                        offsetX,
+                        offsetY,
+                        bodyZAdjust,
+                        tint,
+                        null));
+        if (layerSource == null) {
+            return;
+        }
+        if (layerSource.hasOverlay()) {
+            builder.addSprite(
+                    structureSprite(
+                            worldX,
+                            worldY,
+                            layerSource.overlay(),
+                            layerSource.overlayFrame(),
+                            1,
+                            palette,
+                            elevation,
+                            offsetX,
+                            offsetY,
+                            bodyZAdjust - 1,
+                            tint,
+                            layerSource.overlayAnimation()));
+        }
+        List<IsoSceneBinding.StructureLayer> layers = layerSource.layers();
+        for (int i = 0; i < layers.size(); i++) {
+            IsoSceneBinding.StructureLayer layer = layers.get(i);
+            if (layer.belowBody()) {
+                continue;
+            }
+            int layerZAdjust = Math.min(bodyZAdjust - 1, backZAdjust + layer.zAdjust());
+            builder.addSprite(
+                    structureSprite(
+                            worldX,
+                            worldY,
+                            layer.sprite(),
+                            layer.frame(),
+                            1,
+                            palette,
+                            elevation,
+                            offsetX,
+                            offsetY,
+                            layerZAdjust,
+                            tint,
+                            layer.animation()));
+        }
+    }
+
+    /** 构造一条不透明建筑图层精灵放置。 */
+    private static SpritePlacement structureSprite(
+            float worldX,
+            float worldY,
+            AssetId sprite,
+            int frame,
+            int z,
+            AssetId palette,
+            int elevation,
+            int offsetX,
+            int offsetY,
+            int zAdjust,
+            RgbTint tint,
+            SpriteAnimation animation) {
+        return new SpritePlacement(
+                worldX,
+                worldY,
+                sprite,
+                frame,
+                z,
+                palette,
+                elevation,
+                offsetX,
+                offsetY,
+                zAdjust,
+                BlendMode.OPAQUE,
+                1.0f,
+                tint,
+                animation);
     }
 
     /** 将模拟世界航向角转换为屏幕空间 8 向步兵帧朝向（Westwood 约定：0=北，逆时针递增至 7=东北）。 */
@@ -961,6 +1192,7 @@ public final class WorldViewIsoScene {
             IsoScene.Builder builder,
             float cellX,
             float cellY,
+            float displayOffset,
             IsoSceneBinding.SpriteChoice choice,
             int bodyFrame,
             int shadowFrame,
@@ -971,6 +1203,7 @@ public final class WorldViewIsoScene {
                 builder,
                 cellX,
                 cellY,
+                displayOffset,
                 choice.sprite(),
                 bodyFrame,
                 shadowFrame,
@@ -981,8 +1214,8 @@ public final class WorldViewIsoScene {
             return;
         }
         if (choice.hasOverlay()) {
-            float worldX = displayX(terrain, cellX, cellY);
-            float worldY = displayY(terrain, cellX, cellY);
+            float worldX = displayX(terrain, cellX, cellY) + displayOffset;
+            float worldY = displayY(terrain, cellX, cellY) + displayOffset;
             int elevation = elevationAt(terrain, cellX, cellY);
             builder.addSprite(
                     new SpritePlacement(
@@ -1008,6 +1241,7 @@ public final class WorldViewIsoScene {
             IsoScene.Builder builder,
             float cellX,
             float cellY,
+            float displayOffset,
             AssetId sprite,
             int bodyFrame,
             int shadowFrame,
@@ -1015,8 +1249,8 @@ public final class WorldViewIsoScene {
             RgbTint tint,
             CellTerrainAppearance terrain,
             Camera cullingCamera) {
-        float worldX = displayX(terrain, cellX, cellY);
-        float worldY = displayY(terrain, cellX, cellY);
+        float worldX = displayX(terrain, cellX, cellY) + displayOffset;
+        float worldY = displayY(terrain, cellX, cellY) + displayOffset;
         int elevation = elevationAt(terrain, cellX, cellY);
         if (cullingCamera != null
                 && !IsoViewportCuller.isWorldPointVisible(

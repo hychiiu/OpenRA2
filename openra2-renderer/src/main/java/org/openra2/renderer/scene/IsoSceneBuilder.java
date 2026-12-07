@@ -292,6 +292,7 @@ public final class IsoSceneBuilder {
             boolean cullToViewport,
             double elapsedSeconds) {
         float zoom = camera.zoom();
+        boolean snapToPixels = zoom == Math.rint(zoom);
         int viewportWidth = camera.viewportWidth();
         int viewportHeight = camera.viewportHeight();
         for (SpritePlacement placement : scene.sprites()) {
@@ -307,6 +308,12 @@ public final class IsoSceneBuilder {
                             placement.worldX(), placement.worldY(), placement.elevation());
             float anchorX = top.x() - width / 2.0f + placement.screenOffsetX() * zoom;
             float anchorY = top.y() - height / 2.0f + placement.screenOffsetY() * zoom;
+            if (snapToPixels) {
+                // 整数缩放下精灵左上角对齐整数像素：奇数宽高帧的半像素锚点会让最近邻采样在纹素边界上抖动，造成锯齿与发虚。
+                // 非整数缩放下精灵尺寸本身带小数，逐个取整会在相邻拼接精灵（黑幕/迷雾边缘）之间撕开 1px 缝隙，故保持亚像素位置。
+                anchorX = Math.round(anchorX);
+                anchorY = Math.round(anchorY);
+            }
             if (cullToViewport
                     && !IsoViewportCuller.intersectsViewport(
                             anchorX, anchorY, width, height, viewportWidth, viewportHeight)) {

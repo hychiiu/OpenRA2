@@ -1,6 +1,8 @@
 package org.openra2.client.ui;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.openra2.assets.shp.ShpSprite;
@@ -24,12 +26,13 @@ import org.openra2.renderer.scene.FogRenderOptions;
 import org.openra2.renderer.scene.IsoSceneBinding;
 import org.openra2.renderer.scene.IsoScenePicker;
 import org.openra2.renderer.scene.RgbTint;
+import org.openra2.renderer.scene.WorldViewIsoScene;
 import org.openra2.sim.world.BuildingPlacement;
 
 /**
  * 在主渲染线程无缩放叠加通道（{@link org.openra2.renderer.scene.OverlayRenderPass}）中绘制战术世界 HUD。
  *
- * <p>绘制项包括：选中角标（友方白色、敌方红色）、悬停微标、分档彩色生命条、拖拽框选矩形、地面/目标指令回馈标记、建筑放置占地网格实时预览、攻击移动/修理/出售准星以及胜负横幅。所有几何均按世界视口边界严格裁剪且深度
+ * <p>绘制项包括：选中实体的分档彩色生命条（原版无选择框）、单位→目的地/目标的原版风格指令实线、拖拽框选矩形、出售/维修/停止/警戒回馈标记、建筑放置占地网格实时预览、攻击移动/修理/出售准星以及胜负横幅。所有几何均按世界视口边界严格裁剪且深度
  * {@link #HUD_Z} 低于右侧边栏（{@code 10_000}），绝不遮挡或污染侧边栏像素。
  */
 public final class TacticalHudOverlay {
@@ -38,6 +41,12 @@ public final class TacticalHudOverlay {
     public static final int HUD_Z = 9_000;
 
     private static final int HEALTH_BAR_Z = HUD_Z + 20;
+    private static final int ORDER_LINE_Z = HUD_Z + 40;
+    private static final float INFANTRY_BAR_RAISE_PX = 30.0f;
+    private static final float INFANTRY_BAR_WIDTH_PX = 18.0f;
+    private static final float VEHICLE_BAR_RAISE_PX = 34.0f;
+    private static final float VEHICLE_BAR_WIDTH_PX = 34.0f;
+    private static final float STRUCTURE_BAR_RAISE_PX = 40.0f;
     private static final int PREVIEW_Z = HUD_Z + 30;
     private static final int MARQUEE_Z = HUD_Z + 50;
     private static final int MARKER_Z = HUD_Z + 80;
@@ -106,37 +115,28 @@ public final class TacticalHudOverlay {
                         scenario.worldAssets(),
                         scenario.terrainAppearance(),
                         fogOptions);
-        int hoveredId = input.hoveredEntityId();
-
+        Map<Integer, IsoScenePicker.EntityScreenBounds> boundsById =
+                new HashMap<>(Math.max(16, projected.size() * 2));
         for (int i = 0; i < projected.size(); i++) {
             IsoScenePicker.EntityScreenBounds entity = projected.get(i);
-            IsoScenePicker.ScreenBox box = entity.box();
-            if (!box.intersects(
-                    -16.0f, -16.0f, worldViewportWidth + 16.0f, viewportHeight + 16.0f)) {
-                continue;
+            boundsById.put(entity.entityId(), entity);
+            // 原版 RA2 不画选择框：仅对选中实体绘制随单位锚点移动、随缩放等比的生命条。
+            if (input.selection().isSelected(entity.entityId())) {
+                drawHealthBar(
+                        builder, entity, scenario, camera, worldViewportWidth, viewportHeight);
             }
-            boolean isSelected = input.selection().isSelected(entity.entityId());
-            boolean isHovered = entity.entityId() == hoveredId && !isSelected;
-            boolean isDamaged = entity.health() < entity.maxHealth();
+        }
 
-            if (isSelected) {
-                int frame =
-                        entity.ownerId() == localPlayerId
-                                ? HudOverlayAssets.FRAME_WHITE
-                                : HudOverlayAssets.FRAME_RED;
-                drawSelectionBrackets(builder, box, frame, 2, worldViewportWidth, viewportHeight);
-            } else if (isHovered) {
-                drawSelectionBrackets(
-                        builder,
-                        box,
-                        HudOverlayAssets.FRAME_HOVER,
-                        1,
-                        worldViewportWidth,
-                        viewportHeight);
-            }
-            if (isSelected || isHovered || isDamaged) {
-                drawHealthBar(builder, entity, worldViewportWidth, viewportHeight);
-            }
+        List<TacticalInputController.OrderLine> lines = input.activeOrderLines(current, nowNanos);
+        for (int i = 0; i < lines.size(); i++) {
+            drawOrderLine(
+                    builder,
+                    lines.get(i),
+                    boundsById,
+                    camera,
+                    scenario.terrainAppearance(),
+                    worldViewportWidth,
+                    viewportHeight);
         }
 
         input.activeMarquee()
@@ -284,8 +284,9 @@ public final class TacticalHudOverlay {
                                     .map(CellPlacement::elevation)
                                     .orElse(0);
             ScreenPoint top = camera.worldToScreen(wx, wy, elev);
-            float anchorX = top.x() - drawW * 0.5f;
-            float anchorY = top.y() - drawH * 0.5f;
+            // 与 WorldViewIsoScene 建筑锚点约定一致：画布中心对齐占地中心格菱形顶点，再叠加该类型的屏幕偏移。
+            float anchorX = top.x() - drawW * 0.5f + choice.screenOffsetX() * zoom;
+            float anchorY = top.y() - drawH * 0.5f + choice.screenOffsetY() * zoom;
             if (anchorX < maxWidth
                     && anchorX + drawW > 0.0f
                     && anchorY < maxHeight
@@ -483,87 +484,33 @@ public final class TacticalHudOverlay {
         };
     }
 
-    /** 绘制选中或悬停单位四角 L 形角标。 */
-    private static void drawSelectionBrackets(
-            DrawPlan.Builder builder,
-            IsoScenePicker.ScreenBox box,
-            int frame,
-            int thickness,
-            int maxWidth,
-            int maxHeight) {
-        int left = Math.round(box.left());
-        int top = Math.round(box.top());
-        int right = Math.max(left + 4, Math.round(box.left() + box.width()) - 1);
-        int bottom = Math.max(top + 4, Math.round(box.top() + box.height()) - 1);
-        int spanW = right - left + 1;
-        int spanH = bottom - top + 1;
-        int arm =
-                thickness == 1
-                        ? Math.max(3, Math.min(5, Math.min(spanW, spanH) / 4))
-                        : Math.max(4, Math.min(10, Math.min(spanW, spanH) / 4));
-
-        // 左上角
-        fillClippedRect(builder, left, top, arm, thickness, frame, HUD_Z, maxWidth, maxHeight);
-        fillClippedRect(builder, left, top, thickness, arm, frame, HUD_Z, maxWidth, maxHeight);
-        // 右上角
-        fillClippedRect(
-                builder, right - arm + 1, top, arm, thickness, frame, HUD_Z, maxWidth, maxHeight);
-        fillClippedRect(
-                builder,
-                right - thickness + 1,
-                top,
-                thickness,
-                arm,
-                frame,
-                HUD_Z,
-                maxWidth,
-                maxHeight);
-        // 左下角
-        fillClippedRect(
-                builder,
-                left,
-                bottom - thickness + 1,
-                arm,
-                thickness,
-                frame,
-                HUD_Z,
-                maxWidth,
-                maxHeight);
-        fillClippedRect(
-                builder, left, bottom - arm + 1, thickness, arm, frame, HUD_Z, maxWidth, maxHeight);
-        // 右下角
-        fillClippedRect(
-                builder,
-                right - arm + 1,
-                bottom - thickness + 1,
-                arm,
-                thickness,
-                frame,
-                HUD_Z,
-                maxWidth,
-                maxHeight);
-        fillClippedRect(
-                builder,
-                right - thickness + 1,
-                bottom - arm + 1,
-                thickness,
-                arm,
-                frame,
-                HUD_Z,
-                maxWidth,
-                maxHeight);
-    }
-
-    /** 在实体包围盒正上方绘制分档彩色生命条与 1px 深色边框。 */
+    /**
+     * 在实体锚点上方绘制分档彩色生命条与 1px 深色边框。
+     *
+     * <p>单格单位以所站格中心（脚点）为锚点、按缩放等比上抬固定高度，因此生命条始终贴在头顶且不会随精灵帧尺寸或缩放跳动；多格建筑以占地菱形顶点为锚点上抬。
+     */
     private static void drawHealthBar(
             DrawPlan.Builder builder,
             IsoScenePicker.EntityScreenBounds entity,
+            PlayableScenario scenario,
+            Camera camera,
             int maxWidth,
             int maxHeight) {
         IsoScenePicker.ScreenBox box = entity.box();
-        int barWidth = clampInt(Math.round(box.width() * 0.8f), 16, 48);
+        float zoom = camera.zoom();
+        int barWidth;
+        int top;
+        if (isStructure(scenario, entity.typeId())) {
+            barWidth = Math.max(16, Math.round(box.width() * 0.6f));
+            top = Math.round(box.top() - STRUCTURE_BAR_RAISE_PX * zoom);
+        } else if (isInfantry(scenario, entity.typeId())) {
+            barWidth = Math.max(8, Math.round(INFANTRY_BAR_WIDTH_PX * zoom));
+            top = Math.round(box.centerY() - INFANTRY_BAR_RAISE_PX * zoom);
+        } else {
+            barWidth = Math.max(12, Math.round(VEHICLE_BAR_WIDTH_PX * zoom));
+            top = Math.round(box.centerY() - VEHICLE_BAR_RAISE_PX * zoom);
+        }
         int left = Math.round(box.centerX()) - barWidth / 2;
-        int top = Math.max(2, Math.round(box.top()) - 6);
         // 深色外框 4px 高（上下各 1px，左右各 1px）
         fillClippedRect(
                 builder,
@@ -766,14 +713,119 @@ public final class TacticalHudOverlay {
         }
     }
 
-    /** 钳制整数区间。 */
-    private static int clampInt(int value, int min, int max) {
-        if (value < min) {
-            return min;
+    /** 判断类型是否为建筑。 */
+    private static boolean isStructure(PlayableScenario scenario, int typeId) {
+        Rules rules = scenario.rules();
+        return rules.hasUnit(typeId) && rules.unit(typeId).isStructure();
+    }
+
+    /** 判断类型是否绑定了步兵序列动画。 */
+    private static boolean isInfantry(PlayableScenario scenario, int typeId) {
+        return scenario.sceneBinding().choiceFor(typeId).infantryAnim() != null;
+    }
+
+    /** 绘制原版风格单位→目的地/目标的 1px 实线，并在终点画 3×3 方点；起点随单位插值位置每帧刷新。 */
+    private static void drawOrderLine(
+            DrawPlan.Builder builder,
+            TacticalInputController.OrderLine line,
+            Map<Integer, IsoScenePicker.EntityScreenBounds> boundsById,
+            Camera camera,
+            CellTerrainAppearance terrain,
+            int maxWidth,
+            int maxHeight) {
+        IsoScenePicker.EntityScreenBounds unit = boundsById.get(line.unitId());
+        if (unit == null) {
+            return;
         }
-        if (value > max) {
-            return max;
+        float endX;
+        float endY;
+        if (line.targetsEntity()) {
+            IsoScenePicker.EntityScreenBounds target = boundsById.get(line.targetEntityId());
+            if (target == null) {
+                return;
+            }
+            endX = target.box().centerX();
+            endY = target.box().centerY();
+        } else {
+            int cx = line.targetCellX();
+            int cy = line.targetCellY();
+            float centre = WorldViewIsoScene.UNIT_DISPLAY_CENTRE_OFFSET;
+            float wx = (terrain == null ? cx : terrain.displayX(cx, cy)) + centre;
+            float wy = (terrain == null ? cy : terrain.displayY(cx, cy)) + centre;
+            int elev =
+                    terrain == null
+                            ? 0
+                            : terrain.placement(cx, cy).map(CellPlacement::elevation).orElse(0);
+            ScreenPoint end = camera.worldToScreen(wx, wy, elev);
+            endX = end.x();
+            endY = end.y();
         }
-        return value;
+        int frame =
+                switch (line.kind()) {
+                    case ATTACK -> HudOverlayAssets.FRAME_RED;
+                    case ATTACK_MOVE -> HudOverlayAssets.FRAME_AMBER;
+                    default -> HudOverlayAssets.FRAME_GREEN;
+                };
+        int x0 = Math.round(unit.box().centerX());
+        int y0 = Math.round(unit.box().centerY());
+        int x1 = Math.round(endX);
+        int y1 = Math.round(endY);
+        drawPixelLine(builder, x0, y0, x1, y1, frame, ORDER_LINE_Z, maxWidth, maxHeight);
+        fillClippedRect(
+                builder, x1 - 1, y1 - 1, 3, 3, frame, ORDER_LINE_Z + 1, maxWidth, maxHeight);
+    }
+
+    /** 用 Bresenham 光栅化 1px 实线，并把同一行（或同一列）的连续像素合并为单条带以减少精灵数量。 */
+    static void drawPixelLine(
+            DrawPlan.Builder builder,
+            int x0,
+            int y0,
+            int x1,
+            int y1,
+            int frame,
+            int z,
+            int maxWidth,
+            int maxHeight) {
+        int dx = Math.abs(x1 - x0);
+        int dy = -Math.abs(y1 - y0);
+        int sx = x0 < x1 ? 1 : -1;
+        int sy = y0 < y1 ? 1 : -1;
+        boolean horizontalRuns = dx >= -dy;
+        int err = dx + dy;
+        int x = x0;
+        int y = y0;
+        int runStartX = x;
+        int runStartY = y;
+        while (true) {
+            boolean last = x == x1 && y == y1;
+            int e2 = 2 * err;
+            int nextX = x;
+            int nextY = y;
+            if (!last) {
+                if (e2 >= dy) {
+                    err += dy;
+                    nextX += sx;
+                }
+                if (e2 <= dx) {
+                    err += dx;
+                    nextY += sy;
+                }
+            }
+            boolean runBreaks = last || (horizontalRuns ? nextY != y : nextX != x);
+            if (runBreaks) {
+                int left = Math.min(runStartX, x);
+                int topY = Math.min(runStartY, y);
+                int w = Math.abs(x - runStartX) + 1;
+                int h = Math.abs(y - runStartY) + 1;
+                fillClippedRect(builder, left, topY, w, h, frame, z, maxWidth, maxHeight);
+                runStartX = nextX;
+                runStartY = nextY;
+            }
+            if (last) {
+                return;
+            }
+            x = nextX;
+            y = nextY;
+        }
     }
 }

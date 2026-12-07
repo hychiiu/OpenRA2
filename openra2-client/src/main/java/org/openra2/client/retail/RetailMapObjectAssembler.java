@@ -587,6 +587,24 @@ final class RetailMapObjectAssembler {
             }
             int bodyFrames = bodySprite == null ? 0 : bodySprite.file().frameCount();
             boolean rubble = rules.isStructureRubble(health, bodyFrames);
+            if (!rubble) {
+                addStructureBib(
+                        library,
+                        assets,
+                        sprites,
+                        loadedNames,
+                        rules,
+                        profile,
+                        typeName,
+                        owner,
+                        damaged,
+                        worldX,
+                        worldY,
+                        elevation,
+                        unitPalette,
+                        housePalettes,
+                        placements);
+            }
             List<String> images = rules.structureImages(typeName, damaged, rubble);
             for (int n = 0; n < images.size(); n++) {
                 ResolvedSprite sprite =
@@ -676,6 +694,54 @@ final class RetailMapObjectAssembler {
                         placements);
             }
         }
+    }
+
+    /**
+     * 为非废墟预放建筑叠画艺术节声明的 {@code BibShape} 地基（例如战车工厂出口坡道），与主体共用锚点。
+     *
+     * <p>地基放在阴影层（{@link MapLayerDepths#SHADOW_Z}）并带 {@code +1} 深度微调，使其先于同锚点阴影与主体绘制，被二者正确压盖。
+     */
+    private static void addStructureBib(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            Map<String, ShpFile> sprites,
+            Set<String> loadedNames,
+            RetailRuleBundle rules,
+            RetailTheaterProfile profile,
+            String typeName,
+            String owner,
+            boolean damaged,
+            float worldX,
+            float worldY,
+            int elevation,
+            PalFile unitPalette,
+            Map<String, AssetId> housePalettes,
+            List<SpritePlacement> placements) {
+        Optional<String> bibName = rules.structureBibShape(typeName);
+        if (bibName.isEmpty()) {
+            return;
+        }
+        ResolvedSprite bib =
+                resolveSprite(library, assets, sprites, loadedNames, rules, profile, bibName.get());
+        if (bib == null) {
+            return;
+        }
+        AssetId palette =
+                housePalette(
+                        assets, unitPalette, housePalettes, rules, owner, typeName, bibName.get());
+        addObjectSprites(
+                placements,
+                worldX,
+                worldY,
+                bib,
+                bib,
+                rules.structureBodyFrame(bib.file().frameCount(), damaged),
+                elevation,
+                palette,
+                0,
+                0,
+                MapLayerDepths.SHADOW_Z,
+                1);
     }
 
     /** 为受损建筑挂载规则中定义的火焰挂点与循环火焰精灵。 */
