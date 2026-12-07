@@ -13,7 +13,10 @@ public final class RuleUnitConversions {
     /** 传统规则中移动与武器射速所依据的基准帧率（15 帧/秒），本引擎默认 {@link GameClock#DEFAULT_TICKS_PER_SECOND} 为 30。 */
     public static final int LEGACY_TICKS_PER_SECOND = 15;
 
-    /** {@code Speed} 的格/秒分母：每帧走 {@code Speed / LEPTONS_PER_CELL} 格。 */
+    /** 原版 RA2/YR 中每点 {@code Speed} 对应的每帧 Lepton 数（4 速步兵约 1.17 格/秒）。 */
+    public static final int RA2_LEPTONS_PER_SPEED_UNIT = 5;
+
+    /** {@code Speed} 的格/秒分母：每帧走 {@code Speed * RA2_LEPTONS_PER_SPEED_UNIT / LEPTONS_PER_CELL} 格。 */
     public static final int LEPTONS_PER_CELL = 256;
 
     /** 未写 {@code BuildSpeed} 时使用的默认千分比（0.7 分钟/1000 资金）。 */
@@ -36,7 +39,8 @@ public final class RuleUnitConversions {
         if (rawSpeed == 0) {
             return Fixed16.ZERO;
         }
-        return Fixed16.fromRatio(rawSpeed * LEGACY_TICKS_PER_SECOND, LEPTONS_PER_CELL);
+        return Fixed16.fromRatio(
+                rawSpeed * RA2_LEPTONS_PER_SPEED_UNIT * LEGACY_TICKS_PER_SECOND, LEPTONS_PER_CELL);
     }
 
     /**
@@ -56,6 +60,8 @@ public final class RuleUnitConversions {
     /**
      * 按 {@code [General] BuildSpeed}（千分之一分钟 / 1000 资金）把造价换算为生产逻辑帧数。
      *
+     * <p>原版遭遇战以 15Hz 基准速度推进建造，这里按 {@code LEGACY_TICKS_PER_SECOND} 与 30Hz 对齐节奏。
+     *
      * @param cost 造价，必须为非负
      * @param buildSpeedMilli {@code BuildSpeed} 千分之一单位，必须为正
      * @return 生产逻辑帧数，至少为 1
@@ -69,7 +75,12 @@ public final class RuleUnitConversions {
             throw new IllegalArgumentException("BuildSpeed 必须为正: " + buildSpeedMilli);
         }
         long ticksPerSecond = GameClock.DEFAULT_TICKS_PER_SECOND;
-        long ticks = (long) cost * (long) buildSpeedMilli * 60L * ticksPerSecond / 1_000_000L;
+        long ticks =
+                (long) cost
+                        * (long) buildSpeedMilli
+                        * (long) LEGACY_TICKS_PER_SECOND
+                        * ticksPerSecond
+                        / 1_000_000L;
         if (ticks <= 0L) {
             return 1;
         }

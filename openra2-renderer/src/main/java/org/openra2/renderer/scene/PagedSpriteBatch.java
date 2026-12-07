@@ -164,7 +164,7 @@ public final class PagedSpriteBatch {
                             region,
                             draw.screenX(),
                             draw.screenY(),
-                            zoom,
+                            zoom * draw.scale(),
                             paletteRow,
                             blendMode,
                             draw.opacity(),

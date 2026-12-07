@@ -3,8 +3,14 @@ package org.openra2.client.ui;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.openra2.client.scenario.PlayableScenario;
+import org.openra2.client.scenario.RetailScenarioLoader;
+import org.openra2.client.scenario.SyntheticRetailFixture;
 import org.openra2.core.api.CommandBatch;
 import org.openra2.core.api.Simulation;
 import org.openra2.core.api.WorldView;
@@ -103,6 +109,56 @@ final class SnapshotUserInterfaceTest {
         assertEquals(1280, ui.width());
         assertEquals(720, ui.height());
         assertEquals(1280 - ui.skin().width(), ui.sidebarLeft());
+    }
+
+    @Test
+    void smallViewportScalesSidebarAndTranslatesHitTestCoordinates(@TempDir Path retailRoot)
+            throws IOException {
+        WorldView view = producedView(2);
+        // 合成皮肤在 360x220 下应按比例缩小且保留侧边栏按钮可点击区域
+        SnapshotUserInterface syntheticSmall =
+                new SnapshotUserInterface(360, 220, 0, view.entityIds()[0]);
+        assertTrue(syntheticSmall.sidebarScale() < 1.0f);
+        assertTrue(syntheticSmall.scaledSidebarWidth() < syntheticSmall.skin().width());
+        assertEquals(360 - syntheticSmall.scaledSidebarWidth(), syntheticSmall.sidebarLeft());
+        assertTrue(syntheticSmall.virtualSidebarHeight() > 220);
+
+        // 零售皮肤在 418x272 小窗口下应缩小宽度、缩放图标并将虚拟高度放大以容纳 Cameo 列表
+        SyntheticRetailFixture.writeTo(retailRoot);
+        PlayableScenario retailScenario = RetailScenarioLoader.load(retailRoot, "TestMap");
+        SnapshotUserInterface retailSmall =
+                new SnapshotUserInterface(
+                        418,
+                        272,
+                        retailScenario.localPlayerId(),
+                        -1,
+                        retailScenario.sidebarSkin(),
+                        retailScenario.cameosByType(),
+                        retailScenario.rules(),
+                        new SidebarState());
+        assertTrue(retailSmall.sidebarScale() < 1.0f);
+        assertTrue(retailSmall.scaledSidebarWidth() < retailScenario.sidebarSkin().width());
+        assertEquals(418 - retailSmall.scaledSidebarWidth(), retailSmall.sidebarLeft());
+        assertTrue(retailSmall.virtualSidebarHeight() >= 480);
+
+        DrawPlan.Builder builder = new DrawPlan.Builder();
+        retailSmall.contribute(view, builder);
+        DrawPlan plan = builder.build();
+        assertTrue(plan.spriteCount() > 0);
+        for (SpriteDraw draw : plan.sprites()) {
+            assertTrue(draw.scale() < 1.0f);
+            assertTrue(draw.screenX() >= retailSmall.sidebarLeft() - 0.5f);
+        }
+
+        boolean foundHit = false;
+        float probeX = retailSmall.sidebarLeft() + retailSmall.scaledSidebarWidth() * 0.3f;
+        for (int y = 40; y < 260; y += 6) {
+            if (retailSmall.hitTest(view, probeX, y).isPresent()) {
+                foundHit = true;
+                break;
+            }
+        }
+        assertTrue(foundHit, "缩放后的零售侧边栏在缩小时的窗口内仍应有可命中交互按钮");
     }
 
     @Test

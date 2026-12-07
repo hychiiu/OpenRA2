@@ -119,6 +119,18 @@ public final class MemorySceneAssets implements SceneAssets {
         }
 
         /**
+         * 判断该标识是否已经登记为调色盘。
+         *
+         * @param id 调色盘标识，不得为 {@code null}
+         * @return 若已登记返回 {@code true}
+         * @throws NullPointerException 若 {@code id} 为 {@code null}
+         */
+        public boolean hasPalette(AssetId id) {
+            Objects.requireNonNull(id, "id");
+            return palettes.containsKey(id);
+        }
+
+        /**
          * 注册一个精灵，以其自身标识为键。
          *
          * @param sprite 精灵，不得为 {@code null}

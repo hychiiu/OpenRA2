@@ -71,11 +71,17 @@ public final class WorldViewInterpolator {
             float currBrads = curr.heading().toBrads();
 
             EntityView prev = findPreviousEntity(previous, previousIds, entityId);
+            boolean moving = curr.isMoving();
             boolean multiCell = curr.footprintWidth() > 1 || curr.footprintHeight() > 1;
             if (prev == null || !prev.isAlive() || multiCell) {
                 result.add(
                         new InterpolatedEntity(
-                                curr, currX, currY, currBrads, bradsToDirection256(currBrads)));
+                                curr,
+                                currX,
+                                currY,
+                                currBrads,
+                                bradsToDirection256(currBrads),
+                                moving));
                 continue;
             }
 
@@ -86,7 +92,12 @@ public final class WorldViewInterpolator {
             if (Math.abs(dx) > teleportThresholdCells || Math.abs(dy) > teleportThresholdCells) {
                 result.add(
                         new InterpolatedEntity(
-                                curr, currX, currY, currBrads, bradsToDirection256(currBrads)));
+                                curr,
+                                currX,
+                                currY,
+                                currBrads,
+                                bradsToDirection256(currBrads),
+                                moving));
                 continue;
             }
 
@@ -95,7 +106,7 @@ public final class WorldViewInterpolator {
             float headingBrads = interpolateHeadingBrads(prev.heading(), curr.heading(), alpha);
             result.add(
                     new InterpolatedEntity(
-                            curr, x, y, headingBrads, bradsToDirection256(headingBrads)));
+                            curr, x, y, headingBrads, bradsToDirection256(headingBrads), moving));
         }
         return Collections.unmodifiableList(result);
     }
@@ -269,9 +280,29 @@ public final class WorldViewInterpolator {
      * @param y 插值后世界 Y（单元格）
      * @param headingBrads 插值后朝向等分值 {@code [0, 65536)}
      * @param direction256 插值后 0–255 离散方向
+     * @param moving 当前实体是否处于移动行进状态
      */
     public record InterpolatedEntity(
-            EntityView entity, float x, float y, float headingBrads, int direction256) {
+            EntityView entity,
+            float x,
+            float y,
+            float headingBrads,
+            int direction256,
+            boolean moving) {
+
+        /**
+         * 构造默认静止状态的插值实体。
+         *
+         * @param entity 当前帧的只读实体视图，不得为 {@code null}
+         * @param x 插值后世界 X（单元格）
+         * @param y 插值后世界 Y（单元格）
+         * @param headingBrads 插值后朝向等分值 {@code [0, 65536)}
+         * @param direction256 插值后 0–255 离散方向
+         */
+        public InterpolatedEntity(
+                EntityView entity, float x, float y, float headingBrads, int direction256) {
+            this(entity, x, y, headingBrads, direction256, false);
+        }
 
         /**
          * 校验插值实体。

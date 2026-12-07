@@ -495,4 +495,70 @@ public interface RetailRuleBundle {
     default RetailAudioCatalog audioCatalog() {
         return RetailAudioCatalog.EMPTY;
     }
+
+    /**
+     * 返回指定步兵类型的序列动作定义（来自 {@code art.ini} 的 {@code Sequence} 节）。
+     *
+     * @param typeName 单位类型名，不可为 {@code null}
+     * @return 解析得到的步兵序列定义，无定义时为空
+     */
+    default Optional<InfantrySequence> infantrySequence(String typeName) {
+        return Optional.empty();
+    }
+
+    /**
+     * 返回指定建筑的建造动画（{@code Buildup} / {@code *mk.shp}）候选文件名列表。
+     *
+     * @param typeName 建筑类型名，不可为 {@code null}
+     * @param theater 当前战区配置，可为 {@code null}
+     * @return 按优先级排序的 SHP 候选文件名列表
+     */
+    default List<String> structureBuildupCandidates(String typeName, RetailTheaterProfile theater) {
+        return List.of();
+    }
+
+    /**
+     * 判断指定建筑或单位是否属于可建造科技等级（通常 {@code TechLevel} 在 {@code 1..10}）。
+     *
+     * @param typeName 类型名，不可为 {@code null}
+     * @return 可在侧栏建造时返回 {@code true}
+     */
+    default boolean isPlayableBuildItem(String typeName) {
+        return true;
+    }
+
+    /**
+     * 步兵动作序列切片：描述 {@code Ready} 与 {@code Walk} 的起始帧、单朝向帧数与朝向步长。
+     *
+     * @param readyStart 待机动作起始帧
+     * @param readyCount 待机动作帧数
+     * @param readyFacingStride 待机动作每个朝向之间的帧距
+     * @param walkStart 行走动作起始帧
+     * @param walkCount 行走动作帧数
+     * @param walkFacingStride 行走动作每个朝向之间的帧距
+     */
+    record InfantrySequence(
+            int readyStart,
+            int readyCount,
+            int readyFacingStride,
+            int walkStart,
+            int walkCount,
+            int walkFacingStride) {
+
+        /**
+         * 校验步兵动作序列帧索引与步长均为非负整数。
+         *
+         * @throws IllegalArgumentException 若任一参数为负
+         */
+        public InfantrySequence {
+            if (readyStart < 0
+                    || readyCount < 0
+                    || readyFacingStride < 0
+                    || walkStart < 0
+                    || walkCount < 0
+                    || walkFacingStride < 0) {
+                throw new IllegalArgumentException("步兵序列参数不能为负");
+            }
+        }
+    }
 }

@@ -31,7 +31,7 @@ import org.slf4j.LoggerFactory;
 public final class RealtimeGameSession implements AutoCloseable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(RealtimeGameSession.class);
-    private static final long IDLE_PARK_MAX_NANOS = 5_000_000L;
+    private static final long IDLE_PARK_MAX_NANOS = 1_000_000L;
 
     /** 在模拟线程消费指令那一刻按确切当前帧号创建 {@link Command} 的延迟工厂，确保跨线程入队永远对齐真实逻辑帧。 */
     @FunctionalInterface
@@ -294,7 +294,10 @@ public final class RealtimeGameSession implements AutoCloseable {
             long now = nanoTimeSource.getAsLong();
             long remaining = nextDeadline - now;
             if (remaining > 0L) {
-                LockSupport.parkNanos(Math.min(remaining, IDLE_PARK_MAX_NANOS));
+                LockSupport.parkNanos(
+                        remaining <= IDLE_PARK_MAX_NANOS
+                                ? Math.min(remaining, 250_000L)
+                                : IDLE_PARK_MAX_NANOS);
                 continue;
             }
             WorldView next = stepSimulationOnce(now);
@@ -349,7 +352,7 @@ public final class RealtimeGameSession implements AutoCloseable {
         FramePairSlot writable = snapshots.writable();
         writable.previous = previous;
         writable.current = current;
-        writable.publishedNanos = stepTimestampNanos;
+        writable.publishedNanos = Math.max(stepTimestampNanos, nanoTimeSource.getAsLong());
         snapshots.publish();
         if (LOGGER.isTraceEnabled()) {
             LOGGER.trace("模拟推进至逻辑帧 {}，校验和={}", current.tick(), current.checksum());

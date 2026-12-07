@@ -9,6 +9,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.openra2.assets.pal.PalFile;
 import org.openra2.assets.shp.ShpFile;
+import org.openra2.assets.shp.ShpSprite;
 import org.openra2.assets.tmp.TmpFile;
 import org.openra2.assets.tmp.TmpTile;
 import org.openra2.core.api.AssetId;
@@ -24,11 +25,15 @@ import org.openra2.core.api.ProjectileView;
 import org.openra2.core.api.WorldView;
 import org.openra2.core.math.Angle;
 import org.openra2.core.math.Fixed16;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.ScreenPoint;
 import org.openra2.renderer.api.SpriteDraw;
+import org.openra2.renderer.palette.ShadowPalette;
 import org.openra2.renderer.software.SoftwareIsoSceneRenderer;
+import org.openra2.renderer.terrain.IsoGridBounds;
+import org.openra2.renderer.terrain.IsoMapTerrainAppearance;
 import org.openra2.renderer.vulkan.GlslShaderCompiler;
 import org.openra2.renderer.vulkan.ShaderKind;
 
@@ -631,6 +636,360 @@ final class R08VisualFeaturesTest {
             @Override
             public MissionView mission() {
                 return null;
+            }
+        };
+    }
+
+    @Test
+    void smoothShroudUsesAlphaImageAcrossHalfCellsAndSmoothCornerFrames() {
+        MemorySceneAssets.Builder assetsBuilder = MemorySceneAssets.builder();
+        ShroudOverlayAssets.register(assetsBuilder);
+        SceneAssets assets = assetsBuilder.build();
+        ShpSprite edgeShp = assets.sprite(ShroudOverlayAssets.SHROUD_EDGE_SPRITE_ID);
+        assertEquals(47, edgeShp.frameCount());
+        for (int mask = 0; mask < 256; mask++) {
+            int frame = ShroudOverlayAssets.edgeFrameForMask(mask);
+            assertTrue(frame >= 0 && frame < edgeShp.frameCount());
+        }
+        int cornerFrame = ShroudOverlayAssets.edgeFrameForMask(ShroudOverlayAssets.CORNER_T);
+        boolean sawSmoothGradient = false;
+        for (int y = 0; y < edgeShp.height(cornerFrame); y++) {
+            for (int x = 0; x < edgeShp.width(cornerFrame); x++) {
+                int idx = edgeShp.colorIndex(cornerFrame, x, y);
+                if (idx >= 1 && idx <= 126) {
+                    sawSmoothGradient = true;
+                    break;
+                }
+            }
+            if (sawSmoothGradient) {
+                break;
+            }
+        }
+        assertTrue(sawSmoothGradient, "角过渡帧应包含光滑渐变的 ALPHA_IMAGE 指数而非 1-bit 硬切割");
+
+        AssetId tilesetId = AssetId.of(AssetKind.TMP, "iso.tmp");
+        AssetId palId = AssetId.of(AssetKind.PAL, "iso.pal");
+        AssetId dummyUnitId = AssetId.of(AssetKind.SHP, "dummy.shp");
+        IsoGridBounds bounds = new IsoGridBounds(0, 0, 4, 4);
+        CellPlacement[][] placements = new CellPlacement[4][4];
+        for (int y = 0; y < 4; y++) {
+            for (int x = 0; x < 4; x++) {
+                placements[y][x] =
+                        new CellPlacement(
+                                bounds.worldXFromRect(x, y),
+                                bounds.worldYFromRect(x, y),
+                                tilesetId,
+                                0,
+                                0,
+                                0,
+                                palId);
+            }
+        }
+        CellPlacement halfCell = new CellPlacement(3.0f, 0.0f, tilesetId, 0, 0, 0, palId);
+        IsoMapTerrainAppearance terrain =
+                new IsoMapTerrainAppearance(placements, List.of(halfCell), bounds);
+        boolean[][] explored = new boolean[4][4];
+        boolean[][] visible = new boolean[4][4];
+        explored[1][1] = true;
+        visible[1][1] = true;
+        explored[1][2] = true;
+        visible[1][2] = true;
+        WorldView world = stubWorld(4, 4, explored, visible, List.of(), List.of());
+        IsoSceneBinding binding =
+                IsoSceneBinding.builder()
+                        .tileset(tilesetId)
+                        .terrainPalette(palId)
+                        .defaultSprite(dummyUnitId, 0, palId)
+                        .build();
+
+        IsoScene scene =
+                WorldViewIsoScene.from(
+                        world,
+                        binding,
+                        terrain,
+                        FogRenderOptions.forPlayer(0, id -> false),
+                        CellLightingMap.NEUTRAL);
+        boolean sawIntegerAlphaEdge = false;
+        boolean sawHalfCellAlphaEdge = false;
+        for (SpritePlacement sp : scene.sprites()) {
+            if (!ShroudOverlayAssets.SHROUD_EDGE_SPRITE_ID.equals(sp.sprite())) {
+                continue;
+            }
+            assertEquals(BlendMode.ALPHA_IMAGE, sp.blendMode());
+            if (Math.abs(sp.worldX() - 2.0f) < 0.01f && Math.abs(sp.worldY() - 0.0f) < 0.01f) {
+                sawIntegerAlphaEdge = true;
+            }
+            if (Math.abs(sp.worldX() - 3.0f) < 0.01f && Math.abs(sp.worldY() - 0.0f) < 0.01f) {
+                sawHalfCellAlphaEdge = true;
+            }
+        }
+        assertTrue(sawIntegerAlphaEdge, "整数边界格应产出光滑 ALPHA_IMAGE 迷雾边缘");
+        assertTrue(sawHalfCellAlphaEdge, "等距半格衔接处同样应产出对称的 ALPHA_IMAGE 迷雾边缘");
+    }
+
+    @Test
+    void infantrySequenceSwitchesReadyWalkFacingsAndEmitsShadow() {
+        AssetId tilesetId = AssetId.of(AssetKind.TMP, "inf-t.tmp");
+        AssetId palId = AssetId.of(AssetKind.PAL, "inf.pal");
+        AssetId giId = AssetId.of(AssetKind.SHP, "gi-seq.shp");
+        IsoSceneBinding.InfantryAnimSpec spec =
+                new IsoSceneBinding.InfantryAnimSpec(0, 1, 1, 8, 3, 3, 10.0f, 32, 32);
+        IsoSceneBinding binding =
+                IsoSceneBinding.builder()
+                        .tileset(tilesetId)
+                        .terrainPalette(palId)
+                        .defaultSprite(giId, 0, palId)
+                        .mapInfantryType(1, giId, palId, spec)
+                        .build();
+
+        boolean[][] allTrue = {{true, true}, {true, true}};
+        Camera cam = Camera.classicRa2(320, 240);
+        cam.lookAt(1.0f, 1.0f, 0);
+
+        EntityView idleZero = entityWithMotion(10, 0, 1, 1, 1, Angle.ZERO, 1, 1, false);
+        EntityView idleHalf = entityWithMotion(10, 0, 1, 1, 1, Angle.HALF, 1, 1, false);
+        IsoScene sZero =
+                WorldViewIsoScene.fromVisibleInterpolated(
+                        null,
+                        stubWorld(2, 2, allTrue, allTrue, List.of(idleZero), List.of()),
+                        1.0f,
+                        cam,
+                        binding,
+                        null,
+                        FogRenderOptions.disabled(),
+                        CellLightingMap.NEUTRAL,
+                        EntityAnimContext.EMPTY);
+        IsoScene sHalf =
+                WorldViewIsoScene.fromVisibleInterpolated(
+                        null,
+                        stubWorld(2, 2, allTrue, allTrue, List.of(idleHalf), List.of()),
+                        1.0f,
+                        cam,
+                        binding,
+                        null,
+                        FogRenderOptions.disabled(),
+                        CellLightingMap.NEUTRAL,
+                        EntityAnimContext.EMPTY);
+        SpritePlacement zeroBody = firstSprite(sZero, giId, BlendMode.OPAQUE);
+        SpritePlacement zeroShadow = firstSprite(sZero, giId, BlendMode.SHADOW);
+        SpritePlacement halfBody = firstSprite(sHalf, giId, BlendMode.OPAQUE);
+        assertEquals(ShadowPalette.ID, zeroShadow.palette());
+        assertEquals(zeroBody.frame() + 32, zeroShadow.frame());
+        assertTrue(zeroBody.frame() != halfBody.frame(), "不同世界朝向的步兵待机帧应随朝向切换");
+
+        EntityView walkZero = entityWithMotion(10, 0, 1, 1, 1, Angle.ZERO, 1, 1, true);
+        WorldView walkWorld = stubWorld(2, 2, allTrue, allTrue, List.of(walkZero), List.of());
+        IsoScene step0 =
+                WorldViewIsoScene.fromVisibleInterpolated(
+                        null,
+                        walkWorld,
+                        1.0f,
+                        cam,
+                        binding,
+                        null,
+                        FogRenderOptions.disabled(),
+                        CellLightingMap.NEUTRAL,
+                        new EntityAnimContext() {
+                            @Override
+                            public double unitAnimSeconds(int entityId, boolean moving) {
+                                return 0.0;
+                            }
+                        });
+        IsoScene step1 =
+                WorldViewIsoScene.fromVisibleInterpolated(
+                        null,
+                        walkWorld,
+                        1.0f,
+                        cam,
+                        binding,
+                        null,
+                        FogRenderOptions.disabled(),
+                        CellLightingMap.NEUTRAL,
+                        new EntityAnimContext() {
+                            @Override
+                            public double unitAnimSeconds(int entityId, boolean moving) {
+                                return 0.12;
+                            }
+                        });
+        int f0 = firstSprite(step0, giId, BlendMode.OPAQUE).frame();
+        int f1 = firstSprite(step1, giId, BlendMode.OPAQUE).frame();
+        assertTrue(f0 >= 8 && f0 < 32);
+        assertEquals(f0 + 1, f1);
+        assertEquals(f1 + 32, firstSprite(step1, giId, BlendMode.SHADOW).frame());
+    }
+
+    @Test
+    void structureBuildupPlaysMkFramesBeforeSwitchingToIdleAndOverlay() {
+        AssetId tilesetId = AssetId.of(AssetKind.TMP, "bld-t.tmp");
+        AssetId palId = AssetId.of(AssetKind.PAL, "bld.pal");
+        AssetId idleId = AssetId.of(AssetKind.SHP, "gapowr.shp");
+        AssetId overlayId = AssetId.of(AssetKind.SHP, "gapowr_a.shp");
+        AssetId buildupId = AssetId.of(AssetKind.SHP, "gapowrmk.shp");
+        IsoSceneBinding.BuildupAnimSpec buildup =
+                new IsoSceneBinding.BuildupAnimSpec(buildupId, 2, 10.0f, 2);
+        IsoSceneBinding binding =
+                IsoSceneBinding.builder()
+                        .tileset(tilesetId)
+                        .terrainPalette(palId)
+                        .defaultSprite(idleId, 0, palId)
+                        .mapStructureType(
+                                2,
+                                idleId,
+                                0,
+                                palId,
+                                overlayId,
+                                0,
+                                new SpriteAnimation(0, 2, 0, 10.0f),
+                                buildup,
+                                0)
+                        .build();
+
+        boolean[][] allTrue = {
+            {true, true, true, true},
+            {true, true, true, true},
+            {true, true, true, true},
+            {true, true, true, true}
+        };
+        Camera cam = Camera.classicRa2(320, 240);
+        cam.lookAt(1.5f, 1.5f, 0);
+        EntityView structure = entityWithMotion(20, 0, 2, 1, 1, Angle.ZERO, 2, 2, false);
+        WorldView world = stubWorld(4, 4, allTrue, allTrue, List.of(structure), List.of());
+
+        IsoScene midBuild =
+                WorldViewIsoScene.fromVisibleInterpolated(
+                        null,
+                        world,
+                        1.0f,
+                        cam,
+                        binding,
+                        null,
+                        FogRenderOptions.disabled(),
+                        CellLightingMap.NEUTRAL,
+                        new EntityAnimContext() {
+                            @Override
+                            public double buildupElapsedSeconds(
+                                    int entityId, double durationSeconds) {
+                                return 0.15;
+                            }
+                        });
+        assertEquals(1, firstSprite(midBuild, buildupId, BlendMode.OPAQUE).frame());
+        assertEquals(3, firstSprite(midBuild, buildupId, BlendMode.SHADOW).frame());
+        assertFalse(hasSprite(midBuild, idleId));
+        assertFalse(hasSprite(midBuild, overlayId));
+
+        IsoScene completed =
+                WorldViewIsoScene.fromVisibleInterpolated(
+                        null,
+                        world,
+                        1.0f,
+                        cam,
+                        binding,
+                        null,
+                        FogRenderOptions.disabled(),
+                        CellLightingMap.NEUTRAL,
+                        EntityAnimContext.EMPTY);
+        assertFalse(hasSprite(completed, buildupId));
+        assertTrue(hasSprite(completed, idleId));
+        assertTrue(hasSprite(completed, overlayId));
+    }
+
+    private static SpritePlacement firstSprite(IsoScene scene, AssetId sprite, BlendMode blend) {
+        for (SpritePlacement sp : scene.sprites()) {
+            if (sprite.equals(sp.sprite()) && sp.blendMode() == blend) {
+                return sp;
+            }
+        }
+        throw new AssertionError("Missing sprite " + sprite + " with blend " + blend);
+    }
+
+    private static boolean hasSprite(IsoScene scene, AssetId sprite) {
+        for (SpritePlacement sp : scene.sprites()) {
+            if (sprite.equals(sp.sprite())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static EntityView entityWithMotion(
+            int id,
+            int ownerId,
+            int typeId,
+            int x,
+            int y,
+            Angle heading,
+            int width,
+            int height,
+            boolean moving) {
+        return new EntityView() {
+            @Override
+            public int id() {
+                return id;
+            }
+
+            @Override
+            public int ownerId() {
+                return ownerId;
+            }
+
+            @Override
+            public int typeId() {
+                return typeId;
+            }
+
+            @Override
+            public Fixed16 x() {
+                return Fixed16.fromInt(x);
+            }
+
+            @Override
+            public Fixed16 y() {
+                return Fixed16.fromInt(y);
+            }
+
+            @Override
+            public Angle heading() {
+                return heading;
+            }
+
+            @Override
+            public int health() {
+                return 100;
+            }
+
+            @Override
+            public int maxHealth() {
+                return 100;
+            }
+
+            @Override
+            public boolean isAlive() {
+                return true;
+            }
+
+            @Override
+            public int occupiedCellX() {
+                return x;
+            }
+
+            @Override
+            public int occupiedCellY() {
+                return y;
+            }
+
+            @Override
+            public int footprintWidth() {
+                return width;
+            }
+
+            @Override
+            public int footprintHeight() {
+                return height;
+            }
+
+            @Override
+            public boolean isMoving() {
+                return moving;
             }
         };
     }

@@ -18,6 +18,7 @@ import org.openra2.renderer.scene.RgbTint;
  * @param blendMode 像素混合模式，不得为 {@code null}
  * @param opacity 不透明度或调制强度，位于 {@code [0, 1]}
  * @param tint 逐实例 RGB 染色倍率，不得为 {@code null}
+ * @param scale 精灵自身附加缩放倍数，必须为正有限值（缺省 {@code 1.0f}）
  */
 public record SpriteDraw(
         AssetId sprite,
@@ -30,7 +31,8 @@ public record SpriteDraw(
         float sortY,
         BlendMode blendMode,
         float opacity,
-        RgbTint tint) {
+        RgbTint tint,
+        float scale) {
 
     /** 表示本绘制项不使用阵营色替换。 */
     public static final int NO_FACTION_COLOR = -1;
@@ -39,7 +41,7 @@ public record SpriteDraw(
      * 校验绘制项。
      *
      * @throws NullPointerException 若精灵、调色盘、混合模式或染色倍率为 {@code null}
-     * @throws IllegalArgumentException 若帧下标为负，或不透明度不在 {@code [0, 1]}
+     * @throws IllegalArgumentException 若帧下标为负、不透明度不在 {@code [0, 1]} 或缩放非正有限值
      */
     public SpriteDraw {
         Objects.requireNonNull(sprite, "sprite");
@@ -52,6 +54,51 @@ public record SpriteDraw(
         if (!Float.isFinite(opacity) || opacity < 0.0f || opacity > 1.0f) {
             throw new IllegalArgumentException("不透明度必须位于 [0, 1]: " + opacity);
         }
+        if (!Float.isFinite(scale) || scale <= 0.0f) {
+            throw new IllegalArgumentException("精灵缩放必须是正有限值: " + scale);
+        }
+    }
+
+    /**
+     * 兼容不传 {@code scale} 的 11 参构造器，默认缩放为 {@code 1.0f}。
+     *
+     * @param sprite 精灵资源标识
+     * @param frame 帧下标
+     * @param screenX 屏幕 X 坐标
+     * @param screenY 屏幕 Y 坐标
+     * @param z 绘制深度
+     * @param palette 调色盘标识
+     * @param factionColorIndex 阵营色下标
+     * @param sortY 排序 Y
+     * @param blendMode 混合模式
+     * @param opacity 不透明度
+     * @param tint RGB 染色倍率
+     */
+    public SpriteDraw(
+            AssetId sprite,
+            int frame,
+            float screenX,
+            float screenY,
+            int z,
+            AssetId palette,
+            int factionColorIndex,
+            float sortY,
+            BlendMode blendMode,
+            float opacity,
+            RgbTint tint) {
+        this(
+                sprite,
+                frame,
+                screenX,
+                screenY,
+                z,
+                palette,
+                factionColorIndex,
+                sortY,
+                blendMode,
+                opacity,
+                tint,
+                1.0f);
     }
 
     /**
@@ -90,7 +137,8 @@ public record SpriteDraw(
                 sortY,
                 blendMode,
                 opacity,
-                RgbTint.NEUTRAL);
+                RgbTint.NEUTRAL,
+                1.0f);
     }
 
     /**
@@ -123,7 +171,8 @@ public record SpriteDraw(
                 screenY,
                 BlendMode.OPAQUE,
                 1.0f,
-                RgbTint.NEUTRAL);
+                RgbTint.NEUTRAL,
+                1.0f);
     }
 
     /**
@@ -158,6 +207,31 @@ public record SpriteDraw(
                 sortY,
                 BlendMode.OPAQUE,
                 1.0f,
-                RgbTint.NEUTRAL);
+                RgbTint.NEUTRAL,
+                1.0f);
+    }
+
+    /**
+     * 返回改写屏幕锚点与附加缩放后的新精灵绘制项，其余属性保持不变。
+     *
+     * @param newScreenX 新的屏幕 X 坐标
+     * @param newScreenY 新的屏幕 Y 坐标
+     * @param newScale 新的附加缩放倍数，必须为正有限值
+     * @return 更新后的精灵绘制项，永不为 {@code null}
+     */
+    public SpriteDraw withScreenAndScale(float newScreenX, float newScreenY, float newScale) {
+        return new SpriteDraw(
+                sprite,
+                frame,
+                newScreenX,
+                newScreenY,
+                z,
+                palette,
+                factionColorIndex,
+                newScreenY,
+                blendMode,
+                opacity,
+                tint,
+                newScale);
     }
 }

@@ -74,8 +74,7 @@ public final class RadarMinimapController {
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(commandSink, "commandSink");
 
-        int left = ui.width() - ui.skin().width();
-        Optional<SidebarSkin.RadarRect> optRect = ui.skin().radarRect(left, ui.height());
+        Optional<SidebarSkin.RadarRect> optRect = ui.radarRect();
         if (optRect.isEmpty()) {
             draggingLeft = false;
             rightPressedInRadar = false;

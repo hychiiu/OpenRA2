@@ -3,16 +3,22 @@ package org.openra2.client.scenario;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.OptionalInt;
+import java.util.Set;
 import org.openra2.assets.AssetFormatException;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.retail.RetailPaths;
 import org.openra2.assets.shp.ShpFile;
+import org.openra2.assets.shp.ShpSprite;
+import org.openra2.assets.vxl.HvaFile;
+import org.openra2.assets.vxl.VplFile;
+import org.openra2.assets.vxl.VxlFile;
 import org.openra2.client.audio.RetailSoundBank;
 import org.openra2.client.audio.SoundBank;
 import org.openra2.client.retail.RetailMapLoader;
@@ -24,18 +30,23 @@ import org.openra2.client.ui.RetailUiAssets;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
 import org.openra2.core.api.Rules;
+import org.openra2.core.api.UnitRules;
 import org.openra2.mod.retail.RetailContentProvider;
 import org.openra2.mod.retail.RetailContentProviders;
 import org.openra2.mod.retail.RetailIsoCoords;
 import org.openra2.mod.retail.RetailMapBounds;
 import org.openra2.mod.retail.RetailMapSpec;
 import org.openra2.mod.retail.RetailRuleBundle;
+import org.openra2.mod.retail.RetailTheaterProfile;
+import org.openra2.renderer.palette.ShadowPalette;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.IsoSceneBinding;
 import org.openra2.renderer.scene.MemorySceneAssets;
 import org.openra2.renderer.scene.RetailSceneAssets;
 import org.openra2.renderer.scene.ShroudOverlayAssets;
 import org.openra2.renderer.scene.SpriteAnimation;
+import org.openra2.renderer.voxel.VoxelRaster;
+import org.openra2.renderer.voxel.VoxelRasterizer;
 import org.openra2.sim.campaign.EliminatePlayerObjective;
 import org.openra2.sim.campaign.Mission;
 import org.openra2.sim.campaign.SyntheticMission;
@@ -112,8 +123,17 @@ public final class RetailScenarioLoader {
         HudOverlayAssets.register(assetsBuilder);
         ShroudOverlayAssets.register(assetsBuilder);
         RadarMinimapAssets.register(assetsBuilder);
+        if (!assetsBuilder.hasPalette(ShadowPalette.ID)) {
+            assetsBuilder.addPalette(ShadowPalette.create());
+        }
         IsoSceneBinding binding =
-                buildSceneBinding(library, assetsBuilder, ruleBundle, rules, retailWorld);
+                buildSceneBinding(
+                        library,
+                        assetsBuilder,
+                        ruleBundle,
+                        rules,
+                        retailWorld,
+                        mapSession.mapSpec().theater());
         RetailUiAssets.Bundle uiBundle =
                 RetailUiAssets.load(
                         library,
@@ -268,17 +288,34 @@ public final class RetailScenarioLoader {
         return bestX >= 0 ? new int[] {bestX, bestY} : null;
     }
 
-    /** 构造官方地图场景单位与建筑精灵绑定，优先使用库中真实建筑 SHP，缺失时安全回退基础建筑/步兵精灵。 */
+    /** 构造官方地图场景单位、步兵序列、体素载具与全部建筑精灵（含 {@code Buildup} 建造动画）的完整绑定。 */
     private static IsoSceneBinding buildSceneBinding(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
             RetailRuleBundle ruleBundle,
             Rules rules,
-            RetailSceneAssets.Bundle retailWorld) {
+            RetailSceneAssets.Bundle retailWorld,
+            RetailTheaterProfile theater) {
         int defaultId = rules.unitTypeIds()[0];
-        int soldierId = ruleBundle.unitTypeId("E1").orElse(defaultId);
-        int plantId = ruleBundle.unitTypeId("GAPOWR").orElse(defaultId);
-        int barracksId = ruleBundle.unitTypeId("GAPILE").orElse(defaultId);
+        int plantId = ruleBundle.unitTypeId("GAPOWR").orElse(-1);
+        int barracksId = ruleBundle.unitTypeId("GAPILE").orElse(-1);
+        Set<String> startingVehicles = Set.of("AMCV", "SMCV", "PCV", "CMIN", "HARV", "HORV");
+
+        Optional<VplFile> voxelLighting = loadVoxelLighting(library);
+        Map<AssetId, ShpSprite> loadedShps = new HashMap<>();
+        loadedShps.put(retailWorld.powerPlant().sprite().id(), retailWorld.powerPlant().sprite());
+        loadedShps.put(retailWorld.barracks().sprite().id(), retailWorld.barracks().sprite());
+        if (retailWorld.powerPlant().overlay() != null) {
+            loadedShps.put(
+                    retailWorld.powerPlant().overlay().id(), retailWorld.powerPlant().overlay());
+        }
+        if (retailWorld.barracks().overlay() != null) {
+            loadedShps.put(retailWorld.barracks().overlay().id(), retailWorld.barracks().overlay());
+        }
+        ShpSprite giFallback = retailWorld.assets().sprite(RetailSceneAssets.GI_SPRITE_ID);
+        loadedShps.put(RetailSceneAssets.GI_SPRITE_ID, giFallback);
+        Map<String, AssetId> voxelSprites = new HashMap<>();
+
         IsoSceneBinding.Builder builder =
                 IsoSceneBinding.builder()
                         .tileset(RetailSceneAssets.TILESET_ID)
@@ -287,60 +324,264 @@ public final class RetailScenarioLoader {
                         .defaultSprite(
                                 RetailSceneAssets.GI_SPRITE_ID,
                                 0,
-                                RetailSceneAssets.UNIT_PALETTE_ID)
-                        .mapType(
-                                soldierId,
-                                RetailSceneAssets.GI_SPRITE_ID,
-                                0,
                                 RetailSceneAssets.UNIT_PALETTE_ID);
-        mapStructureBinding(builder, plantId, retailWorld.powerPlant());
-        mapStructureBinding(builder, barracksId, retailWorld.barracks());
 
-        bindOptionalShp(
-                builder,
-                library,
-                assets,
-                ruleBundle,
-                List.of("GACNST", "NACNST", "YACNST"),
-                List.of("gtcnst.shp", "ggcnst.shp", "ntcnst.shp", "ngcnst.shp"),
-                retailWorld.barracks().sprite().id(),
-                retailWorld.barracks().frame());
-        bindOptionalShp(
-                builder,
-                library,
-                assets,
-                ruleBundle,
-                List.of("GAREFN", "NAREFN", "YAREFN"),
-                List.of("gtrefn.shp", "ggrefn.shp", "ntrefn.shp", "ngrefn.shp"),
-                retailWorld.powerPlant().sprite().id(),
-                retailWorld.powerPlant().frame());
-        bindOptionalShp(
-                builder,
-                library,
-                assets,
-                ruleBundle,
-                List.of("GAPILL", "NALASR", "YAGGUN"),
-                List.of("gtpill.shp", "ggpill.shp", "ntlasr.shp"),
-                retailWorld.barracks().sprite().id(),
-                retailWorld.barracks().frame());
-        for (String vehicleId : List.of("AMCV", "SMCV", "PCV", "CMIN", "HARV", "HORV")) {
-            OptionalInt typeId = ruleBundle.unitTypeId(vehicleId);
-            if (typeId.isPresent()) {
-                builder.mapType(
-                        typeId.getAsInt(),
-                        RetailSceneAssets.GI_SPRITE_ID,
-                        0,
-                        RetailSceneAssets.UNIT_PALETTE_ID);
+        int[] typeIds = rules.unitTypeIds();
+        for (int i = 0; i < typeIds.length; i++) {
+            int typeId = typeIds[i];
+            String logicalId = ruleBundle.unitLogicalId(typeId).orElse("");
+            if (logicalId.isEmpty()) {
+                continue;
+            }
+            UnitRules unitRules = rules.unit(typeId);
+            if (unitRules.isStructure()) {
+                bindStructureType(
+                        builder,
+                        library,
+                        assets,
+                        ruleBundle,
+                        theater,
+                        retailWorld,
+                        loadedShps,
+                        typeId,
+                        logicalId,
+                        unitRules,
+                        typeId == plantId,
+                        typeId == barracksId,
+                        typeId == defaultId);
+                continue;
+            }
+
+            Optional<RetailRuleBundle.InfantrySequence> sequenceOpt =
+                    ruleBundle.infantrySequence(logicalId);
+            if (sequenceOpt.isPresent()) {
+                bindInfantryType(
+                        builder,
+                        library,
+                        assets,
+                        ruleBundle,
+                        theater,
+                        giFallback,
+                        loadedShps,
+                        typeId,
+                        logicalId,
+                        sequenceOpt.get());
+                continue;
+            }
+
+            if (ruleBundle.isPlayableBuildItem(logicalId) || startingVehicles.contains(logicalId)) {
+                bindVehicleType(
+                        builder,
+                        library,
+                        assets,
+                        ruleBundle,
+                        theater,
+                        loadedShps,
+                        voxelSprites,
+                        voxelLighting,
+                        typeId,
+                        logicalId,
+                        startingVehicles.contains(logicalId));
             }
         }
         return builder.singleSpriteBuildings(true).build();
     }
 
-    /** 把已解析建筑（含可选顶层时钟动画）映射到绑定构建器。 */
+    /** 绑定单个建筑类型（常态主体、活动动画、可选建造展开动画及阴影）。 */
+    private static void bindStructureType(
+            IsoSceneBinding.Builder builder,
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            RetailRuleBundle ruleBundle,
+            RetailTheaterProfile theater,
+            RetailSceneAssets.Bundle retailWorld,
+            Map<AssetId, ShpSprite> loadedShps,
+            int typeId,
+            String logicalId,
+            UnitRules unitRules,
+            boolean isPowerPlant,
+            boolean isBarracks,
+            boolean isFallbackDefault) {
+        List<String> buildupCandidates = ruleBundle.structureBuildupCandidates(logicalId, theater);
+        ShpSprite buildupShp = tryLoadFirstShp(library, assets, loadedShps, buildupCandidates);
+        IsoSceneBinding.BuildupAnimSpec buildupSpec = toBuildupSpec(buildupShp);
+
+        if (isPowerPlant || isBarracks) {
+            RetailSceneAssets.ResolvedBuilding structure =
+                    isPowerPlant ? retailWorld.powerPlant() : retailWorld.barracks();
+            mapStructureBinding(builder, typeId, structure, buildupSpec);
+            return;
+        }
+
+        List<String> images = ruleBundle.structureImages(logicalId, false, false);
+        List<String> bodyCandidates = new ArrayList<>();
+        if (!images.isEmpty()) {
+            String primaryImage = images.get(0);
+            bodyCandidates.addAll(ruleBundle.objectSpriteCandidates(primaryImage, theater));
+            bodyCandidates.add(ruleBundle.shpFileName(primaryImage));
+        }
+        bodyCandidates.addAll(ruleBundle.objectSpriteCandidates(logicalId, theater));
+        ShpSprite bodyShp = tryLoadFirstShp(library, assets, loadedShps, bodyCandidates);
+        if (bodyShp != null) {
+            int bodyFrame =
+                    clampFrame(
+                            ruleBundle.structureBodyFrame(bodyShp.frameCount(), false),
+                            bodyShp.frameCount());
+            int bodyShadowOffset = spriteShadowOffset(bodyShp, bodyFrame);
+            AssetId overlayId = null;
+            SpriteAnimation overlayAnimation = null;
+            if (images.size() > 1) {
+                String animName = images.get(1);
+                List<String> animCandidates = new ArrayList<>();
+                animCandidates.addAll(ruleBundle.objectSpriteCandidates(animName, theater));
+                animCandidates.add(ruleBundle.shpFileName(animName));
+                ShpSprite overlayShp = tryLoadFirstShp(library, assets, loadedShps, animCandidates);
+                if (overlayShp != null) {
+                    overlayId = overlayShp.id();
+                    int fc = overlayShp.frameCount();
+                    int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
+                    if (loopFrames > 1) {
+                        int fps = ruleBundle.animRateFps(animName);
+                        overlayAnimation = new SpriteAnimation(0, loopFrames, 0, (float) fps);
+                    }
+                }
+            }
+            builder.mapStructureType(
+                    typeId,
+                    bodyShp.id(),
+                    bodyFrame,
+                    RetailSceneAssets.UNIT_PALETTE_ID,
+                    overlayId,
+                    0,
+                    overlayAnimation,
+                    buildupSpec,
+                    bodyShadowOffset);
+            return;
+        }
+
+        if (ruleBundle.isPlayableBuildItem(logicalId)
+                || isFallbackDefault
+                || logicalId.endsWith("CNST")
+                || logicalId.endsWith("REFN")) {
+            RetailSceneAssets.ResolvedBuilding fallback =
+                    (unitRules.powerSupplied() > 0
+                                    || logicalId.endsWith("POWR")
+                                    || logicalId.endsWith("REFN"))
+                            ? retailWorld.powerPlant()
+                            : retailWorld.barracks();
+            mapStructureBinding(builder, typeId, fallback, buildupSpec);
+        }
+    }
+
+    /** 绑定步兵单位及其 8 方向待机/行走动作序列（在包含完整序列帧的 SHP 上启用动作切换，迷你回退精灵保持静态帧）。 */
+    private static void bindInfantryType(
+            IsoSceneBinding.Builder builder,
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            RetailRuleBundle ruleBundle,
+            RetailTheaterProfile theater,
+            ShpSprite giFallback,
+            Map<AssetId, ShpSprite> loadedShps,
+            int typeId,
+            String logicalId,
+            RetailRuleBundle.InfantrySequence seq) {
+        String imageName = ruleBundle.unitImageName(logicalId);
+        List<String> candidates = new ArrayList<>();
+        candidates.addAll(ruleBundle.objectSpriteCandidates(logicalId, theater));
+        candidates.add(ruleBundle.shpFileName(imageName));
+        candidates.addAll(ruleBundle.objectSpriteCandidates(imageName, theater));
+        ShpSprite shp = tryLoadFirstShp(library, assets, loadedShps, candidates);
+        if (shp == null) {
+            shp = giFallback;
+        }
+        int fc = shp.frameCount();
+        int half = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
+        int readyCount = Math.max(1, seq.readyCount());
+        int walkCount = Math.max(1, seq.walkCount());
+        int readyMax = seq.readyStart() + 7 * seq.readyFacingStride() + readyCount - 1;
+        int walkMax = seq.walkStart() + 7 * seq.walkFacingStride() + walkCount - 1;
+        int maxSeqFrame = Math.max(readyMax, walkMax);
+        if (fc >= 16 && (seq.readyStart() < half || seq.walkStart() < half)) {
+            int bodyFrameCount = (fc >= 2 && (fc & 1) == 0 && maxSeqFrame < half) ? half : fc;
+            int shadowOffset =
+                    (bodyFrameCount == half && (fc & 1) == 0 && !isRangeBlank(shp, half, half))
+                            ? half
+                            : 0;
+            IsoSceneBinding.InfantryAnimSpec animSpec =
+                    new IsoSceneBinding.InfantryAnimSpec(
+                            seq.readyStart(),
+                            readyCount,
+                            seq.readyFacingStride(),
+                            seq.walkStart(),
+                            walkCount,
+                            seq.walkFacingStride(),
+                            12.0f,
+                            bodyFrameCount,
+                            shadowOffset);
+            builder.mapInfantryType(typeId, shp.id(), RetailSceneAssets.UNIT_PALETTE_ID, animSpec);
+        } else {
+            builder.mapType(typeId, shp.id(), 0, RetailSceneAssets.UNIT_PALETTE_ID);
+        }
+    }
+
+    /** 绑定体素或 SHP 载具单位，对 VXL 模型按 32 离散朝向预烘焙为 64 帧（前 32 帧本体 + 后 32 帧阴影）。 */
+    private static void bindVehicleType(
+            IsoSceneBinding.Builder builder,
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            RetailRuleBundle ruleBundle,
+            RetailTheaterProfile theater,
+            Map<AssetId, ShpSprite> loadedShps,
+            Map<String, AssetId> voxelSprites,
+            Optional<VplFile> voxelLighting,
+            int typeId,
+            String logicalId,
+            boolean isStartingFallback) {
+        String imageName = ruleBundle.unitImageName(logicalId);
+        String stem = stemLower(imageName);
+        if (ruleBundle.unitIsVoxel(logicalId, imageName) && !stem.isEmpty()) {
+            int shadowSection = ruleBundle.voxelShadowSection(logicalId, imageName);
+            AssetId packedVoxelId =
+                    resolveVoxelFacingsSprite(
+                            library, assets, voxelSprites, stem, voxelLighting, shadowSection);
+            if (packedVoxelId != null) {
+                builder.mapTypeWithFacings(
+                        typeId, packedVoxelId, 32, RetailSceneAssets.UNIT_PALETTE_ID, 32);
+                return;
+            }
+        }
+        List<String> candidates = new ArrayList<>();
+        candidates.addAll(ruleBundle.objectSpriteCandidates(logicalId, theater));
+        candidates.add(ruleBundle.shpFileName(imageName));
+        candidates.addAll(ruleBundle.objectSpriteCandidates(imageName, theater));
+        ShpSprite shp = tryLoadFirstShp(library, assets, loadedShps, candidates);
+        if (shp != null) {
+            int fc = shp.frameCount();
+            int facings = fc >= 32 ? 32 : (fc >= 16 ? 16 : (fc >= 8 ? 8 : 0));
+            if (facings > 1) {
+                int shadowOff =
+                        ((fc & 1) == 0 && fc >= facings * 2 && !isRangeBlank(shp, fc / 2, fc / 2))
+                                ? fc / 2
+                                : 0;
+                builder.mapTypeWithFacings(
+                        typeId, shp.id(), facings, RetailSceneAssets.UNIT_PALETTE_ID, shadowOff);
+            } else {
+                builder.mapType(typeId, shp.id(), 0, RetailSceneAssets.UNIT_PALETTE_ID);
+            }
+            return;
+        }
+        if (isStartingFallback) {
+            builder.mapType(
+                    typeId, RetailSceneAssets.GI_SPRITE_ID, 0, RetailSceneAssets.UNIT_PALETTE_ID);
+        }
+    }
+
+    /** 把已解析建筑（含可选顶层时钟动画及建造展开序列）映射到绑定构建器。 */
     private static void mapStructureBinding(
             IsoSceneBinding.Builder builder,
             int typeId,
-            RetailSceneAssets.ResolvedBuilding structure) {
+            RetailSceneAssets.ResolvedBuilding structure,
+            IsoSceneBinding.BuildupAnimSpec buildupSpec) {
         SpriteAnimation overlayAnimation = null;
         if (structure.overlay() != null) {
             int fc = structure.overlay().frameCount();
@@ -354,44 +595,218 @@ public final class RetailScenarioLoader {
                                 15.0f);
             }
         }
-        builder.mapType(
+        int shadowOffset = spriteShadowOffset(structure.sprite(), structure.frame());
+        builder.mapStructureType(
                 typeId,
                 structure.sprite().id(),
                 structure.frame(),
                 RetailSceneAssets.UNIT_PALETTE_ID,
                 structure.overlay() == null ? null : structure.overlay().id(),
                 structure.overlayFrame(),
-                overlayAnimation);
+                overlayAnimation,
+                buildupSpec,
+                shadowOffset);
     }
 
-    /** 查找零售库中的候选 SHP 文件并绑定到对应规则类型；找不到 SHP 时使用提供的回退精灵。 */
-    private static void bindOptionalShp(
-            IsoSceneBinding.Builder builder,
+    /** 构造建筑建造展开动画规格；若无有效多帧动画则返回 {@code null}。 */
+    private static IsoSceneBinding.BuildupAnimSpec toBuildupSpec(ShpSprite buildupShp) {
+        if (buildupShp == null || buildupShp.frameCount() <= 1) {
+            return null;
+        }
+        int fc = buildupShp.frameCount();
+        int bodyFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
+        int shadowOffset =
+                (fc >= 2 && (fc & 1) == 0 && !isRangeBlank(buildupShp, bodyFrames, bodyFrames))
+                        ? bodyFrames
+                        : 0;
+        return new IsoSceneBinding.BuildupAnimSpec(
+                buildupShp.id(), bodyFrames, 15.0f, shadowOffset);
+    }
+
+    /** 检查静态建筑帧是否存在配对的下半区阴影帧。 */
+    private static int spriteShadowOffset(ShpSprite sprite, int bodyFrame) {
+        int fc = sprite.frameCount();
+        if (fc >= 2 && (fc & 1) == 0) {
+            int half = fc / 2;
+            int shadowFrame = bodyFrame + half;
+            if (bodyFrame >= 0
+                    && bodyFrame < half
+                    && shadowFrame < fc
+                    && !isBlankFrame(sprite, shadowFrame)) {
+                return half;
+            }
+        }
+        return 0;
+    }
+
+    /** 按候选名顺序查找并缓存 TS/RA2 SHP 文件；跳过缺失或旧版非 TS/RA2 格式的条目。 */
+    private static ShpSprite tryLoadFirstShp(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
-            RetailRuleBundle ruleBundle,
-            List<String> logicalIds,
-            List<String> shpCandidates,
-            AssetId fallbackSprite,
-            int fallbackFrame) {
-        AssetId spriteId = fallbackSprite;
-        int frame = fallbackFrame;
-        Optional<RetailMixLibrary.LocatedEntry> entry = library.findFirst(shpCandidates);
-        if (entry.isPresent()) {
-            AssetId candidateId = AssetId.of(AssetKind.SHP, entry.get().entryName());
-            if (!assets.hasSprite(candidateId)) {
-                assets.addSprite(ShpFile.parse(candidateId, entry.get().bytes()));
+            Map<AssetId, ShpSprite> cache,
+            List<String> candidates) {
+        for (int i = 0; i < candidates.size(); i++) {
+            String name = candidates.get(i);
+            if (name == null || name.isBlank()) {
+                continue;
             }
-            spriteId = candidateId;
-            frame = 0;
-        }
-        for (int i = 0; i < logicalIds.size(); i++) {
-            OptionalInt typeId = ruleBundle.unitTypeId(logicalIds.get(i));
-            if (typeId.isPresent()) {
-                builder.mapType(
-                        typeId.getAsInt(), spriteId, frame, RetailSceneAssets.UNIT_PALETTE_ID);
+            Optional<RetailMixLibrary.LocatedEntry> entry = library.find(name);
+            if (entry.isEmpty()) {
+                continue;
+            }
+            AssetId id = AssetId.of(AssetKind.SHP, entry.get().entryName());
+            ShpSprite cached = cache.get(id);
+            if (cached != null) {
+                return cached;
+            }
+            try {
+                ShpFile shp = ShpFile.parse(id, entry.get().bytes());
+                if (!assets.hasSprite(id)) {
+                    assets.addSprite(shp);
+                }
+                cache.put(id, shp);
+                return shp;
+            } catch (AssetFormatException ignored) {
+                // 个别遗留 INI 条目可能引用非 TS/RA2 规格精灵，平滑继续匹配下一个候选或回退
             }
         }
+        return null;
+    }
+
+    /** 从零售库加载可选的 {@code voxels.vpl} 体素光照查找表。 */
+    private static Optional<VplFile> loadVoxelLighting(RetailMixLibrary library) {
+        Optional<RetailMixLibrary.LocatedEntry> entry = library.findFirst(List.of("voxels.vpl"));
+        if (entry.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(VplFile.parse(entry.get().bytes()));
+        } catch (AssetFormatException ignored) {
+            return Optional.empty();
+        }
+    }
+
+    /** 为 VXL 载具按 32 朝向预渲染并打包为单一 64 帧精灵（前 32 帧主体，后 32 帧阴影）。 */
+    private static AssetId resolveVoxelFacingsSprite(
+            RetailMixLibrary library,
+            MemorySceneAssets.Builder assets,
+            Map<String, AssetId> cache,
+            String stem,
+            Optional<VplFile> voxelLighting,
+            int shadowSection) {
+        if (cache.containsKey(stem)) {
+            return cache.get(stem);
+        }
+        Optional<RetailMixLibrary.LocatedEntry> vxlEntry = library.find(stem + ".vxl");
+        if (vxlEntry.isEmpty()) {
+            cache.put(stem, null);
+            return null;
+        }
+        VxlFile model;
+        try {
+            model = VxlFile.parse(AssetId.of(AssetKind.VXL, stem + ".vxl"), vxlEntry.get().bytes());
+        } catch (AssetFormatException ignored) {
+            cache.put(stem, null);
+            return null;
+        }
+        Optional<HvaFile> animation = Optional.empty();
+        Optional<RetailMixLibrary.LocatedEntry> hvaEntry = library.find(stem + ".hva");
+        if (hvaEntry.isPresent()) {
+            try {
+                animation =
+                        Optional.of(
+                                HvaFile.parse(
+                                        AssetId.of(AssetKind.HVA, stem + ".hva"),
+                                        hvaEntry.get().bytes()));
+            } catch (AssetFormatException ignored) {
+                animation = Optional.empty();
+            }
+        }
+        VoxelRaster[] rasters = new VoxelRaster[32];
+        int maxW = 1;
+        int maxH = 1;
+        for (int f = 0; f < 32; f++) {
+            VoxelRaster r =
+                    VoxelRasterizer.render(model, animation, f * 8, voxelLighting, shadowSection);
+            rasters[f] = r;
+            maxW = Math.max(maxW, r.width());
+            maxH = Math.max(maxH, r.height());
+        }
+        List<byte[]> frames = new ArrayList<>(64);
+        for (int f = 0; f < 32; f++) {
+            frames.add(
+                    centerBlit(
+                            rasters[f].body(),
+                            rasters[f].width(),
+                            rasters[f].height(),
+                            maxW,
+                            maxH));
+        }
+        for (int f = 0; f < 32; f++) {
+            frames.add(
+                    centerBlit(
+                            rasters[f].shadow(),
+                            rasters[f].width(),
+                            rasters[f].height(),
+                            maxW,
+                            maxH));
+        }
+        AssetId packedId = AssetId.of(AssetKind.SHP, "openra2-unit:" + stem + ":facings32.shp");
+        if (!assets.hasSprite(packedId)) {
+            assets.addSprite(ShpFile.ofFrames(packedId, maxW, maxH, frames));
+        }
+        cache.put(stem, packedId);
+        return packedId;
+    }
+
+    /** 将较小的画布像素居中拷贝到统一公共尺寸的目标画布中。 */
+    private static byte[] centerBlit(byte[] src, int srcW, int srcH, int dstW, int dstH) {
+        if (srcW == dstW && srcH == dstH) {
+            return src.clone();
+        }
+        byte[] dst = new byte[dstW * dstH];
+        int offsetX = (dstW - srcW) / 2;
+        int offsetY = (dstH - srcH) / 2;
+        for (int y = 0; y < srcH; y++) {
+            System.arraycopy(src, y * srcW, dst, (offsetY + y) * dstW + offsetX, srcW);
+        }
+        return dst;
+    }
+
+    /** 判断精灵连续区间是否全为空白透明像素。 */
+    private static boolean isRangeBlank(ShpSprite sprite, int startFrame, int count) {
+        for (int i = 0; i < count; i++) {
+            if (!isBlankFrame(sprite, startFrame + i)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** 判断精灵单帧是否为空白。 */
+    private static boolean isBlankFrame(ShpSprite sprite, int frame) {
+        return sprite instanceof ShpFile file && file.isBlank(frame);
+    }
+
+    /** 钳制合法帧下标。 */
+    private static int clampFrame(int frame, int frameCount) {
+        if (frame < 0) {
+            return 0;
+        }
+        if (frame >= frameCount) {
+            return frameCount - 1;
+        }
+        return frame;
+    }
+
+    /** 提取小写不含扩展名的资产词干。 */
+    private static String stemLower(String imageName) {
+        if (imageName == null || imageName.isBlank()) {
+            return "";
+        }
+        String trimmed = imageName.strip().toLowerCase(Locale.ROOT);
+        int dot = trimmed.lastIndexOf('.');
+        return dot > 0 ? trimmed.substring(0, dot) : trimmed;
     }
 
     /** 确保开局资金既充裕又足以覆盖基准建造链路开销。 */
@@ -406,12 +821,18 @@ public final class RetailScenarioLoader {
         return Math.max(DEFAULT_STARTING_CREDITS, sum);
     }
 
-    /** 收集规则中全部声明了 Cameo 图标的类型绑定。 */
+    /** 只收集属于可建造科技等级（{@code TechLevel} 在 {@code 1..10}）且声明了 Cameo 的图标绑定。 */
     private static List<RetailUiAssets.CameoBinding> cameoBindings(RetailRuleBundle ruleBundle) {
         Map<Integer, String> byType = ruleBundle.cameoFileNamesByType();
         List<RetailUiAssets.CameoBinding> bindings = new ArrayList<>(byType.size());
         for (Map.Entry<Integer, String> entry : byType.entrySet()) {
-            bindings.add(new RetailUiAssets.CameoBinding(entry.getKey(), entry.getValue()));
+            int typeId = entry.getKey();
+            if (ruleBundle
+                    .unitLogicalId(typeId)
+                    .map(ruleBundle::isPlayableBuildItem)
+                    .orElse(false)) {
+                bindings.add(new RetailUiAssets.CameoBinding(typeId, entry.getValue()));
+            }
         }
         return List.copyOf(bindings);
     }

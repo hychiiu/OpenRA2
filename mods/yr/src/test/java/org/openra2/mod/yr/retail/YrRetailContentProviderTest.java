@@ -17,6 +17,7 @@ import org.openra2.mod.retail.RetailLatCell;
 import org.openra2.mod.retail.RetailMapSpec;
 import org.openra2.mod.retail.RetailRuleBundle;
 import org.openra2.mod.retail.RetailTemplateLookup;
+import org.openra2.mod.retail.RetailTheaterProfile;
 import org.openra2.mod.retail.RetailTheaterTileset;
 
 final class YrRetailContentProviderTest {
@@ -350,5 +351,74 @@ final class YrRetailContentProviderTest {
         assertEquals("GIWeapon", catalog.weaponAudio(m60Id).orElseThrow().reportSound());
         assertEquals("PlaceBldg", catalog.uiSound("PlaceBuilding").orElseThrow());
         assertEquals("SellUnit", catalog.uiSound("SellSound").orElseThrow());
+    }
+
+    @Test
+    void parsesInfantrySequenceBuildupCandidatesAndTechLevelBuildability() {
+        RetailContentProvider provider = RetailContentProviders.requireDefault();
+        RetailTheaterProfile theater =
+                new RetailTheaterProfile(
+                        "TEMPERATE",
+                        "temperat.ini",
+                        "isotemp.mix",
+                        "isotem.pal",
+                        "temperat.pal",
+                        ".tem",
+                        List.of("temperat.ini"),
+                        't');
+        String rulesIni =
+                "[General]\n"
+                        + "[ArmorTypes]\n"
+                        + "none=100%\n"
+                        + "[InfantryTypes]\n"
+                        + "0=E1\n"
+                        + "[BuildingTypes]\n"
+                        + "0=GAPOWR\n"
+                        + "1=CABRIDGE\n"
+                        + "[E1]\n"
+                        + "Strength=125\n"
+                        + "Cost=200\n"
+                        + "Speed=4\n"
+                        + "TechLevel=1\n"
+                        + "[GAPOWR]\n"
+                        + "Strength=750\n"
+                        + "Cost=800\n"
+                        + "Power=200\n"
+                        + "TechLevel=1\n"
+                        + "[CABRIDGE]\n"
+                        + "Strength=1000\n"
+                        + "TechLevel=-1\n";
+        String artIni =
+                "[E1]\n"
+                        + "Image=GI\n"
+                        + "[GI]\n"
+                        + "Sequence=GISequence\n"
+                        + "[GISequence]\n"
+                        + "Ready=0,1,1\n"
+                        + "Walk=8,6,6\n"
+                        + "[GAPOWR]\n"
+                        + "Foundation=2x2\n"
+                        + "NewTheater=yes\n"
+                        + "Buildup=GAPOWRMK\n";
+        Map<String, AssetBytes> docs = new LinkedHashMap<>();
+        docs.put("rules.ini", new AssetBytes(rulesIni.getBytes(StandardCharsets.ISO_8859_1)));
+        docs.put("art.ini", new AssetBytes(artIni.getBytes(StandardCharsets.ISO_8859_1)));
+        RetailRuleBundle bundle = provider.loadRules(docs);
+
+        RetailRuleBundle.InfantrySequence seq = bundle.infantrySequence("E1").orElseThrow();
+        assertEquals(0, seq.readyStart());
+        assertEquals(1, seq.readyCount());
+        assertEquals(1, seq.readyFacingStride());
+        assertEquals(8, seq.walkStart());
+        assertEquals(6, seq.walkCount());
+        assertEquals(6, seq.walkFacingStride());
+
+        List<String> buildups = bundle.structureBuildupCandidates("GAPOWR", theater);
+        assertTrue(buildups.contains("gapowrmk.shp"));
+        assertTrue(buildups.contains("gtpowrmk.shp"));
+
+        assertTrue(bundle.isPlayableBuildItem("E1"));
+        assertTrue(bundle.isPlayableBuildItem("GAPOWR"));
+        assertFalse(bundle.isPlayableBuildItem("CABRIDGE"));
     }
 }

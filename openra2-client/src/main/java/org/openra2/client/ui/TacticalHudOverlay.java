@@ -3,6 +3,7 @@ package org.openra2.client.ui;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.openra2.assets.shp.ShpSprite;
 import org.openra2.client.app.TacticalInputController;
 import org.openra2.client.scenario.PlayableScenario;
 import org.openra2.core.api.AssetId;
@@ -12,6 +13,7 @@ import org.openra2.core.api.MissionView;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.UnitRules;
 import org.openra2.core.api.WorldView;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.ScreenPoint;
@@ -19,7 +21,9 @@ import org.openra2.renderer.api.SpriteDraw;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.FogRenderOptions;
+import org.openra2.renderer.scene.IsoSceneBinding;
 import org.openra2.renderer.scene.IsoScenePicker;
+import org.openra2.renderer.scene.RgbTint;
 import org.openra2.sim.world.BuildingPlacement;
 
 /**
@@ -39,6 +43,8 @@ public final class TacticalHudOverlay {
     private static final int MARKER_Z = HUD_Z + 80;
     private static final int CURSOR_Z = HUD_Z + 120;
     private static final int BANNER_Z = HUD_Z + 150;
+    private static final RgbTint VALID_GHOST_TINT = new RgbTint(0.55f, 1.0f, 0.55f);
+    private static final RgbTint INVALID_GHOST_TINT = new RgbTint(1.0f, 0.45f, 0.45f);
 
     /** 构造战术 HUD 叠加层渲染器。 */
     public TacticalHudOverlay() {}
@@ -181,6 +187,7 @@ public final class TacticalHudOverlay {
             } else if (mode == TacticalInputController.CommandMode.PLACE_BUILDING) {
                 int typeId = input.placingTypeId();
                 if (typeId != Command.NO_TYPE && scenario.rules().hasUnit(typeId)) {
+                    UnitRules placingRules = scenario.rules().unit(typeId);
                     Optional<IsoScenePicker.PickedCell> picked =
                             IsoScenePicker.pickCell(
                                     camera,
@@ -193,11 +200,13 @@ public final class TacticalHudOverlay {
                                     drawPlacementPreview(
                                             builder,
                                             current,
-                                            scenario.rules(),
+                                            scenario,
                                             localPlayerId,
                                             typeId,
-                                            cell.cellX(),
-                                            cell.cellY(),
+                                            TacticalInputController.placementOriginX(
+                                                    cell.cellX(), placingRules.footprintWidth()),
+                                            TacticalInputController.placementOriginY(
+                                                    cell.cellY(), placingRules.footprintHeight()),
                                             camera,
                                             scenario.terrainAppearance(),
                                             worldViewportWidth,
@@ -209,11 +218,11 @@ public final class TacticalHudOverlay {
         drawMissionBanner(builder, current.mission(), worldViewportWidth, viewportHeight);
     }
 
-    /** 在等距地面绘制建筑占地实时放置预览菱形网格（绿色合法，红色阻挡/不邻接）。 */
+    /** 在等距地面绘制建筑占地实时放置预览菱形网格与半透明虚影建筑（绿色合法，红色阻挡/不邻接）。 */
     private static void drawPlacementPreview(
             DrawPlan.Builder builder,
             WorldView world,
-            Rules rules,
+            PlayableScenario scenario,
             int playerId,
             int typeId,
             int originX,
@@ -222,6 +231,7 @@ public final class TacticalHudOverlay {
             CellTerrainAppearance terrain,
             int maxWidth,
             int maxHeight) {
+        Rules rules = scenario.rules();
         UnitRules unitRules = rules.unit(typeId);
         if (!unitRules.isStructure()) {
             return;
@@ -231,6 +241,7 @@ public final class TacticalHudOverlay {
         boolean adjacent =
                 BuildingPlacement.hasPlacementAdjacency(
                         world, rules, playerId, originX, originY, width, height);
+        boolean allValid = adjacent;
         float halfW = Math.max(6.0f, camera.tileWidth() * 0.5f * camera.zoom());
         float halfH = Math.max(3.0f, camera.tileHeight() * 0.5f * camera.zoom());
         for (int dy = 0; dy < height; dy++) {
@@ -238,6 +249,9 @@ public final class TacticalHudOverlay {
                 int cx = originX + dx;
                 int cy = originY + dy;
                 boolean cellOk = adjacent && BuildingPlacement.isCellBuildable(world.map(), cx, cy);
+                if (!cellOk) {
+                    allValid = false;
+                }
                 int frame = cellOk ? HudOverlayAssets.FRAME_GREEN : HudOverlayAssets.FRAME_RED;
                 float wx = terrain == null ? cx : terrain.displayX(cx, cy);
                 float wy = terrain == null ? cy : terrain.displayY(cx, cy);
@@ -248,6 +262,48 @@ public final class TacticalHudOverlay {
                 ScreenPoint center = camera.worldToScreen(wx + 0.5f, wy + 0.5f, elev);
                 drawIsoDiamond(
                         builder, center.x(), center.y(), halfW, halfH, frame, maxWidth, maxHeight);
+            }
+        }
+        if (scenario.worldAssets() == scenario.uiAssets()) {
+            IsoSceneBinding.SpriteChoice choice = scenario.sceneBinding().choiceFor(typeId);
+            ShpSprite sprite = scenario.uiAssets().sprite(choice.sprite());
+            int frame = Math.min(choice.frame(), Math.max(0, sprite.frameCount() - 1));
+            float zoom = camera.zoom();
+            float drawW = sprite.width(frame) * zoom;
+            float drawH = sprite.height(frame) * zoom;
+            float rectCenterX = originX + (width - 1) * 0.5f;
+            float rectCenterY = originY + (height - 1) * 0.5f;
+            float wx = terrain == null ? rectCenterX : terrain.displayX(rectCenterX, rectCenterY);
+            float wy = terrain == null ? rectCenterY : terrain.displayY(rectCenterX, rectCenterY);
+            int elevCellX = originX + (width - 1) / 2;
+            int elevCellY = originY + (height - 1) / 2;
+            int elev =
+                    (terrain == null || !world.map().inBounds(elevCellX, elevCellY))
+                            ? 0
+                            : terrain.placement(elevCellX, elevCellY)
+                                    .map(CellPlacement::elevation)
+                                    .orElse(0);
+            ScreenPoint top = camera.worldToScreen(wx, wy, elev);
+            float anchorX = top.x() - drawW * 0.5f;
+            float anchorY = top.y() - drawH * 0.5f;
+            if (anchorX < maxWidth
+                    && anchorX + drawW > 0.0f
+                    && anchorY < maxHeight
+                    && anchorY + drawH > 0.0f) {
+                builder.addSprite(
+                        new SpriteDraw(
+                                choice.sprite(),
+                                frame,
+                                anchorX,
+                                anchorY,
+                                PREVIEW_Z + 5,
+                                choice.palette(),
+                                SpriteDraw.NO_FACTION_COLOR,
+                                top.y(),
+                                BlendMode.ALPHA,
+                                0.65f,
+                                allValid ? VALID_GHOST_TINT : INVALID_GHOST_TINT,
+                                zoom));
             }
         }
     }

@@ -135,8 +135,11 @@ public final class BuildingPlacement {
         return true;
     }
 
+    /** 玩家己方建筑建造辐射间距默认上限（契合原版 RA2/YR 建筑半径）。 */
+    public static final int DEFAULT_BUILD_GAP = 3;
+
     /**
-     * 基于只读 {@link WorldView} 判断玩家在指定位置放置建筑是否满足邻接规则。
+     * 校验己方基地扩张范围（已存在建筑须与至少一座己方建筑间距在 3 格内；尚无建筑时与己方单位邻接即可）。
      *
      * @param world 世界快照，不得为 {@code null}
      * @param rules 规则表，不得为 {@code null}
@@ -145,7 +148,7 @@ public final class BuildingPlacement {
      * @param originY 西北角 Y
      * @param width 占地宽度，必须为正
      * @param height 占地高度，必须为正
-     * @return 若满足邻接规则返回 {@code true}
+     * @return 若满足基地建造间距规则返回 {@code true}
      * @throws NullPointerException 若 {@code world} 或 {@code rules} 为 {@code null}
      * @throws IllegalArgumentException 若宽或高不是正数
      */
@@ -172,7 +175,7 @@ public final class BuildingPlacement {
             }
             if (rules.unit(entity.typeId()).isStructure()) {
                 hasStructure = true;
-                if (orthogonallyAdjacent(
+                if (withinBuildGap(
                         originX,
                         originY,
                         width,
@@ -180,7 +183,8 @@ public final class BuildingPlacement {
                         entity.occupiedCellX(),
                         entity.occupiedCellY(),
                         entity.footprintWidth(),
-                        entity.footprintHeight())) {
+                        entity.footprintHeight(),
+                        DEFAULT_BUILD_GAP)) {
                     return true;
                 }
             }
@@ -193,7 +197,7 @@ public final class BuildingPlacement {
             if (!entity.isAlive() || entity.ownerId() != playerId) {
                 continue;
             }
-            if (orthogonallyAdjacent(
+            if (withinBuildGap(
                     originX,
                     originY,
                     width,
@@ -201,7 +205,8 @@ public final class BuildingPlacement {
                     entity.occupiedCellX(),
                     entity.occupiedCellY(),
                     entity.footprintWidth(),
-                    entity.footprintHeight())) {
+                    entity.footprintHeight(),
+                    DEFAULT_BUILD_GAP)) {
                 return true;
             }
         }
@@ -235,6 +240,47 @@ public final class BuildingPlacement {
         int height = unitRules.footprintHeight();
         return footprintClearAndBuildable(world.map(), originX, originY, width, height)
                 && hasPlacementAdjacency(world, rules, playerId, originX, originY, width, height);
+    }
+
+    /**
+     * 判断两个不重叠的轴对齐矩形之间的切比雪夫间距是否不超过 {@code maxGap} 格。
+     *
+     * @param ax 矩形 A 的西北角 X
+     * @param ay 矩形 A 的西北角 Y
+     * @param aw 矩形 A 的宽度，必须为正
+     * @param ah 矩形 A 的高度，必须为正
+     * @param bx 矩形 B 的西北角 X
+     * @param by 矩形 B 的西北角 Y
+     * @param bw 矩形 B 的宽度，必须为正
+     * @param bh 矩形 B 的高度，必须为正
+     * @param maxGap 允许的最大空格距离，必须非负
+     * @return 若两者不重叠且距离在 {@code maxGap} 格内返回 {@code true}
+     * @throws IllegalArgumentException 若任一宽或高不是正数或 {@code maxGap} 为负
+     */
+    public static boolean withinBuildGap(
+            int ax, int ay, int aw, int ah, int bx, int by, int bw, int bh, int maxGap) {
+        requirePositiveFootprint(aw, ah);
+        requirePositiveFootprint(bw, bh);
+        if (maxGap < 0) {
+            throw new IllegalArgumentException("建造最大间距不能为负: " + maxGap);
+        }
+        if (rangesOverlap(ax, aw, bx, bw) && rangesOverlap(ay, ah, by, bh)) {
+            return false;
+        }
+        int gapX = 0;
+        if (ax > bx + bw) {
+            gapX = ax - (bx + bw);
+        } else if (bx > ax + aw) {
+            gapX = bx - (ax + aw);
+        }
+        int gapY = 0;
+        if (ay > by + bh) {
+            gapY = ay - (by + bh);
+        } else if (by > ay + ah) {
+            gapY = by - (ay + ah);
+        }
+        int maxAxisGap = gapX >= gapY ? gapX : gapY;
+        return maxAxisGap <= maxGap;
     }
 
     /**

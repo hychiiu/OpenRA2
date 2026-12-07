@@ -8,6 +8,7 @@ import org.openra2.core.api.AssetId;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.DrawPlan;
+import org.openra2.renderer.api.SpriteDraw;
 
 /**
  * 只根据只读 {@link WorldView} 和客户端本地选中状态，把侧边栏与菜单追加到绘制计划的界面实现。
@@ -196,9 +197,20 @@ public final class SnapshotUserInterface implements UserInterface {
      */
     public Optional<SidebarHit> hitTest(WorldView view, float screenX, float screenY) {
         Objects.requireNonNull(view, "view");
+        int left = sidebarLeft();
+        if (screenX < left || screenX >= width || screenY < 0.0f || screenY >= height) {
+            return Optional.empty();
+        }
         SidebarSnapshot snapshot =
                 SidebarSnapshot.from(view, localPlayerId, selectedEntityId, cameosByType);
-        return skin.hitTest(sidebarLeft(), height, snapshot, sidebarState, rules, screenX, screenY);
+        float scale = sidebarScale();
+        if (scale == 1.0f) {
+            return skin.hitTest(left, height, snapshot, sidebarState, rules, screenX, screenY);
+        }
+        float virtualX = (screenX - left) / scale;
+        float virtualY = screenY / scale;
+        return skin.hitTest(
+                0, virtualSidebarHeight(), snapshot, sidebarState, rules, virtualX, virtualY);
     }
 
     /**
@@ -212,7 +224,7 @@ public final class SnapshotUserInterface implements UserInterface {
         Objects.requireNonNull(view, "view");
         SidebarSnapshot snapshot =
                 SidebarSnapshot.from(view, localPlayerId, selectedEntityId, cameosByType);
-        return skin.maxScrollRow(height, snapshot, sidebarState, rules);
+        return skin.maxScrollRow(virtualSidebarHeight(), snapshot, sidebarState, rules);
     }
 
     /**
@@ -240,12 +252,69 @@ public final class SnapshotUserInterface implements UserInterface {
     }
 
     /**
+     * 返回当前窗口尺寸下侧边栏应用的缩放比例（位于 {@code (0, 1]}）。
+     *
+     * @return 侧边栏缩放倍数
+     */
+    public float sidebarScale() {
+        float scale = skin.preferredScale(width, height);
+        return Float.isFinite(scale) && scale > 0.0f ? scale : 1.0f;
+    }
+
+    /**
+     * 返回缩放后侧边栏实际占用的屏幕宽度（像素）。
+     *
+     * @return 屏幕宽度，恒为正
+     */
+    public int scaledSidebarWidth() {
+        float scale = sidebarScale();
+        if (scale == 1.0f) {
+            return skin.width();
+        }
+        return Math.max(1, Math.round(skin.width() * scale));
+    }
+
+    /**
+     * 返回侧边栏在虚拟未缩放坐标系下的可用高度。
+     *
+     * @return 虚拟高度，恒为正
+     */
+    public int virtualSidebarHeight() {
+        float scale = sidebarScale();
+        if (scale == 1.0f) {
+            return height;
+        }
+        return Math.max(1, Math.round(height / scale));
+    }
+
+    /**
+     * 返回缩放与定位后侧边栏内置雷达小地图的屏幕热区矩形；当前高度不足以显示雷达时返回空。
+     *
+     * @return 雷达屏幕热区矩形，不可用时为空
+     */
+    public Optional<SidebarSkin.RadarRect> radarRect() {
+        float scale = sidebarScale();
+        int left = sidebarLeft();
+        if (scale == 1.0f) {
+            return skin.radarRect(left, height);
+        }
+        return skin.radarRect(0, virtualSidebarHeight())
+                .map(
+                        r ->
+                                new SidebarSkin.RadarRect(
+                                        left + Math.round(r.x() * scale),
+                                        Math.round(r.y() * scale),
+                                        Math.max(1, Math.round(r.width() * scale)),
+                                        Math.max(1, Math.round(r.height() * scale))));
+    }
+
+    /**
      * 返回侧边栏左边缘的屏幕 X 坐标。
      *
      * @return 左边缘
      */
     public int sidebarLeft() {
-        int left = width - skin.width();
+        int left = width - scaledSidebarWidth();
         return left < 0 ? 0 : left;
     }
 
@@ -255,7 +324,23 @@ public final class SnapshotUserInterface implements UserInterface {
         Objects.requireNonNull(builder, "builder");
         SidebarSnapshot snapshot =
                 SidebarSnapshot.from(view, localPlayerId, selectedEntityId, cameosByType);
-        skin.paint(builder, sidebarLeft(), height, snapshot, sidebarState, rules);
+        float scale = sidebarScale();
+        int left = sidebarLeft();
+        if (scale == 1.0f) {
+            skin.paint(builder, left, height, snapshot, sidebarState, rules);
+            return;
+        }
+        DrawPlan.Builder local = DrawPlan.builder();
+        skin.paint(local, 0, virtualSidebarHeight(), snapshot, sidebarState, rules);
+        DrawPlan virtualPlan = local.build();
+        for (int i = 0; i < virtualPlan.spriteCount(); i++) {
+            SpriteDraw draw = virtualPlan.sprites().get(i);
+            builder.addSprite(
+                    draw.withScreenAndScale(
+                            left + draw.screenX() * scale,
+                            draw.screenY() * scale,
+                            draw.scale() * scale));
+        }
     }
 
     @Override

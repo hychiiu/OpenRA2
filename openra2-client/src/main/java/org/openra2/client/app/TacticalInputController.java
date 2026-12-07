@@ -609,29 +609,37 @@ public final class TacticalInputController {
             Optional<IsoScenePicker.PickedCell> pickedCell =
                     IsoScenePicker.pickCell(camera, current.map(), terrain, button.x(), button.y());
             if (typeId != Command.NO_TYPE
-                    && pickedCell.isPresent()
-                    && BuildingPlacement.canPlaceStructure(
-                            current,
-                            scenario.rules(),
-                            localPlayerId,
+                    && scenario.rules().hasUnit(typeId)
+                    && pickedCell.isPresent()) {
+                var placingRules = scenario.rules().unit(typeId);
+                int originX =
+                        placementOriginX(pickedCell.get().cellX(), placingRules.footprintWidth());
+                int originY =
+                        placementOriginY(pickedCell.get().cellY(), placingRules.footprintHeight());
+                if (BuildingPlacement.canPlaceStructure(
+                        current, scenario.rules(), localPlayerId, typeId, originX, originY)) {
+                    commandSink.submit(
+                            tick ->
+                                    ScenarioCommands.place(
+                                            tick, localPlayerId, typeId, originX, originY));
+                    emitUiCue(
+                            AudioCueKind.UI_PLACE,
+                            current.tick(),
                             typeId,
-                            pickedCell.get().cellX(),
-                            pickedCell.get().cellY())) {
-                int originX = pickedCell.get().cellX();
-                int originY = pickedCell.get().cellY();
-                commandSink.submit(
-                        tick ->
-                                ScenarioCommands.place(
-                                        tick, localPlayerId, typeId, originX, originY));
-                emitUiCue(
-                        AudioCueKind.UI_PLACE,
-                        current.tick(),
-                        typeId,
-                        "PlaceBuilding",
-                        "BuildingSlam");
-                recordMarkerOnCell(OrderMarkerKind.MOVE, pickedCell.get(), nowNanos);
-                sidebarState.clearActionModes();
-                commandMode = CommandMode.NORMAL;
+                            "PlaceBuilding",
+                            "BuildingSlam");
+                    recordMarkerOnCell(OrderMarkerKind.MOVE, pickedCell.get(), nowNanos);
+                    sidebarState.clearActionModes();
+                    commandMode = CommandMode.NORMAL;
+                } else {
+                    emitUiCue(
+                            AudioCueKind.UI_CANCEL,
+                            current.tick(),
+                            typeId,
+                            "CannotDeployHere",
+                            "PlaceBuildingError",
+                            "Cancel");
+                }
             }
             return true;
         }
@@ -1314,6 +1322,28 @@ public final class TacticalInputController {
         float dx = x2 - x1;
         float dy = y2 - y1;
         return dx * dx + dy * dy;
+    }
+
+    /**
+     * 按光标所在格与建筑占地宽度计算居中后的西北角 X 坐标。
+     *
+     * @param cellX 光标命中的单元格 X
+     * @param footprintWidth 建筑占地宽度（格）
+     * @return 居中对齐后的西北角单元格 X
+     */
+    public static int placementOriginX(int cellX, int footprintWidth) {
+        return cellX - (footprintWidth - 1) / 2;
+    }
+
+    /**
+     * 按光标所在格与建筑占地高度计算居中后的西北角 Y 坐标。
+     *
+     * @param cellY 光标命中的单元格 Y
+     * @param footprintHeight 建筑占地高度（格）
+     * @return 居中对齐后的西北角单元格 Y
+     */
+    public static int placementOriginY(int cellY, int footprintHeight) {
+        return cellY - (footprintHeight - 1) / 2;
     }
 
     /** 钳制浮点坐标。 */

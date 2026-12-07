@@ -254,4 +254,213 @@ public final class FogVisibility {
         }
         return mask;
     }
+
+    /**
+     * 在世界空间判断指定菱形位置（含零售图奇数半格）对观察玩家是否已探索；半格位置对四周邻格对称采样（半数以上已探索视为已探索），避免锯齿偏置。
+     *
+     * @param world 世界只读快照，不得为 {@code null}
+     * @param terrain 可选逐格地形外观；为 {@code null} 时按合成整数网查询
+     * @param viewerId 观察者玩家标识
+     * @param worldX 世界 X 坐标
+     * @param worldY 世界 Y 坐标
+     * @return 若已探索返回 {@code true}
+     * @throws NullPointerException 若 {@code world} 为 {@code null}
+     */
+    public static boolean isWorldExplored(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY) {
+        Objects.requireNonNull(world, "world");
+        return evaluateWorldCellState(world, terrain, viewerId, worldX, worldY, true);
+    }
+
+    /**
+     * 在世界空间判断指定菱形位置（含零售图奇数半格）对观察玩家是否处于直接视野内。
+     *
+     * @param world 世界只读快照，不得为 {@code null}
+     * @param terrain 可选逐格地形外观；为 {@code null} 时按合成整数网查询
+     * @param viewerId 观察者玩家标识
+     * @param worldX 世界 X 坐标
+     * @param worldY 世界 Y 坐标
+     * @return 若处于当前视野返回 {@code true}
+     * @throws NullPointerException 若 {@code world} 为 {@code null}
+     */
+    public static boolean isWorldVisible(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY) {
+        Objects.requireNonNull(world, "world");
+        return evaluateWorldCellState(world, terrain, viewerId, worldX, worldY, false);
+    }
+
+    /**
+     * 在世界空间计算指定菱形四周 8 个邻位中处于界内且未探索的 8 位掩码（边位 0..3，角位 4..7）。
+     *
+     * @param world 世界只读快照，不得为 {@code null}
+     * @param terrain 可选逐格地形外观；为 {@code null} 时按合成整数网查询
+     * @param viewerId 观察者玩家标识
+     * @param worldX 世界 X 坐标
+     * @param worldY 世界 Y 坐标
+     * @return 位于 {@code [0, 255]} 的 8 位世界邻域掩码
+     * @throws NullPointerException 若 {@code world} 为 {@code null}
+     */
+    public static int shroudWorldMask(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY) {
+        Objects.requireNonNull(world, "world");
+        return computeWorldNeighborMask(world, terrain, viewerId, worldX, worldY, true);
+    }
+
+    /**
+     * 在世界空间计算指定菱形四周 8 个邻位中处于界内、已探索但不在直接视野内的 8 位掩码（边位 0..3，角位 4..7）。
+     *
+     * @param world 世界只读快照，不得为 {@code null}
+     * @param terrain 可选逐格地形外观；为 {@code null} 时按合成整数网查询
+     * @param viewerId 观察者玩家标识
+     * @param worldX 世界 X 坐标
+     * @param worldY 世界 Y 坐标
+     * @return 位于 {@code [0, 255]} 的 8 位世界邻域掩码
+     * @throws NullPointerException 若 {@code world} 为 {@code null}
+     */
+    public static int fogWorldMask(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY) {
+        Objects.requireNonNull(world, "world");
+        return computeWorldNeighborMask(world, terrain, viewerId, worldX, worldY, false);
+    }
+
+    private static int computeWorldNeighborMask(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY,
+            boolean checkShroud) {
+        if (viewerId < 0 || viewerId >= world.playerCount()) {
+            return 0;
+        }
+        int[] dxs = {0, 1, 0, -1, -1, 1, 1, -1};
+        int[] dys = {-1, 0, 1, 0, -1, -1, 1, 1};
+        int[] bits = {
+            ShroudOverlayAssets.EDGE_TR,
+            ShroudOverlayAssets.EDGE_BR,
+            ShroudOverlayAssets.EDGE_BL,
+            ShroudOverlayAssets.EDGE_TL,
+            ShroudOverlayAssets.CORNER_T,
+            ShroudOverlayAssets.CORNER_R,
+            ShroudOverlayAssets.CORNER_B,
+            ShroudOverlayAssets.CORNER_L
+        };
+        int mask = 0;
+        for (int i = 0; i < 8; i++) {
+            float nwx = worldX + dxs[i];
+            float nwy = worldY + dys[i];
+            if (!isWorldInBounds(world, terrain, nwx, nwy)) {
+                continue;
+            }
+            if (checkShroud) {
+                if (!isWorldExplored(world, terrain, viewerId, nwx, nwy)) {
+                    mask |= bits[i];
+                }
+            } else {
+                if (isWorldExplored(world, terrain, viewerId, nwx, nwy)
+                        && !isWorldVisible(world, terrain, viewerId, nwx, nwy)) {
+                    mask |= bits[i];
+                }
+            }
+        }
+        return mask;
+    }
+
+    private static boolean isWorldInBounds(
+            WorldView world, CellTerrainAppearance terrain, float worldX, float worldY) {
+        MapView map = world.map();
+        if (terrain == null) {
+            return map.inBounds(Math.round(worldX), Math.round(worldY));
+        }
+        float fx = terrain.cellXFromWorld(worldX, worldY);
+        float fy = terrain.cellYFromWorld(worldX, worldY);
+        if (isNearInteger(fx) && isNearInteger(fy)) {
+            return map.inBounds(Math.round(fx), Math.round(fy));
+        }
+        int x0 = (int) Math.floor(fx);
+        int y0 = (int) Math.floor(fy);
+        int inCount = 0;
+        for (int dy = 0; dy <= 1; dy++) {
+            for (int dx = 0; dx <= 1; dx++) {
+                if (map.inBounds(x0 + dx, y0 + dy)) {
+                    inCount++;
+                }
+            }
+        }
+        return inCount >= 2;
+    }
+
+    private static boolean evaluateWorldCellState(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY,
+            boolean checkExplored) {
+        if (viewerId < 0 || viewerId >= world.playerCount()) {
+            return false;
+        }
+        MapView map = world.map();
+        if (terrain == null) {
+            int cx = Math.round(worldX);
+            int cy = Math.round(worldY);
+            return checkExplored
+                    ? isCellExplored(world, viewerId, cx, cy)
+                    : isCellVisible(world, viewerId, cx, cy);
+        }
+        float fx = terrain.cellXFromWorld(worldX, worldY);
+        float fy = terrain.cellYFromWorld(worldX, worldY);
+        if (isNearInteger(fx) && isNearInteger(fy)) {
+            int cx = Math.round(fx);
+            int cy = Math.round(fy);
+            return checkExplored
+                    ? isCellExplored(world, viewerId, cx, cy)
+                    : isCellVisible(world, viewerId, cx, cy);
+        }
+        int x0 = (int) Math.floor(fx);
+        int y0 = (int) Math.floor(fy);
+        int inBounds = 0;
+        int matched = 0;
+        for (int dy = 0; dy <= 1; dy++) {
+            for (int dx = 0; dx <= 1; dx++) {
+                int cx = x0 + dx;
+                int cy = y0 + dy;
+                if (!map.inBounds(cx, cy)) {
+                    continue;
+                }
+                inBounds++;
+                boolean ok =
+                        checkExplored
+                                ? isCellExplored(world, viewerId, cx, cy)
+                                : isCellVisible(world, viewerId, cx, cy);
+                if (ok) {
+                    matched++;
+                }
+            }
+        }
+        if (inBounds == 0) {
+            return false;
+        }
+        return matched >= Math.min(2, inBounds);
+    }
+
+    private static boolean isNearInteger(float value) {
+        return Math.abs(value - Math.round(value)) < 0.25f;
+    }
 }

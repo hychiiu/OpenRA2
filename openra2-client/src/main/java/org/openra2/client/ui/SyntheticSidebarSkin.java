@@ -37,6 +37,18 @@ public final class SyntheticSidebarSkin implements SidebarSkin {
     }
 
     @Override
+    public float preferredScale(int viewportWidth, int viewportHeight) {
+        if (viewportWidth >= 480 && viewportHeight >= 300) {
+            return 1.0f;
+        }
+        float scale = Math.min(viewportWidth / 480.0f, viewportHeight / 300.0f);
+        if (scale < 0.4f) {
+            return 0.4f;
+        }
+        return scale > 1.0f ? 1.0f : scale;
+    }
+
+    @Override
     public Optional<RadarRect> radarRect(int left, int height) {
         if (height < 400) {
             return Optional.empty();

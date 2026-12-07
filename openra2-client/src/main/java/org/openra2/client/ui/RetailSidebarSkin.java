@@ -124,6 +124,18 @@ public final class RetailSidebarSkin implements SidebarSkin {
     }
 
     @Override
+    public float preferredScale(int viewportWidth, int viewportHeight) {
+        if (viewportWidth >= 640 && viewportHeight >= 480) {
+            return 1.0f;
+        }
+        float scale = Math.min(viewportWidth / 640.0f, viewportHeight / 480.0f);
+        if (scale < 0.35f) {
+            return 0.35f;
+        }
+        return scale > 1.0f ? 1.0f : scale;
+    }
+
+    @Override
     public Optional<RadarRect> radarRect(int left, int height) {
         if (height < BODY_Y) {
             return Optional.empty();

@@ -100,4 +100,13 @@ public interface EntityView {
      * @return 占地高度，必须为正
      */
     int footprintHeight();
+
+    /**
+     * 当前实体是否正在移动中，用于渲染层在待机与行进动画之间切换。
+     *
+     * @return 若处于移动行进状态则返回 {@code true}
+     */
+    default boolean isMoving() {
+        return false;
+    }
 }

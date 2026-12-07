@@ -132,7 +132,7 @@ public final class SpriteBatch {
                             atlas.region(AtlasKey.sprite(draw.sprite(), draw.frame())),
                             draw.screenX(),
                             draw.screenY(),
-                            zoom,
+                            zoom * draw.scale(),
                             paletteTable.rowOf(draw.palette()),
                             blendMode,
                             draw.opacity(),

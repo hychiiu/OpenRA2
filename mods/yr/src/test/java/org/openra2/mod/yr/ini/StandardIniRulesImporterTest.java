@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import org.junit.jupiter.api.Test;
 import org.openra2.core.api.UnitRules;
-import org.openra2.core.math.Fixed16;
 
 final class StandardIniRulesImporterTest {
 
@@ -67,7 +66,7 @@ final class StandardIniRulesImporterTest {
         assertEquals(40, scout.maxHealth());
         assertEquals(100, scout.cost());
         assertEquals(1, scout.footprintWidth());
-        assertEquals(Fixed16.fromRatio(4 * 15, 256).raw(), scout.maxSpeed().raw());
+        assertEquals(RuleUnitConversions.cellsPerSecond(4).raw(), scout.maxSpeed().raw());
         assertTrue(scout.weaponTypeId() != UnitRules.NO_WEAPON);
         assertEquals(8, rules.weapon(scout.weaponTypeId()).damage());
         assertEquals(20, rules.weapon(scout.weaponTypeId()).cooldownTicks());

@@ -5,13 +5,13 @@ import java.util.Objects;
 import java.util.Optional;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.EntityView;
-import org.openra2.core.api.FogView;
 import org.openra2.core.api.MapView;
 import org.openra2.core.api.ProjectileView;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.FixedConversions;
+import org.openra2.renderer.palette.ShadowPalette;
 import org.openra2.renderer.voxel.VoxelAtlasCache;
 
 /**
@@ -23,8 +23,8 @@ import org.openra2.renderer.voxel.VoxelAtlasCache;
  */
 public final class WorldViewIsoScene {
 
-    private static final float SHROUD_EDGE_OPACITY = 0.85f;
-    private static final float FOG_EDGE_OPACITY = 0.30f;
+    private static final float SHROUD_EDGE_OPACITY = 1.0f;
+    private static final float FOG_EDGE_OPACITY = 0.50f;
 
     /** 禁止实例化。 */
     private WorldViewIsoScene() {}
@@ -198,7 +198,8 @@ public final class WorldViewIsoScene {
                 terrain,
                 null,
                 FogRenderOptions.disabled(),
-                CellLightingMap.NEUTRAL);
+                CellLightingMap.NEUTRAL,
+                EntityAnimContext.EMPTY);
     }
 
     /**
@@ -279,13 +280,60 @@ public final class WorldViewIsoScene {
             CellTerrainAppearance terrain,
             FogRenderOptions fogOptions,
             CellLightingMap lightingMap) {
+        return fromVisibleInterpolated(
+                previous,
+                current,
+                alpha,
+                camera,
+                binding,
+                terrain,
+                fogOptions,
+                lightingMap,
+                EntityAnimContext.EMPTY);
+    }
+
+    /**
+     * 围绕 {@code camera} 视口覆盖范围执行帧间插值装配，支持实体视觉时间线（步兵行进与建筑建造动画）、每玩家战争迷雾、隐蔽敌军裁剪及逐格动态照明。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param alpha 帧间插值系数，位于 {@code [0, 1]}
+     * @param camera 已定位的摄像机，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @param terrain 可选逐格地形外观
+     * @param fogOptions 战争迷雾可视化策略，不得为 {@code null}
+     * @param lightingMap 逐格动态照明与点光源模型，不得为 {@code null}
+     * @param animContext 实体动画时间线查询上下文，不得为 {@code null}
+     * @return 视口内插值场景，永不为 {@code null}
+     * @throws NullPointerException 若必选参数为 {@code null}
+     * @throws IllegalArgumentException 若 {@code alpha} 不在 {@code [0, 1]}
+     */
+    public static IsoScene fromVisibleInterpolated(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            Camera camera,
+            IsoSceneBinding binding,
+            CellTerrainAppearance terrain,
+            FogRenderOptions fogOptions,
+            CellLightingMap lightingMap,
+            EntityAnimContext animContext) {
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(camera, "camera");
         Objects.requireNonNull(binding, "binding");
         Objects.requireNonNull(fogOptions, "fogOptions");
         Objects.requireNonNull(lightingMap, "lightingMap");
+        Objects.requireNonNull(animContext, "animContext");
         return assembleInterpolated(
-                previous, current, alpha, binding, terrain, camera, fogOptions, lightingMap);
+                previous,
+                current,
+                alpha,
+                binding,
+                terrain,
+                camera,
+                fogOptions,
+                lightingMap,
+                animContext);
     }
 
     /**
@@ -314,19 +362,23 @@ public final class WorldViewIsoScene {
             if (!entity.isAlive()) {
                 continue;
             }
-            int direction256 = (entity.heading().toBrads() >> 8) & 0xFF;
+            int headingBrads = entity.heading().toBrads();
+            int direction256 = (headingBrads >> 8) & 0xFF;
             addEntitySprites(
                     builder,
                     world,
                     entity,
                     FixedConversions.toFloat(entity.x()),
                     FixedConversions.toFloat(entity.y()),
+                    (float) headingBrads,
                     direction256,
+                    entity.isMoving(),
                     binding,
                     terrain,
                     cullingCamera,
                     fogOptions,
-                    lightingMap);
+                    lightingMap,
+                    EntityAnimContext.EMPTY);
         }
         int[] projectileIds = world.projectileIds();
         IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
@@ -345,6 +397,7 @@ public final class WorldViewIsoScene {
                     cellY,
                     projectileChoice,
                     projectileChoice.frame(),
+                    -1,
                     RgbTint.NEUTRAL,
                     terrain,
                     cullingCamera);
@@ -363,6 +416,7 @@ public final class WorldViewIsoScene {
      * @param cullingCamera 可选裁剪摄像机
      * @param fogOptions 战争迷雾策略
      * @param lightingMap 逐格照明模型
+     * @param animContext 实体动画时间线查询上下文
      * @return 场景
      */
     private static IsoScene assembleInterpolated(
@@ -373,7 +427,8 @@ public final class WorldViewIsoScene {
             CellTerrainAppearance terrain,
             Camera cullingCamera,
             FogRenderOptions fogOptions,
-            CellLightingMap lightingMap) {
+            CellLightingMap lightingMap,
+            EntityAnimContext animContext) {
         List<WorldViewInterpolator.InterpolatedEntity> entities =
                 WorldViewInterpolator.interpolateEntities(previous, current, alpha);
         List<WorldViewInterpolator.InterpolatedProjectile> projectiles =
@@ -388,12 +443,15 @@ public final class WorldViewIsoScene {
                     interpolated.entity(),
                     interpolated.x(),
                     interpolated.y(),
+                    interpolated.headingBrads(),
                     interpolated.direction256(),
+                    interpolated.moving(),
                     binding,
                     terrain,
                     cullingCamera,
                     fogOptions,
-                    lightingMap);
+                    lightingMap,
+                    animContext);
         }
         IsoSceneBinding.SpriteChoice projectileChoice = binding.choiceFor(-1);
         for (int i = 0; i < projectiles.size(); i++) {
@@ -412,6 +470,7 @@ public final class WorldViewIsoScene {
                     interpolated.y(),
                     projectileChoice,
                     projectileChoice.frame(),
+                    -1,
                     RgbTint.NEUTRAL,
                     terrain,
                     cullingCamera);
@@ -567,54 +626,19 @@ public final class WorldViewIsoScene {
         builder.addCell(placement.withTint(tint));
 
         if (!placement.extraOnly() && viewer >= 0 && viewer < world.playerCount()) {
-            FogView fog = world.fog();
-            int shroudMask =
-                    FogVisibility.shroudNeighborMask(
-                            fog, viewer, map.width(), map.height(), cellX, cellY);
-            if (shroudMask != 0) {
-                builder.addSprite(
-                        new SpritePlacement(
-                                placement.cellX(),
-                                placement.cellY(),
-                                ShroudOverlayAssets.SHROUD_EDGE_SPRITE_ID,
-                                shroudMask,
-                                ShroudOverlayAssets.SHROUD_EDGE_Z,
-                                ShroudOverlayAssets.SHROUD_PALETTE_ID,
-                                placement.elevation(),
-                                0,
-                                ShroudOverlayAssets.SHROUD_SCREEN_OFFSET_Y,
-                                0,
-                                BlendMode.ALPHA,
-                                SHROUD_EDGE_OPACITY,
-                                RgbTint.NEUTRAL,
-                                null));
-            } else if (visible) {
-                int fogMask =
-                        FogVisibility.fogNeighborMask(
-                                fog, viewer, map.width(), map.height(), cellX, cellY);
-                if (fogMask != 0) {
-                    builder.addSprite(
-                            new SpritePlacement(
-                                    placement.cellX(),
-                                    placement.cellY(),
-                                    ShroudOverlayAssets.SHROUD_EDGE_SPRITE_ID,
-                                    fogMask,
-                                    ShroudOverlayAssets.FOG_EDGE_Z,
-                                    ShroudOverlayAssets.SHROUD_PALETTE_ID,
-                                    placement.elevation(),
-                                    0,
-                                    ShroudOverlayAssets.SHROUD_SCREEN_OFFSET_Y,
-                                    0,
-                                    BlendMode.ALPHA,
-                                    FOG_EDGE_OPACITY,
-                                    RgbTint.NEUTRAL,
-                                    null));
-                }
-            }
+            emitWorldEdgeMasks(
+                    builder,
+                    world,
+                    terrain,
+                    viewer,
+                    placement.cellX(),
+                    placement.cellY(),
+                    placement.elevation(),
+                    visible);
         }
     }
 
-    /** 处理半格地形、悬崖立面或垫底图块的迷雾显隐与逐格染色。 */
+    /** 处理半格地形、悬崖立面或垫底图块的迷雾显隐、逐格染色及半格平滑迷雾边缘。 */
     private static void addExtraCell(
             IsoScene.Builder builder,
             WorldView world,
@@ -630,31 +654,91 @@ public final class WorldViewIsoScene {
             builder.addCell(extra.withTint(tint));
             return;
         }
-        MapView map = world.map();
-        int cx =
-                clampInt(
-                        Math.round(terrain.cellXFromWorld(extra.cellX(), extra.cellY())),
-                        0,
-                        map.width() - 1);
-        int cy =
-                clampInt(
-                        Math.round(terrain.cellYFromWorld(extra.cellX(), extra.cellY())),
-                        0,
-                        map.height() - 1);
         int viewer = fogOptions.viewerPlayerId();
-        boolean explored = FogVisibility.isCellExplored(world, viewer, cx, cy);
+        boolean explored =
+                FogVisibility.isWorldExplored(world, terrain, viewer, extra.cellX(), extra.cellY());
         if (!explored) {
             if (!extra.extraOnly()) {
                 emitShroudDiamond(builder, extra.cellX(), extra.cellY(), extra.elevation());
             }
             return;
         }
-        boolean visible = FogVisibility.isCellVisible(world, viewer, cx, cy);
+        boolean visible =
+                FogVisibility.isWorldVisible(world, terrain, viewer, extra.cellX(), extra.cellY());
         RgbTint tint = lightingMap.tintAt(extra.cellX(), extra.cellY(), extra.elevation());
         if (!visible) {
             tint = tint.multiply(RgbTint.FOG_DIM);
         }
         builder.addCell(extra.withTint(tint));
+        if (!extra.extraOnly() && viewer >= 0 && viewer < world.playerCount()) {
+            emitWorldEdgeMasks(
+                    builder,
+                    world,
+                    terrain,
+                    viewer,
+                    extra.cellX(),
+                    extra.cellY(),
+                    extra.elevation(),
+                    visible);
+        }
+    }
+
+    /** 按世界 8 邻域探测并叠画平滑圆角黑幕边缘与半暗迷雾边缘（{@link BlendMode#ALPHA_IMAGE}）。 */
+    private static void emitWorldEdgeMasks(
+            IsoScene.Builder builder,
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewer,
+            float worldX,
+            float worldY,
+            int elevation,
+            boolean visible) {
+        if (visible) {
+            int fogMask = FogVisibility.fogWorldMask(world, terrain, viewer, worldX, worldY);
+            if (fogMask != 0) {
+                int fogFrame = ShroudOverlayAssets.edgeFrameForMask(fogMask);
+                if (fogFrame > 0) {
+                    builder.addSprite(
+                            new SpritePlacement(
+                                    worldX,
+                                    worldY,
+                                    ShroudOverlayAssets.SHROUD_EDGE_SPRITE_ID,
+                                    fogFrame,
+                                    ShroudOverlayAssets.FOG_EDGE_Z,
+                                    ShroudOverlayAssets.SHROUD_PALETTE_ID,
+                                    elevation,
+                                    0,
+                                    ShroudOverlayAssets.SHROUD_SCREEN_OFFSET_Y,
+                                    0,
+                                    BlendMode.ALPHA_IMAGE,
+                                    FOG_EDGE_OPACITY,
+                                    RgbTint.NEUTRAL,
+                                    null));
+                }
+            }
+        }
+        int shroudMask = FogVisibility.shroudWorldMask(world, terrain, viewer, worldX, worldY);
+        if (shroudMask != 0) {
+            int shroudFrame = ShroudOverlayAssets.edgeFrameForMask(shroudMask);
+            if (shroudFrame > 0) {
+                builder.addSprite(
+                        new SpritePlacement(
+                                worldX,
+                                worldY,
+                                ShroudOverlayAssets.SHROUD_EDGE_SPRITE_ID,
+                                shroudFrame,
+                                ShroudOverlayAssets.SHROUD_EDGE_Z,
+                                ShroudOverlayAssets.SHROUD_PALETTE_ID,
+                                elevation,
+                                0,
+                                ShroudOverlayAssets.SHROUD_SCREEN_OFFSET_Y,
+                                0,
+                                BlendMode.ALPHA_IMAGE,
+                                SHROUD_EDGE_OPACITY,
+                                RgbTint.NEUTRAL,
+                                null));
+            }
+        }
     }
 
     /** 在指定世界位置放置一枚纯黑 60×30 未探索黑幕菱形遮罩。 */
@@ -678,19 +762,22 @@ public final class WorldViewIsoScene {
                         null));
     }
 
-    /** 为存活实体追加精灵：按战争迷雾规则隐藏未看见的敌方机动单位、为迷雾下的已探索建筑叠加半暗染色、并应用多朝向离散转向与局部光照染色。 */
+    /** 为存活实体追加精灵：按战争迷雾规则裁剪/半暗化，并在建造期间播放部署动画，随后切换步兵 8 向序列、载具多朝向、阴影与局部光照染色。 */
     private static void addEntitySprites(
             IsoScene.Builder builder,
             WorldView world,
             EntityView entity,
             float worldCellX,
             float worldCellY,
+            float headingBrads,
             int direction256,
+            boolean moving,
             IsoSceneBinding binding,
             CellTerrainAppearance terrain,
             Camera cullingCamera,
             FogRenderOptions fogOptions,
-            CellLightingMap lightingMap) {
+            CellLightingMap lightingMap,
+            EntityAnimContext animContext) {
         boolean isStructure =
                 fogOptions.enabled() && fogOptions.isStructureType().test(entity.typeId());
         if (fogOptions.enabled()
@@ -699,10 +786,6 @@ public final class WorldViewIsoScene {
             return;
         }
         IsoSceneBinding.SpriteChoice choice = binding.choiceFor(entity);
-        int bodyFrame =
-                choice.facingCount() > 1
-                        ? VoxelAtlasCache.quantizeFacing(direction256, choice.facingCount())
-                        : choice.frame();
         boolean fogDimmed =
                 fogOptions.enabled()
                         && FogVisibility.isEntityDimmedUnderFog(
@@ -710,6 +793,71 @@ public final class WorldViewIsoScene {
 
         int width = entity.footprintWidth();
         int height = entity.footprintHeight();
+        if (choice.buildupAnim() != null) {
+            IsoSceneBinding.BuildupAnimSpec buildup = choice.buildupAnim();
+            double buildupElapsed =
+                    animContext.buildupElapsedSeconds(entity.id(), buildup.durationSeconds());
+            if (buildupElapsed >= 0.0 && buildupElapsed < buildup.durationSeconds()) {
+                int originX = entity.occupiedCellX();
+                int originY = entity.occupiedCellY();
+                float centerX = originX + (width - 1) * 0.5f;
+                float centerY = originY + (height - 1) * 0.5f;
+                int buildupFrame =
+                        Math.min(
+                                buildup.frameCount() - 1,
+                                Math.max(0, (int) Math.floor(buildupElapsed * buildup.fps())));
+                int buildupShadow =
+                        buildup.shadowFrameOffset() > 0
+                                ? buildupFrame + buildup.shadowFrameOffset()
+                                : -1;
+                RgbTint tint = entityTintAt(centerX, centerY, terrain, lightingMap, fogDimmed);
+                addSpriteAndShadow(
+                        builder,
+                        centerX,
+                        centerY,
+                        buildup.sprite(),
+                        buildupFrame,
+                        buildupShadow,
+                        choice.palette(),
+                        tint,
+                        terrain,
+                        cullingCamera);
+                return;
+            }
+        }
+
+        int bodyFrame;
+        int shadowFrame = -1;
+        if (choice.infantryAnim() != null) {
+            IsoSceneBinding.InfantryAnimSpec spec = choice.infantryAnim();
+            int facing8 = screenFacing8(headingBrads, terrain);
+            double unitSec = Math.max(0.0, animContext.unitAnimSeconds(entity.id(), moving));
+            int rawFrame;
+            if (moving) {
+                int step =
+                        Math.floorMod((int) Math.floor(unitSec * spec.walkFps()), spec.walkCount());
+                rawFrame = spec.walkStart() + facing8 * spec.walkFacingStride() + step;
+            } else {
+                rawFrame = spec.readyStart() + facing8 * spec.readyFacingStride();
+            }
+            bodyFrame = Math.min(Math.max(rawFrame, 0), spec.bodyFrameCount() - 1);
+            if (spec.shadowFrameOffset() > 0) {
+                shadowFrame = bodyFrame + spec.shadowFrameOffset();
+            }
+        } else if (choice.facingCount() > 1) {
+            int effectiveDir =
+                    terrain == null ? direction256 : screenVxlDirection256(headingBrads, terrain);
+            bodyFrame = VoxelAtlasCache.quantizeFacing(effectiveDir, choice.facingCount());
+            if (choice.shadowFrameOffset() > 0) {
+                shadowFrame = bodyFrame + choice.shadowFrameOffset();
+            }
+        } else {
+            bodyFrame = choice.frame();
+            if (choice.shadowFrameOffset() > 0) {
+                shadowFrame = bodyFrame + choice.shadowFrameOffset();
+            }
+        }
+
         if (width == 1 && height == 1) {
             RgbTint tint = entityTintAt(worldCellX, worldCellY, terrain, lightingMap, fogDimmed);
             addChoice(
@@ -718,6 +866,7 @@ public final class WorldViewIsoScene {
                     worldCellY,
                     choice,
                     bodyFrame,
+                    shadowFrame,
                     tint,
                     terrain,
                     cullingCamera);
@@ -729,7 +878,16 @@ public final class WorldViewIsoScene {
             float worldX = originX + (width - 1) * 0.5f;
             float worldY = originY + (height - 1) * 0.5f;
             RgbTint tint = entityTintAt(worldX, worldY, terrain, lightingMap, fogDimmed);
-            addChoice(builder, worldX, worldY, choice, bodyFrame, tint, terrain, cullingCamera);
+            addChoice(
+                    builder,
+                    worldX,
+                    worldY,
+                    choice,
+                    bodyFrame,
+                    shadowFrame,
+                    tint,
+                    terrain,
+                    cullingCamera);
             return;
         }
         for (int cellY = originY; cellY < originY + height; cellY++) {
@@ -741,11 +899,44 @@ public final class WorldViewIsoScene {
                         (float) cellY,
                         choice,
                         bodyFrame,
+                        shadowFrame,
                         tint,
                         terrain,
                         cullingCamera);
             }
         }
+    }
+
+    /** 将模拟世界航向角转换为屏幕空间 8 向步兵帧朝向（Westwood 约定：0=北，逆时针递增至 7=东北）。 */
+    private static int screenFacing8(float headingBrads, CellTerrainAppearance terrain) {
+        double rad = headingBrads * (2.0 * Math.PI / 65536.0);
+        float dx = (float) Math.cos(rad);
+        float dy = (float) Math.sin(rad);
+        float dwx = terrain == null ? dx : terrain.displayX(dx, dy) - terrain.displayX(0.0f, 0.0f);
+        float dwy = terrain == null ? dy : terrain.displayY(dx, dy) - terrain.displayY(0.0f, 0.0f);
+        double sxIso = dwx - dwy;
+        double syIso = dwx + dwy;
+        double ccwFromNorth = Math.atan2(-sxIso, -syIso);
+        if (ccwFromNorth < 0.0) {
+            ccwFromNorth += 2.0 * Math.PI;
+        }
+        return ((int) Math.round(ccwFromNorth * 8.0 / (2.0 * Math.PI))) & 7;
+    }
+
+    /** 将模拟世界航向角转换为体素光栅器使用的屏幕方向编码（0=东北，顺时针 256 等分）。 */
+    private static int screenVxlDirection256(float headingBrads, CellTerrainAppearance terrain) {
+        double rad = headingBrads * (2.0 * Math.PI / 65536.0);
+        float dx = (float) Math.cos(rad);
+        float dy = (float) Math.sin(rad);
+        float dwx = terrain.displayX(dx, dy) - terrain.displayX(0.0f, 0.0f);
+        float dwy = terrain.displayY(dx, dy) - terrain.displayY(0.0f, 0.0f);
+        double sxIso = dwx - dwy;
+        double syIso = dwx + dwy;
+        double cwFromNe = Math.atan2(syIso, sxIso) + Math.PI * 0.25;
+        if (cwFromNe < 0.0) {
+            cwFromNe += 2.0 * Math.PI;
+        }
+        return ((int) Math.round(cwFromNe * 256.0 / (2.0 * Math.PI))) & 0xFF;
     }
 
     /** 计算实体在给定矩形坐标处的照明与迷雾组合染色。 */
@@ -765,45 +956,34 @@ public final class WorldViewIsoScene {
         return fogDimmed ? tint.multiply(RgbTint.FOG_DIM) : tint;
     }
 
-    /** 在矩形网格坐标对应的绘制世界位置叠画主体与可选的活动动画；提供裁剪摄像机时跳过视口外精灵。 */
+    /** 在矩形网格坐标对应的绘制世界位置叠画阴影、主体与可选的活动动画；提供裁剪摄像机时跳过视口外精灵。 */
     private static void addChoice(
             IsoScene.Builder builder,
             float cellX,
             float cellY,
             IsoSceneBinding.SpriteChoice choice,
             int bodyFrame,
+            int shadowFrame,
             RgbTint tint,
             CellTerrainAppearance terrain,
             Camera cullingCamera) {
-        float worldX = displayX(terrain, cellX, cellY);
-        float worldY = displayY(terrain, cellX, cellY);
-        int elevation = elevationAt(terrain, cellX, cellY);
-        if (cullingCamera != null
-                && !IsoViewportCuller.isWorldPointVisible(
-                        cullingCamera,
-                        worldX,
-                        worldY,
-                        elevation,
-                        IsoViewportCuller.DEFAULT_SPRITE_MARGIN_PIXELS)) {
+        if (!addSpriteAndShadow(
+                builder,
+                cellX,
+                cellY,
+                choice.sprite(),
+                bodyFrame,
+                shadowFrame,
+                choice.palette(),
+                tint,
+                terrain,
+                cullingCamera)) {
             return;
         }
-        builder.addSprite(
-                new SpritePlacement(
-                        worldX,
-                        worldY,
-                        choice.sprite(),
-                        bodyFrame,
-                        1,
-                        choice.palette(),
-                        elevation,
-                        0,
-                        0,
-                        0,
-                        BlendMode.OPAQUE,
-                        1.0f,
-                        tint,
-                        null));
         if (choice.hasOverlay()) {
+            float worldX = displayX(terrain, cellX, cellY);
+            float worldY = displayY(terrain, cellX, cellY);
+            int elevation = elevationAt(terrain, cellX, cellY);
             builder.addSprite(
                     new SpritePlacement(
                             worldX,
@@ -823,15 +1003,65 @@ public final class WorldViewIsoScene {
         }
     }
 
-    /** 把整数坐标钳制到闭区间 {@code [min, max]}。 */
-    private static int clampInt(int value, int min, int max) {
-        if (value < min) {
-            return min;
+    /** 发射单帧本体及其可选阴影精灵；若被摄像机视口裁剪则返回 {@code false}。 */
+    private static boolean addSpriteAndShadow(
+            IsoScene.Builder builder,
+            float cellX,
+            float cellY,
+            AssetId sprite,
+            int bodyFrame,
+            int shadowFrame,
+            AssetId palette,
+            RgbTint tint,
+            CellTerrainAppearance terrain,
+            Camera cullingCamera) {
+        float worldX = displayX(terrain, cellX, cellY);
+        float worldY = displayY(terrain, cellX, cellY);
+        int elevation = elevationAt(terrain, cellX, cellY);
+        if (cullingCamera != null
+                && !IsoViewportCuller.isWorldPointVisible(
+                        cullingCamera,
+                        worldX,
+                        worldY,
+                        elevation,
+                        IsoViewportCuller.DEFAULT_SPRITE_MARGIN_PIXELS)) {
+            return false;
         }
-        if (value > max) {
-            return max;
+        if (shadowFrame >= 0) {
+            builder.addSprite(
+                    new SpritePlacement(
+                            worldX,
+                            worldY,
+                            sprite,
+                            shadowFrame,
+                            0,
+                            ShadowPalette.ID,
+                            elevation,
+                            0,
+                            0,
+                            0,
+                            BlendMode.SHADOW,
+                            1.0f,
+                            RgbTint.NEUTRAL,
+                            null));
         }
-        return value;
+        builder.addSprite(
+                new SpritePlacement(
+                        worldX,
+                        worldY,
+                        sprite,
+                        bodyFrame,
+                        1,
+                        palette,
+                        elevation,
+                        0,
+                        0,
+                        0,
+                        BlendMode.OPAQUE,
+                        1.0f,
+                        tint,
+                        null));
+        return true;
     }
 
     /**

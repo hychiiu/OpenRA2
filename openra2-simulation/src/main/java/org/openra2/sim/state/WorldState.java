@@ -1373,7 +1373,7 @@ public final class WorldState implements SimulationContext {
             }
             if (rules.unit(unit.typeId()).isStructure()) {
                 hasStructure = true;
-                if (BuildingPlacement.orthogonallyAdjacent(
+                if (BuildingPlacement.withinBuildGap(
                         originX,
                         originY,
                         width,
@@ -1381,7 +1381,8 @@ public final class WorldState implements SimulationContext {
                         unit.occupiedX(),
                         unit.occupiedY(),
                         unit.footprintWidth(),
-                        unit.footprintHeight())) {
+                        unit.footprintHeight(),
+                        BuildingPlacement.DEFAULT_BUILD_GAP)) {
                     return true;
                 }
             }
@@ -1394,7 +1395,7 @@ public final class WorldState implements SimulationContext {
             if (!unit.isAlive() || unit.ownerId() != playerId) {
                 continue;
             }
-            if (BuildingPlacement.orthogonallyAdjacent(
+            if (BuildingPlacement.withinBuildGap(
                     originX,
                     originY,
                     width,
@@ -1402,7 +1403,8 @@ public final class WorldState implements SimulationContext {
                     unit.occupiedX(),
                     unit.occupiedY(),
                     unit.footprintWidth(),
-                    unit.footprintHeight())) {
+                    unit.footprintHeight(),
+                    BuildingPlacement.DEFAULT_BUILD_GAP)) {
                 return true;
             }
         }

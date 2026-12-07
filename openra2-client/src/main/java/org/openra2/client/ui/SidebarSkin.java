@@ -49,6 +49,17 @@ public interface SidebarSkin {
     int width();
 
     /**
+     * 计算给定逻辑窗口尺寸下推荐的侧边栏缩放倍数，保证小窗口内仍可完整容纳功能键、雷达与建造列表。
+     *
+     * @param viewportWidth 窗口逻辑宽度（像素）
+     * @param viewportHeight 窗口逻辑高度（像素）
+     * @return 推荐缩放倍数（位于 {@code (0, 1]} 之间）
+     */
+    default float preferredScale(int viewportWidth, int viewportHeight) {
+        return 1.0f;
+    }
+
+    /**
      * 返回当前窗口高度下侧边栏内置雷达小地图的屏幕矩形热区；若视口高度不足以容纳雷达区则返回空。
      *
      * @param left 侧边栏左边缘（像素）

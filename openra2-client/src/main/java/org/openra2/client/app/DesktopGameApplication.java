@@ -23,6 +23,7 @@ import org.openra2.renderer.scene.CellLightingMap;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.DynamicSceneAssets;
+import org.openra2.renderer.scene.EntityAnimContext;
 import org.openra2.renderer.scene.FogRenderOptions;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoScene;
@@ -60,6 +61,7 @@ public final class DesktopGameApplication implements GameApplication {
     private final SidebarController sidebarController;
     private final TacticalInputController tacticalInput;
     private final TacticalHudOverlay tacticalHud;
+    private final EntityVisualTimeline visualTimeline;
 
     private volatile boolean stopRequested;
     private boolean started;
@@ -90,14 +92,6 @@ public final class DesktopGameApplication implements GameApplication {
                                                 scenario.localPlayerId(),
                                                 "allied"));
         this.session = new RealtimeGameSession(scenario, audio, true);
-        int worldWidth = Math.max(1, options.width() - scenario.sidebarSkin().width());
-        Camera camera = Camera.classicRa2(worldWidth, options.height());
-        camera.setZoom(options.zoom());
-        this.cameraController = new CameraController(camera);
-        WorldView initialView = this.session.sampleRenderState(System.nanoTime()).current();
-        this.cameraController.setWorldBounds(measureWorldBounds(initialView, scenario));
-        this.cameraController.lookAt(
-                scenario.focusWorldX(), scenario.focusWorldY(), scenario.focusElevation());
         this.sidebarState = new SidebarState();
         this.userInterface =
                 new SnapshotUserInterface(
@@ -109,6 +103,16 @@ public final class DesktopGameApplication implements GameApplication {
                         scenario.cameosByType(),
                         scenario.rules(),
                         this.sidebarState);
+        int worldWidth = Math.max(1, this.userInterface.sidebarLeft());
+        Camera camera = Camera.classicRa2(worldWidth, options.height());
+        camera.setZoom(options.zoom());
+        this.cameraController = new CameraController(camera);
+        WorldView initialView = this.session.sampleRenderState(System.nanoTime()).current();
+        this.visualTimeline = new EntityVisualTimeline();
+        this.visualTimeline.seed(initialView);
+        this.cameraController.setWorldBounds(measureWorldBounds(initialView, scenario));
+        this.cameraController.lookAt(
+                scenario.focusWorldX(), scenario.focusWorldY(), scenario.focusElevation());
         this.dynamicUiAssets = new DynamicSceneAssets(scenario.uiAssets());
         this.radarRenderer = new RadarMinimapRenderer();
         this.sidebarController =
@@ -161,10 +165,10 @@ public final class DesktopGameApplication implements GameApplication {
 
             int windowWidth = window.windowWidth();
             int windowHeight = window.windowHeight();
-            int worldViewportWidth = Math.max(1, windowWidth - userInterface.skin().width());
             if (windowWidth != userInterface.width() || windowHeight != userInterface.height()) {
                 userInterface.resize(windowWidth, windowHeight);
             }
+            int worldViewportWidth = Math.max(1, userInterface.sidebarLeft());
             Camera camera = cameraController.camera();
             if (worldViewportWidth != camera.viewportWidth()
                     || windowHeight != camera.viewportHeight()) {
@@ -234,13 +238,15 @@ public final class DesktopGameApplication implements GameApplication {
                     windowHeight);
             userInterface.setSelectedEntityId(tacticalInput.selection().primarySelectedId());
 
+            visualTimeline.sync(frameState.current(), scenario.rules(), elapsedSeconds);
             IsoScene worldScene =
                     assembleVisibleWorldScene(
                             frameState.previous(),
                             frameState.current(),
                             frameState.alpha(),
                             camera,
-                            scenario);
+                            scenario,
+                            visualTimeline);
             DrawPlan worldPlan =
                     IsoSceneBuilder.build(
                             camera, worldScene, scenario.worldAssets(), elapsedSeconds);
@@ -267,9 +273,7 @@ public final class DesktopGameApplication implements GameApplication {
                     camera,
                     scenario,
                     tacticalInput.selection(),
-                    userInterface.skin(),
-                    worldViewportWidth,
-                    windowHeight);
+                    userInterface.radarRect());
             OverlayRenderPass overlay =
                     OverlayRenderPass.unscaled(uiBuilder.build(), dynamicUiAssets);
 
@@ -344,6 +348,29 @@ public final class DesktopGameApplication implements GameApplication {
             float alpha,
             Camera camera,
             PlayableScenario scenario) {
+        return assembleVisibleWorldScene(
+                previous, current, alpha, camera, scenario, EntityAnimContext.EMPTY);
+    }
+
+    /**
+     * 按当前视口裁剪并插值装配完整等距世界场景，同时驱动实体建造/步兵时间线、战争迷雾、动态逐格照明及视口内静态地图物件裁剪。
+     *
+     * @param previous 上一逻辑帧快照
+     * @param current 当前逻辑帧快照
+     * @param alpha 插值系数
+     * @param camera 已裁剪世界视口尺寸的摄像机
+     * @param scenario 可玩场景描述
+     * @param animContext 实体动画时间线查询上下文，不得为 {@code null}
+     * @return 装配完毕的场景，永不为 {@code null}
+     */
+    static IsoScene assembleVisibleWorldScene(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            Camera camera,
+            PlayableScenario scenario,
+            EntityAnimContext animContext) {
+        Objects.requireNonNull(animContext, "animContext");
         CellTerrainAppearance terrain = scenario.terrainAppearance();
         FogRenderOptions fogOptions =
                 FogRenderOptions.forPlayer(
@@ -361,7 +388,8 @@ public final class DesktopGameApplication implements GameApplication {
                         scenario.sceneBinding(),
                         terrain,
                         fogOptions,
-                        lighting);
+                        lighting,
+                        animContext);
         List<SpritePlacement> staticObjects = scenario.staticMapObjects();
         if (staticObjects.isEmpty()) {
             return dynamic;

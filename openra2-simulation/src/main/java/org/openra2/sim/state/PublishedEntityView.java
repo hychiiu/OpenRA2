@@ -21,6 +21,7 @@ public final class PublishedEntityView implements EntityView {
     private final int occupiedCellY;
     private final int footprintWidth;
     private final int footprintHeight;
+    private final boolean moving;
 
     /**
      * 从可变单位复制一份快照。
@@ -43,6 +44,12 @@ public final class PublishedEntityView implements EntityView {
         this.occupiedCellY = unit.occupiedY();
         this.footprintWidth = unit.footprintWidth();
         this.footprintHeight = unit.footprintHeight();
+        this.moving =
+                unit.isAlive()
+                        && unit.hasDestination()
+                        && (unit.hasReservedCell()
+                                || unit.occupiedX() != unit.destX()
+                                || unit.occupiedY() != unit.destY());
     }
 
     @Override
@@ -108,5 +115,10 @@ public final class PublishedEntityView implements EntityView {
     @Override
     public int footprintHeight() {
         return footprintHeight;
+    }
+
+    @Override
+    public boolean isMoving() {
+        return moving;
     }
 }

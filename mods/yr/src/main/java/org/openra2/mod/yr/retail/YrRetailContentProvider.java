@@ -1038,6 +1038,134 @@ public final class YrRetailContentProvider implements RetailContentProvider {
             return rate;
         }
 
+        @Override
+        public Optional<InfantrySequence> infantrySequence(String typeName) {
+            Objects.requireNonNull(typeName, "typeName");
+            if (art == null || typeName.isBlank()) {
+                return Optional.empty();
+            }
+            String imageName = UnitVisualRules.unitImageName(typeName, rules, art);
+            String sequenceName = readArtValue(typeName, imageName, "Sequence");
+            if (sequenceName.isEmpty()) {
+                return Optional.empty();
+            }
+            Optional<IniSection> seqSection = art.section(sequenceName);
+            if (seqSection.isEmpty()) {
+                return Optional.empty();
+            }
+            int[] ready = parseSequenceTriplet(seqSection.get().get("Ready").orElse(""));
+            int[] walk = parseSequenceTriplet(seqSection.get().get("Walk").orElse(""));
+            if (ready == null && walk == null) {
+                return Optional.empty();
+            }
+            int readyStart = ready != null ? ready[0] : 0;
+            int readyCount = ready != null ? ready[1] : 1;
+            int readyStride = ready != null ? ready[2] : 1;
+            int walkStart = walk != null ? walk[0] : readyStart;
+            int walkCount = walk != null ? walk[1] : readyCount;
+            int walkStride = walk != null ? walk[2] : walkCount;
+            return Optional.of(
+                    new InfantrySequence(
+                            readyStart, readyCount, readyStride, walkStart, walkCount, walkStride));
+        }
+
+        @Override
+        public List<String> structureBuildupCandidates(
+                String typeName, RetailTheaterProfile theater) {
+            Objects.requireNonNull(typeName, "typeName");
+            if (typeName.isBlank()) {
+                return List.of();
+            }
+            String imageName = UnitVisualRules.unitImageName(typeName, rules, art);
+            String buildupRaw = readArtValue(typeName, imageName, "Buildup");
+            if (buildupRaw.isEmpty() && rules != null) {
+                buildupRaw =
+                        rules.section(typeName)
+                                .flatMap(section -> section.get("Buildup"))
+                                .orElse("")
+                                .strip();
+            }
+            if (buildupRaw.isEmpty()) {
+                return List.of();
+            }
+            char theaterChar =
+                    theater == null ? TheaterSpriteNames.GENERIC : theater.newTheaterChar();
+            String newTheaterFlag = readArtValue(typeName, imageName, "NewTheater");
+            boolean newTheater =
+                    TheaterSpriteNames.appliesNewTheater(buildupRaw)
+                            || isTruthyFlag(newTheaterFlag);
+            return TheaterSpriteNames.objectCandidates(buildupRaw, newTheater, theaterChar, ".shp");
+        }
+
+        /** 先查 {@code art[typeName]}，缺失或空白时回退查 {@code art[imageName]} 读取指定键。 */
+        private String readArtValue(String typeName, String imageName, String key) {
+            if (art == null) {
+                return "";
+            }
+            if (!typeName.isBlank()) {
+                String direct = art.section(typeName).flatMap(s -> s.get(key)).orElse("").strip();
+                if (!direct.isEmpty()) {
+                    return direct;
+                }
+            }
+            if (imageName != null && !imageName.isBlank()) {
+                return art.section(imageName).flatMap(s -> s.get(key)).orElse("").strip();
+            }
+            return "";
+        }
+
+        @Override
+        public boolean isPlayableBuildItem(String typeName) {
+            Objects.requireNonNull(typeName, "typeName");
+            if (rules == null || typeName.isBlank()) {
+                return false;
+            }
+            int techLevel = StructureVisualRules.rulesInt(rules, typeName, "TechLevel", -1);
+            return techLevel >= 1 && techLevel <= 10;
+        }
+
+        /** 解析 {@code start,count[,stride[,dir]]} 序列三元组，格式无效时返回 {@code null}。 */
+        private static int[] parseSequenceTriplet(String rawValue) {
+            if (rawValue == null || rawValue.isBlank()) {
+                return null;
+            }
+            String[] parts = rawValue.strip().split(",", -1);
+            if (parts.length < 2) {
+                return null;
+            }
+            try {
+                int start = Integer.parseInt(parts[0].strip());
+                int count = Integer.parseInt(parts[1].strip());
+                if (start < 0 || count <= 0) {
+                    return null;
+                }
+                int stride = count;
+                if (parts.length >= 3) {
+                    String strideToken = parts[2].strip();
+                    if (!strideToken.isEmpty() && Character.isDigit(strideToken.charAt(0))) {
+                        stride = Integer.parseInt(strideToken);
+                    }
+                }
+                if (stride < 0) {
+                    return null;
+                }
+                return new int[] {start, count, stride};
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+
+        /** 判断 INI 布尔标志文本是否表示启用。 */
+        private static boolean isTruthyFlag(String rawFlag) {
+            if (rawFlag == null) {
+                return false;
+            }
+            String trimmed = rawFlag.strip();
+            return "yes".equalsIgnoreCase(trimmed)
+                    || "true".equalsIgnoreCase(trimmed)
+                    || "1".equals(trimmed);
+        }
+
         /** 解析 INI 键中的单精度浮点数；缺失或格式无效时返回回退值。 */
         private static float readIniFloat(IniSection section, String key, float fallback) {
             Optional<String> raw = section.get(key);

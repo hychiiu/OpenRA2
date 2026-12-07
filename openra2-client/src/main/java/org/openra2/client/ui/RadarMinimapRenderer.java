@@ -15,6 +15,7 @@ import org.openra2.core.api.FogView;
 import org.openra2.core.api.MapView;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.WorldView;
+import org.openra2.renderer.api.BlendMode;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.FixedConversions;
@@ -24,6 +25,7 @@ import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.DynamicSceneAssets;
 import org.openra2.renderer.scene.FogVisibility;
+import org.openra2.renderer.scene.RgbTint;
 import org.openra2.renderer.scene.SceneAssets;
 import org.openra2.sim.world.GridGameMap;
 
@@ -99,22 +101,60 @@ public final class RadarMinimapRenderer {
             SidebarSkin skin,
             int worldViewportWidth,
             int viewportHeight) {
+        Objects.requireNonNull(skin, "skin");
+        contribute(
+                builder,
+                dynamicUiAssets,
+                current,
+                camera,
+                scenario,
+                selection,
+                skin.radarRect(worldViewportWidth, viewportHeight));
+    }
+
+    /**
+     * 更新实时雷达图像至 {@code dynamicUiAssets} 并按给定缩放/屏幕雷达矩形提交绘制指令。
+     *
+     * @param builder UI 绘制计划构建器，不得为 {@code null}
+     * @param dynamicUiAssets 动态 UI 资产表，不得为 {@code null}
+     * @param current 当前逻辑帧世界快照，不得为 {@code null}
+     * @param camera 当前主视口摄像机，不得为 {@code null}
+     * @param scenario 可玩场景，不得为 {@code null}
+     * @param selection 本地单位选择管理器，不得为 {@code null}
+     * @param optRect 可选屏幕雷达矩形热区，不得为 {@code null}
+     * @throws NullPointerException 若任一必选对象为 {@code null}
+     */
+    public void contribute(
+            DrawPlan.Builder builder,
+            DynamicSceneAssets dynamicUiAssets,
+            WorldView current,
+            Camera camera,
+            PlayableScenario scenario,
+            SelectionManager selection,
+            Optional<SidebarSkin.RadarRect> optRect) {
         Objects.requireNonNull(builder, "builder");
         Objects.requireNonNull(dynamicUiAssets, "dynamicUiAssets");
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(camera, "camera");
         Objects.requireNonNull(scenario, "scenario");
         Objects.requireNonNull(selection, "selection");
-        Objects.requireNonNull(skin, "skin");
+        Objects.requireNonNull(optRect, "optRect");
 
-        Optional<SidebarSkin.RadarRect> optRect =
-                skin.radarRect(worldViewportWidth, viewportHeight);
         if (optRect.isEmpty()) {
             return;
         }
-        SidebarSkin.RadarRect rect = optRect.get();
-        int width = rect.width();
-        int height = rect.height();
+        SidebarSkin.RadarRect targetRect = optRect.get();
+        int width = RadarMinimapAssets.DEFAULT_WIDTH;
+        int height = RadarMinimapAssets.DEFAULT_HEIGHT;
+        float spriteScale = 1.0f;
+        SidebarSkin.RadarRect renderRect = targetRect;
+        if (targetRect.width() != width || targetRect.height() != height) {
+            spriteScale =
+                    Math.min(
+                            (float) targetRect.width() / width,
+                            (float) targetRect.height() / height);
+            renderRect = new SidebarSkin.RadarRect(targetRect.x(), targetRect.y(), width, height);
+        }
         int size = width * height;
         if (buffer.length != size) {
             buffer = new byte[size];
@@ -123,7 +163,7 @@ public final class RadarMinimapRenderer {
         MapView map = current.map();
         CellTerrainAppearance terrain = scenario.terrainAppearance();
         ensureTerrainColors(map, terrain, scenario.worldAssets());
-        Layout layout = computeLayout(rect, map, terrain);
+        Layout layout = computeLayout(renderRect, map, terrain);
 
         Arrays.fill(buffer, (byte) RadarMinimapAssets.INDEX_BACKGROUND);
         drawBorder(width, height, (byte) RadarMinimapAssets.INDEX_BORDER);
@@ -211,11 +251,16 @@ public final class RadarMinimapRenderer {
                 new SpriteDraw(
                         RadarMinimapAssets.RADAR_SPRITE_ID,
                         0,
-                        (float) rect.x(),
-                        (float) rect.y(),
+                        (float) targetRect.x(),
+                        (float) targetRect.y(),
                         RADAR_Z,
                         RadarMinimapAssets.RADAR_PALETTE_ID,
-                        -1));
+                        SpriteDraw.NO_FACTION_COLOR,
+                        (float) targetRect.y(),
+                        BlendMode.OPAQUE,
+                        1.0f,
+                        RgbTint.NEUTRAL,
+                        spriteScale));
     }
 
     /**
