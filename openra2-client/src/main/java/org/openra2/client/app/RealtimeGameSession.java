@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongSupplier;
+import org.openra2.client.audio.AudioCue;
 import org.openra2.client.audio.AudioEngine;
 import org.openra2.client.scenario.PlayableScenario;
 import org.openra2.core.api.Command;
@@ -69,6 +70,12 @@ public final class RealtimeGameSession implements AutoCloseable {
         }
     }
 
+    private sealed interface AudioWork permits SnapshotWork, CueWork {}
+
+    private record SnapshotWork(WorldView view) implements AudioWork {}
+
+    private record CueWork(AudioCue cue) implements AudioWork {}
+
     private final DeterministicSimulation simulation;
     private final AudioEngine audio;
     private final boolean closeAudio;
@@ -78,7 +85,7 @@ public final class RealtimeGameSession implements AutoCloseable {
             new SnapshotBuffer<>(new FramePairSlot(), new FramePairSlot(), new FramePairSlot());
     private final ConcurrentLinkedQueue<CommandFactory> pendingCommands =
             new ConcurrentLinkedQueue<>();
-    private final LinkedBlockingQueue<WorldView> audioQueue = new LinkedBlockingQueue<>();
+    private final LinkedBlockingQueue<AudioWork> audioQueue = new LinkedBlockingQueue<>();
     private final AtomicBoolean stopRequested = new AtomicBoolean(false);
 
     private Thread simulationThread;
@@ -180,6 +187,27 @@ public final class RealtimeGameSession implements AutoCloseable {
     }
 
     /**
+     * 触发一条由本地键鼠或侧边栏交互产生的单次声音/语音提示；若后台音频线程尚未启动则同步投递至音频引擎。
+     *
+     * @param cue 声音提示，不得为 {@code null}
+     * @throws NullPointerException 若 {@code cue} 为 {@code null}
+     * @throws IllegalStateException 若会话已经关闭
+     */
+    public void triggerAudio(AudioCue cue) {
+        Objects.requireNonNull(cue, "cue");
+        boolean running;
+        synchronized (this) {
+            ensureOpen();
+            running = started;
+        }
+        if (running) {
+            audioQueue.offer(new CueWork(cue));
+        } else {
+            audio.trigger(cue);
+        }
+    }
+
+    /**
      * 由主渲染线程调用的无锁采样方法：获取最新已发布快照对并根据当前墙钟时间计算钳制在 {@code [0, 1]} 内的插值系数。
      *
      * @param nowNanos 当前渲染帧纳秒时间戳
@@ -270,7 +298,7 @@ public final class RealtimeGameSession implements AutoCloseable {
                 continue;
             }
             WorldView next = stepSimulationOnce(now);
-            audioQueue.offer(next);
+            audioQueue.offer(new SnapshotWork(next));
             nextDeadline += stepNanos;
             if (nextDeadline <= now) {
                 nextDeadline = now + stepNanos;
@@ -278,19 +306,20 @@ public final class RealtimeGameSession implements AutoCloseable {
         }
     }
 
-    /** 专用音频线程主循环，按发布顺序消费快照之差。 */
+    /** 专用音频线程主循环，按发布顺序消费快照差异、单次交互提示并推进排队 EVA 语音。 */
     private void runAudioLoop() {
         while (!stopRequested.get()) {
             try {
-                WorldView next = audioQueue.poll(50L, TimeUnit.MILLISECONDS);
-                if (next == null) {
-                    continue;
+                AudioWork work = audioQueue.poll(50L, TimeUnit.MILLISECONDS);
+                while (work != null && !stopRequested.get()) {
+                    switch (work) {
+                        case SnapshotWork snapshot -> audio.consume(snapshot.view());
+                        case CueWork cueWork -> audio.trigger(cueWork.cue());
+                    }
+                    work = audioQueue.poll();
                 }
-                audio.consume(next);
-                WorldView extra = audioQueue.poll();
-                while (extra != null && !stopRequested.get()) {
-                    audio.consume(extra);
-                    extra = audioQueue.poll();
+                if (!stopRequested.get()) {
+                    audio.poll(nanoTimeSource.getAsLong());
                 }
             } catch (InterruptedException interrupted) {
                 if (stopRequested.get()) {

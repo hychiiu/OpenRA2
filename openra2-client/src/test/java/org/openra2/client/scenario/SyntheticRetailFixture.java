@@ -8,8 +8,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import org.openra2.assets.aud.AudCodec;
+import org.openra2.assets.aud.AudFile;
+import org.openra2.assets.aud.AudioBagArchive;
+import org.openra2.assets.aud.WavFile;
 import org.openra2.assets.fnt.FntFile;
 import org.openra2.assets.fnt.FntGlyph;
+import org.openra2.assets.io.LittleEndianOutput;
 import org.openra2.assets.mix.MixEntry;
 import org.openra2.assets.mix.MixFile;
 import org.openra2.assets.mix.MixNameHash;
@@ -43,6 +48,11 @@ public final class SyntheticRetailFixture {
                         + "[AudioVisual]\n"
                         + "ConditionYellow=50%\n"
                         + "ConditionRed=25%\n"
+                        + "PlaceBuilding=PlaceBldg\n"
+                        + "BuildingSlam=PlaceBldg\n"
+                        + "SellSound=SellUnit\n"
+                        + "RepairSound=RepairTick\n"
+                        + "ClickSound=UiClick\n"
                         + "[Colors]\n"
                         + "LightGrey=0,0,220\n"
                         + "Blue=150,255,255\n"
@@ -55,11 +65,23 @@ public final class SyntheticRetailFixture {
                         + "[BuildingTypes]\n"
                         + "0=GAPOWR\n"
                         + "1=GAPILE\n"
+                        + "[M60]\n"
+                        + "Damage=15\n"
+                        + "Range=5\n"
+                        + "ROF=20\n"
+                        + "Speed=100\n"
+                        + "Report=GIWeapon\n"
                         + "[E1]\n"
                         + "Strength=125\n"
                         + "Cost=200\n"
                         + "Speed=4\n"
                         + "TechLevel=1\n"
+                        + "Primary=M60\n"
+                        + "VoiceSelect=GISelect\n"
+                        + "VoiceMove=GIMove\n"
+                        + "VoiceAttack=GIAttack\n"
+                        + "DieSound=GIDie\n"
+                        + "CreateSound=GICreate\n"
                         + "[GAPOWR]\n"
                         + "Strength=750\n"
                         + "Cost=800\n"
@@ -80,6 +102,85 @@ public final class SyntheticRetailFixture {
                         + "[GAPILE]\n"
                         + "Foundation=2x3\n"
                         + "Cameo=BRRKICON\n";
+        String soundIni =
+                "[SoundList]\n"
+                        + "0=GIWeapon\n"
+                        + "1=GISelect\n"
+                        + "2=GIMove\n"
+                        + "3=GIAttack\n"
+                        + "4=GIDie\n"
+                        + "5=GICreate\n"
+                        + "6=PlaceBldg\n"
+                        + "7=SellUnit\n"
+                        + "8=RepairTick\n"
+                        + "9=UiClick\n"
+                        + "[GIWeapon]\n"
+                        + "Sounds=gishot\n"
+                        + "Volume=80\n"
+                        + "Priority=20\n"
+                        + "Limit=2\n"
+                        + "[GISelect]\n"
+                        + "Sounds=giselecta, giselectb\n"
+                        + "Control=random\n"
+                        + "Type=global\n"
+                        + "Priority=60\n"
+                        + "[GIMove]\n"
+                        + "Sounds=gimove\n"
+                        + "Type=global\n"
+                        + "Priority=60\n"
+                        + "[GIAttack]\n"
+                        + "Sounds=giattack\n"
+                        + "Type=global\n"
+                        + "Priority=60\n"
+                        + "[GIDie]\n"
+                        + "Sounds=gidie\n"
+                        + "Priority=30\n"
+                        + "[GICreate]\n"
+                        + "Sounds=gicreate\n"
+                        + "Priority=40\n"
+                        + "[PlaceBldg]\n"
+                        + "Sounds=placebldg\n"
+                        + "Type=screen\n"
+                        + "Priority=75\n"
+                        + "[SellUnit]\n"
+                        + "Sounds=sellunit\n"
+                        + "Type=screen\n"
+                        + "Priority=75\n"
+                        + "[RepairTick]\n"
+                        + "Sounds=repairtick\n"
+                        + "Type=screen\n"
+                        + "Priority=70\n"
+                        + "[UiClick]\n"
+                        + "Sounds=uiclick\n"
+                        + "Type=screen\n"
+                        + "Priority=80\n";
+        String evaIni =
+                "[DialogList]\n"
+                        + "0=EVA_UnitReady\n"
+                        + "1=EVA_Building\n"
+                        + "2=EVA_ConstructionComplete\n"
+                        + "3=EVA_LowPower\n"
+                        + "4=EVA_MissionAccomplished\n"
+                        + "5=EVA_YouHaveLost\n"
+                        + "[EVA_UnitReady]\n"
+                        + "Allied=ceva001\n"
+                        + "Russian=seva001\n"
+                        + "Priority=60\n"
+                        + "[EVA_Building]\n"
+                        + "Allied=ceva002\n"
+                        + "Priority=50\n"
+                        + "[EVA_ConstructionComplete]\n"
+                        + "Allied=ceva003\n"
+                        + "Priority=55\n"
+                        + "[EVA_LowPower]\n"
+                        + "Allied=ceva004\n"
+                        + "Priority=70\n"
+                        + "[EVA_MissionAccomplished]\n"
+                        + "Allied=ceva005\n"
+                        + "Priority=90\n"
+                        + "[EVA_YouHaveLost]\n"
+                        + "Allied=ceva006\n"
+                        + "Priority=90\n";
         String temperatIni =
                 "[General]\n"
                         + "ClearTile=0\n"
@@ -100,6 +201,8 @@ public final class SyntheticRetailFixture {
                         List.of(
                                 entry("rules.ini", latin1(rulesIni)),
                                 entry("art.ini", latin1(artIni)),
+                                entry("sound.ini", latin1(soundIni)),
+                                entry("eva.ini", latin1(evaIni)),
                                 entry("temperat.ini", latin1(temperatIni))));
         AssetBytes cacheMix =
                 mixOf(
@@ -161,6 +264,7 @@ public final class SyntheticRetailFixture {
                                 entry("generic.mix", genericMix),
                                 entry("sidec01.mix", sidec01Mix)));
         Files.write(root.resolve("ra2.mix"), ra2Mix.toByteArray());
+        Files.write(root.resolve("language.mix"), buildLanguageAudioMix().toByteArray());
 
         String mapText =
                 "[Basic]\n"
@@ -191,6 +295,76 @@ public final class SyntheticRetailFixture {
 
     private static AssetBytes latin1(String text) {
         return new AssetBytes(text.getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    private static AssetBytes buildLanguageAudioMix() {
+        short[] sine = new short[240];
+        for (int i = 0; i < sine.length; i++) {
+            sine[i] = (short) (Math.sin(i * 0.2) * 10000.0);
+        }
+        AssetBytes imaGishot =
+                WavFile.ofPcm(AssetId.of(AssetKind.AUD, "gishot"), 22050, 1, sine)
+                        .encodeImaAdpcmRaw(256);
+        AssetBytes rawPcm = rawPcmBytes(new short[] {1200, -1200, 2400, -2400});
+        AudioBagArchive.EncodedPair bag =
+                AudioBagArchive.encode(
+                        List.of(
+                                new AudioBagArchive.EncodedEntry(
+                                        "gishot",
+                                        imaGishot,
+                                        22050,
+                                        AudioBagArchive.FLAG_SIXTEEN_BIT
+                                                | AudioBagArchive.FLAG_IMA_ADPCM,
+                                        256),
+                                bagPcm("giselecta", rawPcm),
+                                bagPcm("giselectb", rawPcm),
+                                bagPcm("gimove", rawPcm),
+                                bagPcm("giattack", rawPcm),
+                                bagPcm("gidie", rawPcm),
+                                bagPcm("gicreate", rawPcm),
+                                bagPcm("placebldg", rawPcm),
+                                bagPcm("sellunit", rawPcm),
+                                bagPcm("repairtick", rawPcm),
+                                bagPcm("uiclick", rawPcm),
+                                bagPcm("ceva001", rawPcm),
+                                bagPcm("ceva002", rawPcm),
+                                bagPcm("ceva003", rawPcm),
+                                bagPcm("ceva004", rawPcm)));
+        AssetBytes looseWav =
+                WavFile.ofPcm(
+                                AssetId.of(AssetKind.AUD, "ceva005.wav"),
+                                22050,
+                                1,
+                                new short[] {800, -800, 800, -800})
+                        .toWavBytes();
+        AssetBytes looseAud =
+                AudFile.ofPcm(
+                                AssetId.of(AssetKind.AUD, "ceva006.aud"),
+                                22050,
+                                1,
+                                new short[] {900, -900, 900, -900},
+                                AudCodec.PCM)
+                        .toAssetBytes();
+        return mixOf(
+                "language.mix",
+                List.of(
+                        entry("audio.idx", bag.idxBytes()),
+                        entry("audio.bag", bag.bagBytes()),
+                        entry("ceva005.wav", looseWav),
+                        entry("ceva006.aud", looseAud)));
+    }
+
+    private static AudioBagArchive.EncodedEntry bagPcm(String stem, AssetBytes pcm) {
+        return new AudioBagArchive.EncodedEntry(
+                stem, pcm, 22050, AudioBagArchive.FLAG_SIXTEEN_BIT, 0);
+    }
+
+    private static AssetBytes rawPcmBytes(short[] samples) {
+        LittleEndianOutput out = new LittleEndianOutput(samples.length * 2);
+        for (int i = 0; i < samples.length; i++) {
+            out.writeU16(samples[i] & 0xFFFF);
+        }
+        return new AssetBytes(out.toByteArray());
     }
 
     private static AssetBytes solidPaletteBytes() {

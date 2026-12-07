@@ -486,4 +486,13 @@ public interface RetailRuleBundle {
     default int animRateFps(String animName) {
         return 15;
     }
+
+    /**
+     * 返回当前内容包解析得到的音效、EVA 语音与单位/武器音频目录。
+     *
+     * @return 只读音频目录，永不为 {@code null}
+     */
+    default RetailAudioCatalog audioCatalog() {
+        return RetailAudioCatalog.EMPTY;
+    }
 }

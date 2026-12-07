@@ -36,6 +36,17 @@ public final class ImaAdpcm {
     }
 
     /**
+     * 使用指定初始预测样本与步长下标构造编解码状态，用于 Microsoft/DVI IMA ADPCM 数据块头初始化。
+     *
+     * @param initialSample 初始 16 位有符号预测样本，将钳制到 {@code [-32768, 32767]}
+     * @param initialStepIndex 初始步长下标，将钳制到 {@code [0, 88]}
+     */
+    public ImaAdpcm(int initialSample, int initialStepIndex) {
+        this.sample = clamp16(initialSample);
+        this.stepIndex = clampStepIndex(initialStepIndex);
+    }
+
+    /**
      * 把一个 4 位码解码为 16 位 PCM，并更新内部状态。
      *
      * @param nibble 位于 {@code [0, 15]} 的码
@@ -119,6 +130,24 @@ public final class ImaAdpcm {
      */
     static int predictedDelta(int step, int magnitude) {
         return (step * magnitude) / 4 + step / 8;
+    }
+
+    /**
+     * 为给定初始幅度增量选取不小于它的最小步长表下标，用于减少分块首样本追踪误差。
+     *
+     * @param absDelta 首段相邻样本的绝对差值
+     * @return 位于 {@code [0, MAX_STEP_INDEX]} 的初始步长下标
+     */
+    public static int bestStepIndexForDelta(int absDelta) {
+        if (absDelta <= 0) {
+            return 0;
+        }
+        for (int i = 0; i < STEP_TABLE.length; i++) {
+            if (STEP_TABLE[i] >= absDelta) {
+                return i;
+            }
+        }
+        return MAX_STEP_INDEX;
     }
 
     /**

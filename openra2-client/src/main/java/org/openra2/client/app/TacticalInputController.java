@@ -6,12 +6,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Consumer;
+import org.openra2.client.audio.AudioCue;
+import org.openra2.client.audio.AudioCueKind;
 import org.openra2.client.scenario.PlayableScenario;
 import org.openra2.client.ui.SidebarState;
 import org.openra2.core.api.Command;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.WorldView;
+import org.openra2.mod.retail.RetailAudioCatalog;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.FixedConversions;
 import org.openra2.renderer.scene.CellPlacement;
@@ -148,6 +152,7 @@ public final class TacticalInputController {
     private final CameraController cameraController;
     private final SelectionManager selection;
     private final SidebarState sidebarState;
+    private final Consumer<AudioCue> audioSink;
     private final List<OrderMarker> orderMarkers = new ArrayList<>();
 
     private CommandMode commandMode = CommandMode.NORMAL;
@@ -172,7 +177,7 @@ public final class TacticalInputController {
     private float lastClickY;
 
     /**
-     * 构造战术输入控制器（使用独立的默认侧边栏状态）。
+     * 构造战术输入控制器（使用独立的默认侧边栏状态，且不发送声音提示）。
      *
      * @param controlScheme 鼠标与命令操作方案，不得为 {@code null}
      * @param scenario 已装配场景，不得为 {@code null}
@@ -185,11 +190,17 @@ public final class TacticalInputController {
             PlayableScenario scenario,
             CameraController cameraController,
             SelectionManager selection) {
-        this(controlScheme, scenario, cameraController, selection, new SidebarState());
+        this(
+                controlScheme,
+                scenario,
+                cameraController,
+                selection,
+                new SidebarState(),
+                ignored -> {});
     }
 
     /**
-     * 构造并与侧边栏共享交互状态的战术输入控制器。
+     * 构造并与侧边栏共享交互状态的战术输入控制器（不发送声音提示）。
      *
      * @param controlScheme 鼠标与命令操作方案，不得为 {@code null}
      * @param scenario 已装配场景，不得为 {@code null}
@@ -204,11 +215,33 @@ public final class TacticalInputController {
             CameraController cameraController,
             SelectionManager selection,
             SidebarState sidebarState) {
+        this(controlScheme, scenario, cameraController, selection, sidebarState, ignored -> {});
+    }
+
+    /**
+     * 构造与侧边栏及音频输出联动的战术输入控制器。
+     *
+     * @param controlScheme 鼠标与命令操作方案，不得为 {@code null}
+     * @param scenario 已装配场景，不得为 {@code null}
+     * @param cameraController 摄像机控制器，不得为 {@code null}
+     * @param selection 本地选集与编队管理器，不得为 {@code null}
+     * @param sidebarState 共享本地侧边栏状态，不得为 {@code null}
+     * @param audioSink 声音与单位语音提示回调，不得为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public TacticalInputController(
+            ControlScheme controlScheme,
+            PlayableScenario scenario,
+            CameraController cameraController,
+            SelectionManager selection,
+            SidebarState sidebarState,
+            Consumer<AudioCue> audioSink) {
         this.controlScheme = Objects.requireNonNull(controlScheme, "controlScheme");
         this.scenario = Objects.requireNonNull(scenario, "scenario");
         this.cameraController = Objects.requireNonNull(cameraController, "cameraController");
         this.selection = Objects.requireNonNull(selection, "selection");
         this.sidebarState = Objects.requireNonNull(sidebarState, "sidebarState");
+        this.audioSink = Objects.requireNonNull(audioSink, "audioSink");
     }
 
     /**
@@ -401,9 +434,9 @@ public final class TacticalInputController {
         if (commandMode == CommandMode.ATTACK_MOVE) {
             commandMode = CommandMode.NORMAL;
             lastClickedEntityId = InputContext.NO_TARGET;
-            issueAttackMove(units, pickedCell, nowNanos, commandSink);
+            issueAttackMove(units, pickedCell, current, nowNanos, commandSink);
         } else {
-            issueMove(units, pickedCell, nowNanos, commandSink);
+            issueMove(units, pickedCell, current, nowNanos, commandSink);
         }
         return true;
     }
@@ -566,6 +599,7 @@ public final class TacticalInputController {
                     endX,
                     endY,
                     shiftHeld);
+            emitSelectionVoice(current);
             return true;
         }
 
@@ -589,6 +623,12 @@ public final class TacticalInputController {
                         tick ->
                                 ScenarioCommands.place(
                                         tick, localPlayerId, typeId, originX, originY));
+                emitUiCue(
+                        AudioCueKind.UI_PLACE,
+                        current.tick(),
+                        typeId,
+                        "PlaceBuilding",
+                        "BuildingSlam");
                 recordMarkerOnCell(OrderMarkerKind.MOVE, pickedCell.get(), nowNanos);
                 sidebarState.clearActionModes();
                 commandMode = CommandMode.NORMAL;
@@ -619,6 +659,7 @@ public final class TacticalInputController {
                     int targetId = target.id();
                     commandSink.submit(
                             tick -> ScenarioCommands.sell(tick, localPlayerId, targetId));
+                    emitUiCue(AudioCueKind.UI_SELL, current.tick(), targetId, "SellSound");
                     recordMarkerOnEntity(OrderMarkerKind.STOP, target, nowNanos);
                 }
             }
@@ -636,6 +677,7 @@ public final class TacticalInputController {
                     int targetId = target.id();
                     commandSink.submit(
                             tick -> ScenarioCommands.repair(tick, localPlayerId, targetId));
+                    emitUiCue(AudioCueKind.UI_REPAIR, current.tick(), targetId, "RepairSound");
                     recordMarkerOnEntity(OrderMarkerKind.GUARD, target, nowNanos);
                 }
             }
@@ -650,7 +692,7 @@ public final class TacticalInputController {
                 if (hit.isPresent()) {
                     EntityView target = current.entity(hit.getAsInt());
                     if (target.ownerId() != localPlayerId) {
-                        issueAttack(owned, target, nowNanos, commandSink);
+                        issueAttack(owned, target, current, nowNanos, commandSink);
                         return true;
                     }
                 }
@@ -659,7 +701,11 @@ public final class TacticalInputController {
                                 camera, current.map(), terrain, button.x(), button.y());
                 if (pickedCell.isPresent()) {
                     issueAttackMove(
-                            movableOrAll(owned, current), pickedCell.get(), nowNanos, commandSink);
+                            movableOrAll(owned, current),
+                            pickedCell.get(),
+                            current,
+                            nowNanos,
+                            commandSink);
                 }
                 return true;
             }
@@ -688,7 +734,7 @@ public final class TacticalInputController {
                 EntityView target = current.entity(hit.getAsInt());
                 if (target.ownerId() != localPlayerId) {
                     lastClickedEntityId = InputContext.NO_TARGET;
-                    issueAttack(owned, target, nowNanos, commandSink);
+                    issueAttack(owned, target, current, nowNanos, commandSink);
                 } else {
                     selectOrDoubleClickFriendly(
                             hit.getAsInt(),
@@ -711,7 +757,12 @@ public final class TacticalInputController {
             Optional<IsoScenePicker.PickedCell> pickedCell =
                     IsoScenePicker.pickCell(camera, current.map(), terrain, button.x(), button.y());
             if (pickedCell.isPresent()) {
-                issueMove(movableOrAll(owned, current), pickedCell.get(), nowNanos, commandSink);
+                issueMove(
+                        movableOrAll(owned, current),
+                        pickedCell.get(),
+                        current,
+                        nowNanos,
+                        commandSink);
             }
             return true;
         }
@@ -825,6 +876,7 @@ public final class TacticalInputController {
             lastClickX = x;
             lastClickY = y;
         }
+        emitSelectionVoice(current);
     }
 
     /** 处理鼠标右键：长按拖屏松手不触发命令；短按在现代模式下发移动/攻击，经典模式下取消选择。 */
@@ -893,14 +945,15 @@ public final class TacticalInputController {
         if (hit.isPresent()) {
             EntityView target = current.entity(hit.getAsInt());
             if (target.ownerId() != localPlayerId) {
-                issueAttack(owned, target, nowNanos, commandSink);
+                issueAttack(owned, target, current, nowNanos, commandSink);
                 return true;
             }
         }
         Optional<IsoScenePicker.PickedCell> pickedCell =
                 IsoScenePicker.pickCell(camera, current.map(), terrain, button.x(), button.y());
         if (pickedCell.isPresent()) {
-            issueMove(movableOrAll(owned, current), pickedCell.get(), nowNanos, commandSink);
+            issueMove(
+                    movableOrAll(owned, current), pickedCell.get(), current, nowNanos, commandSink);
         }
         return true;
     }
@@ -926,6 +979,7 @@ public final class TacticalInputController {
             }
             SelectionManager.RecallResult result =
                     selection.recallGroup(group, current, shiftHeld, nowNanos);
+            emitSelectionVoice(current);
             if (result.doubleTapCenter()) {
                 float wx =
                         terrain == null
@@ -962,6 +1016,7 @@ public final class TacticalInputController {
                 int id = owned.get(i);
                 commandSink.submit(tick -> ScenarioCommands.stop(tick, localPlayerId, id));
             }
+            emitUnitVoice(AudioCueKind.VOICE_MOVE, current, owned.get(0));
             recordMarkerOnEntity(OrderMarkerKind.STOP, current.entity(owned.get(0)), nowNanos);
             return true;
         }
@@ -973,6 +1028,7 @@ public final class TacticalInputController {
                 int id = owned.get(i);
                 commandSink.submit(tick -> ScenarioCommands.guard(tick, localPlayerId, id));
             }
+            emitUnitVoice(AudioCueKind.VOICE_MOVE, current, owned.get(0));
             recordMarkerOnEntity(OrderMarkerKind.GUARD, current.entity(owned.get(0)), nowNanos);
             return true;
         }
@@ -984,6 +1040,7 @@ public final class TacticalInputController {
                 int id = owned.get(i);
                 commandSink.submit(tick -> ScenarioCommands.deploy(tick, localPlayerId, id));
             }
+            emitUnitVoice(AudioCueKind.VOICE_MOVE, current, owned.get(0));
             return true;
         }
         if (code == KeyCodes.X) {
@@ -995,6 +1052,7 @@ public final class TacticalInputController {
                 int id = structures.get(i);
                 commandSink.submit(tick -> ScenarioCommands.sell(tick, localPlayerId, id));
             }
+            emitUiCue(AudioCueKind.UI_SELL, current.tick(), structures.get(0), "SellSound");
             return true;
         }
         if (code == KeyCodes.H) {
@@ -1018,15 +1076,26 @@ public final class TacticalInputController {
 
     /** 对指定目标实体下达集火攻击指令并添加红色反馈标记。 */
     private void issueAttack(
-            List<Integer> attackers, EntityView target, long nowNanos, CommandSink commandSink) {
+            List<Integer> attackers,
+            EntityView target,
+            WorldView current,
+            long nowNanos,
+            CommandSink commandSink) {
         int localPlayerId = scenario.localPlayerId();
         int targetId = target.id();
+        int firstAttacker = InputContext.NO_TARGET;
         for (int i = 0; i < attackers.size(); i++) {
             int id = attackers.get(i);
             if (id != targetId) {
+                if (firstAttacker == InputContext.NO_TARGET) {
+                    firstAttacker = id;
+                }
                 commandSink.submit(
                         tick -> ScenarioCommands.attack(tick, localPlayerId, id, targetId));
             }
+        }
+        if (firstAttacker != InputContext.NO_TARGET) {
+            emitUnitVoice(AudioCueKind.VOICE_ATTACK, current, firstAttacker);
         }
         recordMarkerOnEntity(OrderMarkerKind.ATTACK, target, nowNanos);
     }
@@ -1035,6 +1104,7 @@ public final class TacticalInputController {
     private void issueAttackMove(
             List<Integer> units,
             IsoScenePicker.PickedCell cell,
+            WorldView current,
             long nowNanos,
             CommandSink commandSink) {
         int localPlayerId = scenario.localPlayerId();
@@ -1045,6 +1115,9 @@ public final class TacticalInputController {
                             ScenarioCommands.attackMove(
                                     tick, localPlayerId, id, cell.cellX(), cell.cellY()));
         }
+        if (!units.isEmpty()) {
+            emitUnitVoice(AudioCueKind.VOICE_ATTACK, current, units.get(0));
+        }
         recordMarkerOnCell(OrderMarkerKind.ATTACK_MOVE, cell, nowNanos);
     }
 
@@ -1052,6 +1125,7 @@ public final class TacticalInputController {
     private void issueMove(
             List<Integer> units,
             IsoScenePicker.PickedCell cell,
+            WorldView current,
             long nowNanos,
             CommandSink commandSink) {
         int localPlayerId = scenario.localPlayerId();
@@ -1062,7 +1136,50 @@ public final class TacticalInputController {
                             ScenarioCommands.move(
                                     tick, localPlayerId, id, cell.cellX(), cell.cellY()));
         }
+        if (!units.isEmpty()) {
+            emitUnitVoice(AudioCueKind.VOICE_MOVE, current, units.get(0));
+        }
         recordMarkerOnCell(OrderMarkerKind.MOVE, cell, nowNanos);
+    }
+
+    private void emitSelectionVoice(WorldView current) {
+        List<Integer> owned = selection.selectedOwnedIds(current, scenario.localPlayerId());
+        if (!owned.isEmpty()) {
+            emitUnitVoice(AudioCueKind.VOICE_SELECT, current, owned.get(0));
+        }
+    }
+
+    private void emitUnitVoice(AudioCueKind kind, WorldView current, int entityId) {
+        EntityView entity = current.entity(entityId);
+        if (!entity.isAlive()) {
+            return;
+        }
+        Optional<RetailAudioCatalog.UnitAudioSpec> audioOpt =
+                scenario.soundBank().catalog().unitAudio(entity.typeId());
+        String soundId =
+                audioOpt.map(
+                                spec ->
+                                        switch (kind) {
+                                            case VOICE_SELECT -> spec.voiceSelect();
+                                            case VOICE_MOVE -> spec.voiceMove();
+                                            case VOICE_ATTACK -> spec.voiceAttack();
+                                            default -> null;
+                                        })
+                        .orElse(null);
+        audioSink.accept(AudioCue.ofSound(kind, current.tick(), entityId, soundId));
+    }
+
+    private void emitUiCue(AudioCueKind kind, long tick, int subjectId, String... uiKeys) {
+        RetailAudioCatalog catalog = scenario.soundBank().catalog();
+        String soundId = null;
+        for (int i = 0; i < uiKeys.length; i++) {
+            Optional<String> found = catalog.uiSound(uiKeys[i]);
+            if (found.isPresent()) {
+                soundId = found.get();
+                break;
+            }
+        }
+        audioSink.accept(AudioCue.ofSound(kind, tick, subjectId, soundId));
     }
 
     /** 聚焦镜头至首个己方建筑（优先）或单位，否则回到场景初始焦点。 */

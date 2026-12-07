@@ -35,6 +35,7 @@ public final class RetailMixLibrary {
                     "generic.mix",
                     "isogen.mix",
                     "local.mix",
+                    "audio.mix",
                     "sidec01.mix");
 
     /** {@code ra2.mix} 中其余剧场等距包与物件包。温带包已在 {@link #NESTED_ARCHIVES} 里；此处补上雪地、城市以及对应的物件 MIX。 */
@@ -61,6 +62,7 @@ public final class RetailMixLibrary {
             List.of(
                     "cachemd.mix",
                     "localmd.mix",
+                    "audmd.mix",
                     "conqmd.mix",
                     "genermd.mix",
                     "isogenmd.mix",
@@ -85,8 +87,9 @@ public final class RetailMixLibrary {
     public static final List<String> SIDE_ARCHIVES =
             List.of("expandmd01.mix", "langmd.mix", "language.mix");
 
-    /** 从并列语言包中再解开的图标容器。尤里的复仇 {@code cameomd.mix} 排在原版 {@code cameo.mix} 之前，同名条目以扩展包为准。 */
-    public static final List<String> SIDE_NESTED_ARCHIVES = List.of("cameomd.mix", "cameo.mix");
+    /** 从并列语言包中再解开的图标与音频容器。尤里的复仇 {@code cameomd.mix} / {@code audmd.mix} 排在原版之前，同名条目以扩展包为准。 */
+    public static final List<String> SIDE_NESTED_ARCHIVES =
+            List.of("cameomd.mix", "cameo.mix", "audmd.mix", "audio.mix");
 
     /** 温带地形与调色盘、单位和建筑精灵的稳定文件名。 */
     public static final List<String> PREVIEW_ENTRIES =
@@ -116,6 +119,18 @@ public final class RetailMixLibrary {
                     "art.ini",
                     "rulesmd.ini",
                     "artmd.ini");
+
+    /** 零售音效与语音配置及 BAG/IDX 音频容器文件名。 */
+    public static final List<String> AUDIO_ENTRIES =
+            List.of(
+                    "sound.ini",
+                    "soundmd.ini",
+                    "eva.ini",
+                    "evamd.ini",
+                    "audio.bag",
+                    "audio.idx",
+                    "audiomd.bag",
+                    "audiomd.idx");
 
     /** 盟军侧边栏界面、生产图标、字体与对应调色盘的稳定文件名。不包含苏联 {@code sidec02} 或雪地资源。 */
     public static final List<String> UI_ENTRIES =
@@ -174,6 +189,7 @@ public final class RetailMixLibrary {
         names.addAll(YR_NESTED_ARCHIVES);
         names.add(YR_PRIMARY_MIX);
         names.addAll(PREVIEW_ENTRIES);
+        names.addAll(AUDIO_ENTRIES);
         names.addAll(UI_ENTRIES);
         names.addAll(SIDE_ARCHIVES);
         names.addAll(SIDE_NESTED_ARCHIVES);
@@ -376,7 +392,6 @@ public final class RetailMixLibrary {
             MixFile mix =
                     MixFile.parse(
                             AssetId.of(AssetKind.MIX, fileName), AssetBytes.read(path), names);
-            boolean extracted = false;
             for (int j = 0; j < SIDE_NESTED_ARCHIVES.size(); j++) {
                 String nestedName = SIDE_NESTED_ARCHIVES.get(j);
                 Optional<AssetBytes> inner = mix.find(nestedName, MixNameHash.CRC32);
@@ -387,11 +402,8 @@ public final class RetailMixLibrary {
                 MixFile child =
                         MixFile.parse(AssetId.of(AssetKind.MIX, archiveName), inner.get(), names);
                 archives.add(new OpenedArchive(archiveName, child));
-                extracted = true;
             }
-            if (!extracted) {
-                archives.add(new OpenedArchive(fileName, mix));
-            }
+            archives.add(new OpenedArchive(fileName, mix));
         }
     }
 

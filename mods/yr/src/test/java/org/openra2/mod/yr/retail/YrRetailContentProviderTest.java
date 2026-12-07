@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.openra2.core.api.AssetBytes;
+import org.openra2.mod.retail.RetailAudioCatalog;
 import org.openra2.mod.retail.RetailContentProvider;
 import org.openra2.mod.retail.RetailContentProviders;
 import org.openra2.mod.retail.RetailLatCell;
@@ -227,5 +228,127 @@ final class YrRetailContentProviderTest {
                         "gapowr.tem",
                         "gapowr.shp"),
                 bundle.objectSpriteCandidates("GAPOWR", mapSpec.theater()));
+    }
+
+    @Test
+    void parsesRetailSoundEvaAndRulesAudioCatalog() {
+        RetailContentProvider provider = RetailContentProviders.requireDefault();
+        String rulesIni =
+                "[General]\n"
+                        + "[AudioVisual]\n"
+                        + "PlaceBuilding=PlaceBldg\n"
+                        + "SellSound=SellUnit\n"
+                        + "RepairSound=RepairTick\n"
+                        + "[ArmorTypes]\n"
+                        + "none=100%\n"
+                        + "[InfantryTypes]\n"
+                        + "0=E1\n"
+                        + "[BuildingTypes]\n"
+                        + "0=GAPOWR\n"
+                        + "[M60]\n"
+                        + "Damage=15\n"
+                        + "Range=5\n"
+                        + "ROF=20\n"
+                        + "Speed=100\n"
+                        + "Report=GIWeapon\n"
+                        + "[E1]\n"
+                        + "Strength=125\n"
+                        + "Cost=200\n"
+                        + "Speed=4\n"
+                        + "Primary=M60\n"
+                        + "VoiceSelect=GISelect\n"
+                        + "VoiceMove=GIMove\n"
+                        + "VoiceAttack=GIAttack\n"
+                        + "DieSound=GIDie\n"
+                        + "CreateSound=GICreate\n"
+                        + "[GAPOWR]\n"
+                        + "Strength=750\n"
+                        + "Cost=800\n"
+                        + "Power=200\n";
+        String soundIni =
+                "[SoundList]\n"
+                        + "0=GIWeapon\n"
+                        + "1=GISelect\n"
+                        + "[GIWeapon]\n"
+                        + "Sounds=igun01.wav, igun02\n"
+                        + "Volume=70\n"
+                        + "Priority=20\n"
+                        + "Limit=2\n"
+                        + "Control=random\n"
+                        + "Range=6\n"
+                        + "[GISelect]\n"
+                        + "Sounds=igisel1\n"
+                        + "Type=global\n";
+        String soundMdIni =
+                "[SoundList]\n"
+                        + "2=PlaceBldg\n"
+                        + "[GIWeapon]\n"
+                        + "Volume=85\n"
+                        + "[PlaceBldg]\n"
+                        + "Sounds=gplace1\n"
+                        + "Priority=90\n"
+                        + "Type=screen\n";
+        String evaIni =
+                "[DialogList]\n"
+                        + "0=EVA_UnitReady\n"
+                        + "1=EVA_LowPower\n"
+                        + "[EVA_UnitReady]\n"
+                        + "Allied=ceva001\n"
+                        + "Russian=seva001\n"
+                        + "Priority=60\n"
+                        + "[EVA_LowPower]\n"
+                        + "Allied=ceva002\n";
+        String evaMdIni = "[EVA_UnitReady]\n" + "Yuri=yeva001\n";
+
+        Map<String, AssetBytes> docs = new LinkedHashMap<>();
+        docs.put("rules.ini", new AssetBytes(rulesIni.getBytes(StandardCharsets.ISO_8859_1)));
+        docs.put("sound.ini", new AssetBytes(soundIni.getBytes(StandardCharsets.ISO_8859_1)));
+        docs.put("soundmd.ini", new AssetBytes(soundMdIni.getBytes(StandardCharsets.ISO_8859_1)));
+        docs.put("eva.ini", new AssetBytes(evaIni.getBytes(StandardCharsets.ISO_8859_1)));
+        docs.put("evamd.ini", new AssetBytes(evaMdIni.getBytes(StandardCharsets.ISO_8859_1)));
+
+        RetailRuleBundle bundle = provider.loadRules(docs);
+        assertTrue(bundle.loadedDocuments().contains("sound.ini"));
+        assertTrue(bundle.loadedDocuments().contains("soundmd.ini"));
+        assertTrue(bundle.loadedDocuments().contains("eva.ini"));
+        assertTrue(bundle.loadedDocuments().contains("evamd.ini"));
+        assertFalse(bundle.skippedDocuments().contains("sound.ini"));
+        assertFalse(bundle.skippedDocuments().contains("eva.ini"));
+
+        RetailAudioCatalog catalog = bundle.audioCatalog();
+        RetailAudioCatalog.SoundSpec weaponSound = catalog.sound("GIWEAPON").orElseThrow();
+        assertEquals(List.of("igun01", "igun02"), weaponSound.sampleStems());
+        assertEquals(85, weaponSound.volume());
+        assertEquals(20, weaponSound.priority());
+        assertEquals(2, weaponSound.limit());
+        assertTrue(weaponSound.random());
+        assertFalse(weaponSound.global());
+        assertEquals(6, weaponSound.rangeCells());
+
+        RetailAudioCatalog.SoundSpec placeSound = catalog.sound("placebldg").orElseThrow();
+        assertTrue(placeSound.global());
+        assertEquals(90, placeSound.priority());
+
+        RetailAudioCatalog.EvaDialogSpec unitReady =
+                catalog.evaDialog("EVA_UnitReady").orElseThrow();
+        assertEquals("ceva001", unitReady.stemForFaction("allied").orElseThrow());
+        assertEquals("seva001", unitReady.stemForFaction("soviet").orElseThrow());
+        assertEquals("yeva001", unitReady.stemForFaction("yuri").orElseThrow());
+
+        RetailAudioCatalog.EvaDialogSpec lowPower = catalog.evaDialog("EVA_LowPower").orElseThrow();
+        assertEquals("ceva002", lowPower.stemForFaction("yuri").orElseThrow());
+
+        int e1Id = bundle.unitTypeId("E1").orElseThrow();
+        RetailAudioCatalog.UnitAudioSpec unitAudio = catalog.unitAudio(e1Id).orElseThrow();
+        assertEquals("GISelect", unitAudio.voiceSelect());
+        assertEquals("GIMove", unitAudio.voiceMove());
+        assertEquals("GIAttack", unitAudio.voiceAttack());
+        assertEquals("GIDie", unitAudio.dieSound());
+        assertEquals("GICreate", unitAudio.createSound());
+
+        int m60Id = bundle.rules().orElseThrow().unit(e1Id).weaponTypeId();
+        assertEquals("GIWeapon", catalog.weaponAudio(m60Id).orElseThrow().reportSound());
+        assertEquals("PlaceBldg", catalog.uiSound("PlaceBuilding").orElseThrow());
+        assertEquals("SellUnit", catalog.uiSound("SellSound").orElseThrow());
     }
 }

@@ -13,6 +13,7 @@ import java.util.OptionalInt;
 import java.util.Set;
 import org.openra2.core.api.AssetBytes;
 import org.openra2.core.api.Rules;
+import org.openra2.mod.retail.RetailAudioCatalog;
 import org.openra2.mod.retail.RetailContentProvider;
 import org.openra2.mod.retail.RetailContentProviders;
 import org.openra2.mod.retail.RetailIsoCoords;
@@ -32,6 +33,7 @@ import org.openra2.mod.yr.ini.IniDocument;
 import org.openra2.mod.yr.ini.IniParser;
 import org.openra2.mod.yr.ini.IniSection;
 import org.openra2.mod.yr.ini.OverlayVisualRules;
+import org.openra2.mod.yr.ini.SoundIniCatalog;
 import org.openra2.mod.yr.ini.StandardIniRulesImporter;
 import org.openra2.mod.yr.ini.StructureVisualRules;
 import org.openra2.mod.yr.ini.TheaterSpriteNames;
@@ -72,7 +74,13 @@ public final class YrRetailContentProvider implements RetailContentProvider {
         }
         IniBundleParts parts = parseIniParts(documents, true);
         return new YrRetailRuleBundle(
-                parts.imported, parts.rulesDoc, parts.artDoc, parts.loaded, parts.skipped);
+                parts.imported,
+                parts.rulesDoc,
+                parts.artDoc,
+                parts.soundDoc,
+                parts.evaDoc,
+                parts.loaded,
+                parts.skipped);
     }
 
     @Override
@@ -80,7 +88,13 @@ public final class YrRetailContentProvider implements RetailContentProvider {
         Objects.requireNonNull(documents, "documents");
         IniBundleParts parts = parseIniParts(documents, false);
         return new YrRetailRuleBundle(
-                parts.imported, parts.rulesDoc, parts.artDoc, parts.loaded, parts.skipped);
+                parts.imported,
+                parts.rulesDoc,
+                parts.artDoc,
+                parts.soundDoc,
+                parts.evaDoc,
+                parts.loaded,
+                parts.skipped);
     }
 
     @Override
@@ -161,30 +175,44 @@ public final class YrRetailContentProvider implements RetailContentProvider {
         return new YrRetailTheaterTileset(TheaterTilesets.parse(yrProfile, document));
     }
 
-    /** 把规则与艺术文档字节解包、分类并合并。 */
+    /** 把规则、艺术与音频/EVA 文档字节解包、分类并合并。 */
     private static IniBundleParts parseIniParts(
             Map<String, AssetBytes> documents, boolean importFullRules) {
         LinkedHashMap<String, String> textDocs = new LinkedHashMap<>();
+        LinkedHashMap<String, String> ruleAndArtDocs = new LinkedHashMap<>();
         for (Map.Entry<String, AssetBytes> entry : documents.entrySet()) {
             String key = Objects.requireNonNull(entry.getKey(), "document name");
             AssetBytes value = Objects.requireNonNull(entry.getValue(), "document bytes");
             if (key.isBlank()) {
                 throw new IllegalArgumentException("文档名称不能为空白");
             }
-            textDocs.put(key, CompositeIniSource.latin1Text(value.toByteArray()));
+            String text = CompositeIniSource.latin1Text(value.toByteArray());
+            textDocs.put(key, text);
+            String folded = key.toLowerCase(Locale.ROOT);
+            if (!isSoundIni(folded) && !isEvaIni(folded)) {
+                ruleAndArtDocs.put(key, text);
+            }
         }
         ImportedIniContent imported = null;
         if (importFullRules) {
+            LinkedHashMap<String, String> importSource =
+                    ruleAndArtDocs.isEmpty() ? textDocs : ruleAndArtDocs;
             try {
                 imported =
-                        new StandardIniRulesImporter().importAll(new CompositeIniSource(textDocs));
+                        new StandardIniRulesImporter()
+                                .importAll(new CompositeIniSource(importSource));
             } catch (IOException ex) {
                 throw new IllegalArgumentException("导入规则 INI 失败", ex);
             }
         }
         IniDocument rulesDoc = null;
         IniDocument artDoc = null;
+        IniDocument baseSoundDoc = null;
+        IniDocument mdSoundDoc = null;
+        IniDocument baseEvaDoc = null;
+        IniDocument mdEvaDoc = null;
         List<String> loaded = new ArrayList<>();
+        List<String> audioLoaded = new ArrayList<>();
         List<String> skipped = new ArrayList<>();
         for (Map.Entry<String, String> entry : textDocs.entrySet()) {
             String name = entry.getKey();
@@ -199,7 +227,21 @@ public final class YrRetailContentProvider implements RetailContentProvider {
             } catch (IOException ex) {
                 throw new IllegalArgumentException("读取 INI 文档失败: " + name, ex);
             }
-            if (folded.contains("art") && !folded.contains("rules")) {
+            if (isSoundIni(folded)) {
+                if (folded.equals("soundmd.ini")) {
+                    mdSoundDoc = mdSoundDoc == null ? parsed : mdSoundDoc.merge(parsed);
+                } else {
+                    baseSoundDoc = baseSoundDoc == null ? parsed : baseSoundDoc.merge(parsed);
+                }
+                audioLoaded.add(name);
+            } else if (isEvaIni(folded)) {
+                if (folded.equals("evamd.ini")) {
+                    mdEvaDoc = mdEvaDoc == null ? parsed : mdEvaDoc.merge(parsed);
+                } else {
+                    baseEvaDoc = baseEvaDoc == null ? parsed : baseEvaDoc.merge(parsed);
+                }
+                audioLoaded.add(name);
+            } else if (folded.contains("art") && !folded.contains("rules")) {
                 artDoc = artDoc == null ? parsed : artDoc.merge(parsed);
                 loaded.add(name);
             } else if (folded.contains("rules") && !folded.contains("art")) {
@@ -218,14 +260,35 @@ public final class YrRetailContentProvider implements RetailContentProvider {
                 skipped.add(name);
             }
         }
-        if (artDoc == null && rulesDoc != null && textDocs.size() == 1) {
+        IniDocument soundDoc = mergeOptional(baseSoundDoc, mdSoundDoc);
+        IniDocument evaDoc = mergeOptional(baseEvaDoc, mdEvaDoc);
+        if (artDoc == null && rulesDoc != null && ruleAndArtDocs.size() == 1) {
             artDoc = rulesDoc;
         }
         if (imported != null) {
-            loaded = imported.loadedDocuments();
+            List<String> combinedLoaded = new ArrayList<>(imported.loadedDocuments());
+            combinedLoaded.addAll(audioLoaded);
+            loaded = List.copyOf(combinedLoaded);
             skipped = imported.skippedDocuments();
+        } else {
+            loaded.addAll(audioLoaded);
         }
-        return new IniBundleParts(imported, rulesDoc, artDoc, loaded, skipped);
+        return new IniBundleParts(imported, rulesDoc, artDoc, soundDoc, evaDoc, loaded, skipped);
+    }
+
+    private static boolean isSoundIni(String foldedName) {
+        return foldedName.equals("sound.ini") || foldedName.equals("soundmd.ini");
+    }
+
+    private static boolean isEvaIni(String foldedName) {
+        return foldedName.equals("eva.ini") || foldedName.equals("evamd.ini");
+    }
+
+    private static IniDocument mergeOptional(IniDocument base, IniDocument override) {
+        if (base == null) {
+            return override;
+        }
+        return override == null ? base : base.merge(override);
     }
 
     /** 转换战区描述。 */
@@ -463,6 +526,8 @@ public final class YrRetailContentProvider implements RetailContentProvider {
             ImportedIniContent imported,
             IniDocument rulesDoc,
             IniDocument artDoc,
+            IniDocument soundDoc,
+            IniDocument evaDoc,
             List<String> loaded,
             List<String> skipped) {}
 
@@ -580,6 +645,7 @@ public final class YrRetailContentProvider implements RetailContentProvider {
         private final List<String> skippedDocuments;
         private final Map<Integer, String> overlayNames;
         private final Map<Integer, String> cameoFileNames;
+        private final RetailAudioCatalog audioCatalog;
         private final int conditionYellow;
         private final int conditionRed;
 
@@ -587,6 +653,8 @@ public final class YrRetailContentProvider implements RetailContentProvider {
                 ImportedIniContent imported,
                 IniDocument rules,
                 IniDocument art,
+                IniDocument soundDoc,
+                IniDocument evaDoc,
                 List<String> loadedDocuments,
                 List<String> skippedDocuments) {
             this.imported = imported;
@@ -595,6 +663,9 @@ public final class YrRetailContentProvider implements RetailContentProvider {
             this.loadedDocuments = List.copyOf(loadedDocuments);
             this.skippedDocuments = List.copyOf(skippedDocuments);
             this.overlayNames = OverlayVisualRules.overlayTypeNames(rules);
+            this.audioCatalog =
+                    SoundIniCatalog.build(
+                            soundDoc, evaDoc, rules, imported == null ? null : imported.rules());
             this.conditionYellow =
                     StructureVisualRules.conditionThreshold(
                             rules,
@@ -655,6 +726,11 @@ public final class YrRetailContentProvider implements RetailContentProvider {
         @Override
         public Map<Integer, String> cameoFileNamesByType() {
             return cameoFileNames;
+        }
+
+        @Override
+        public RetailAudioCatalog audioCatalog() {
+            return audioCatalog;
         }
 
         @Override

@@ -76,9 +76,19 @@ public final class DesktopGameApplication implements GameApplication {
         this.scenario = Objects.requireNonNull(scenario, "scenario");
         this.options = Objects.requireNonNull(options, "options");
         AudioEngine audio =
-                OpenAlAudioEngine.tryCreate()
+                OpenAlAudioEngine.tryCreate(
+                                scenario.rules(),
+                                scenario.soundBank(),
+                                scenario.localPlayerId(),
+                                "allied")
                         .<AudioEngine>map(engine -> engine)
-                        .orElseGet(RecordingAudioEngine::new);
+                        .orElseGet(
+                                () ->
+                                        new RecordingAudioEngine(
+                                                scenario.rules(),
+                                                scenario.soundBank(),
+                                                scenario.localPlayerId(),
+                                                "allied"));
         this.session = new RealtimeGameSession(scenario, audio, true);
         int worldWidth = Math.max(1, options.width() - scenario.sidebarSkin().width());
         Camera camera = Camera.classicRa2(worldWidth, options.height());
@@ -101,14 +111,19 @@ public final class DesktopGameApplication implements GameApplication {
                         this.sidebarState);
         this.dynamicUiAssets = new DynamicSceneAssets(scenario.uiAssets());
         this.radarRenderer = new RadarMinimapRenderer();
-        this.sidebarController = new SidebarController(this.userInterface);
+        this.sidebarController =
+                new SidebarController(
+                        this.userInterface,
+                        scenario.soundBank().catalog(),
+                        this.session::triggerAudio);
         this.tacticalInput =
                 new TacticalInputController(
                         options.controlScheme(),
                         scenario,
                         this.cameraController,
                         new SelectionManager(),
-                        this.sidebarState);
+                        this.sidebarState,
+                        this.session::triggerAudio);
         this.radarController =
                 new RadarMinimapController(
                         scenario, this.cameraController, this.tacticalInput, this.userInterface);

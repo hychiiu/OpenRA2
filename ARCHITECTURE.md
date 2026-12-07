@@ -51,7 +51,7 @@ graph TD
 | 模块 | 职责 | 依赖 |
 |------|------|------|
 | `openra2-core` | 定点数学、RNG、逻辑时钟（默认 30 tick/s）、`Command` / `WorldView` / `Simulation` / `Rules` / `AssetIndex`、快照缓冲、校验和。不含具体玩法 | 无原生库 |
-| `openra2-assets` | MIX、SHP、PAL、TMP、CSF、VXL、HVA、AUD（及后续 BIK）的解析与写出，统一 `AssetIndex` | core |
+| `openra2-assets` | MIX、SHP、PAL、TMP、CSF、VXL、HVA、AUD、WAV、BAG/IDX（及后续 BIK）的解析与写出，统一 `AssetIndex` | core |
 | `openra2-simulation` | RA2/YR 一等公民模拟核心：高度/桥梁地形、占格与步兵子格、确定性寻路（A* → HPA*/流场）、攻击与弹道、生产与经济、原生触发器虚拟机、固定逻辑帧调度、存档契约、锁步接口 | core, assets |
 | `openra2-renderer` | 渲染接口、绘制计划、多页调色盘图集、VXL 方向缓存、深度缓冲、软件离屏黄金渲染与持久化 Vulkan 实现（唯一允许出现 `vk*` 的地方） | core, assets |
 | `openra2-client` | 跨平台桌面入口、GLFW 窗口、键鼠输入到 Command、实时侧边栏/大厅 UI、OpenAL 音频 | core, mod, simulation, renderer |
@@ -114,7 +114,7 @@ graph TD
 - `Fixed16`（I16F16，半分远离零的乘除法，溢出即失败）、`Angle`（65536 等分确定性角度）、`DeterministicRng`（xoroshiro128++）、`Checksum` / `Checksums`（FNV-1a 64，小端）、`GameClock`、`SnapshotBuffer`
 - `Command`、`CommandType`、`CommandBatch`、`AssetId`、`AssetKind`、`AssetBytes`、`SystemOrder` / `SystemPhase`、`Path`、`PathQuery`、`CellRef`、`DrawPlan`、`Camera`
 - 调色盘精灵批（含 `extraOnly` 附加图块键修复）、索引图集打包、软件等距离屏渲染，以及 Vulkan 离屏/窗口路径（含与软件渲染器一致的 50% 阴影半暗混合）
-- `MixFile` / `ShpFile` / `PalFile` / `TmpFile` / `CsfFile` / `VxlFile` / `HvaFile` / `AudFile`（自有或合成夹具上的解析与写出；SHP 的 RLE-Zero 解码会钳制原版编码器多写的行尾透明像素）
+- `MixFile` / `ShpFile` / `PalFile` / `TmpFile` / `CsfFile` / `VxlFile` / `HvaFile` / `AudFile` / `WavFile` / `AudioBagArchive`（自有或合成夹具上的解析与写出；SHP 的 RLE-Zero 解码会钳制原版编码器多写的行尾透明像素）
 - `RetailPaths` / `RetailMixLibrary` / `RetailSceneAssets`（本机零售目录定位与 MIX 读取，不把零售文件写入仓库）
 - `InspectApplication`（MIX 列出/提取、SHP/TMP/PAL/VXL 导 PNG、AUD 导 WAV、合成与官方地图等距渲染、侧边栏叠画、存档往返、声音提示）
 - `DeterministicSimulation`（工作区复用与 $O(1)$ 启发式确定性 A*、单位路径缓存、$O(\log N)$ 实体查找、版本号缓存只读快照与零拷贝校验和、MOVE/STOP、ATTACK/ATTACK_MOVE、PRODUCE/CANCEL_PRODUCTION、建筑 PLACE 与多格占地、弹道与死亡结算、二进制存档恢复、合成训练战役触发器）
@@ -130,4 +130,5 @@ graph TD
 - **M1–M10**：✅ 已完成（基础引擎骨架、原版 6 剧场静态预览、INI 导入、原版侧边栏皮肤）。
 - **M11**：✅ 已完成（2026-12-05，寻路与快照性能隐患止血、渲染一致性修复、架构与代理规范定型）。
 - **M12**：✅ 已完成（2026-12-05，核心渲染自 `openra2-tools` 迁出与命名规范化、多页增量 `R8G8_UINT` 持久化图集与双帧并行零回读 Vulkan 呈现、等距视口精确裁剪、脚点 `sortY` 与硬件/软件深度缓冲、体素 32/64 朝向图集缓存、5 种混合模式管线与帧间插值）。
-- **M13–M20**：⬜ 依次推进实时可玩官方地图垂直切片 → RA2/YR 一等公民模型与 `WorldState` 拆分 → 万级单位 HPA*/流场/确定性并行 → RA2 完整玩法 → YR 完整玩法 → 原生 `.map`/`.yrm` 触发器战役与 `.bik` → 遭遇战 AI/互联网锁步/桌面打包 → 无上限现代 MOD 与 Ares/Phobos 兼容。
+- **M13**：✅ 已完成（2026-12-06，`M13-1a`–`M13-5` 全量收官：双通道裁剪与全画布叠加、30Hz 模拟/渲染/音频解耦主循环、`openra2-mod` SPI 官方地图与原版侧边栏装配、高地拾取与现代/经典双方案、生产/放置/采矿/胜负闭环、动态战争迷雾与交互式雷达、`R-08` 清零及 WAV/DVI IMA ADPCM/BAG 24 声道 OpenAL 原版音效/EVA 语音）。
+- **M14–M20**：⬜ 依次推进 RA2/YR 一等公民物理模型与 `WorldState` 拆分 → 万级单位 HPA*/流场/确定性并行 → RA2 完整玩法 → YR 完整玩法 → 原生 `.map`/`.yrm` 触发器战役与 `.bik` → 遭遇战 AI/互联网锁步/桌面打包 → 无上限现代 MOD 与 Ares/Phobos 兼容。

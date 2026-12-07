@@ -23,6 +23,10 @@ public final class RetailRuleLoader {
     public static final List<String> RULE_AND_ART_NAMES =
             List.of("rules.ini", "rulesmd.ini", "art.ini", "artmd.ini");
 
+    /** 零售音频与 EVA 语音配置文档在 MIX 内的默认查找顺序。 */
+    public static final List<String> AUDIO_INI_NAMES =
+            List.of("sound.ini", "soundmd.ini", "eva.ini", "evamd.ini");
+
     /** 零售目录根下可能存在的游戏选项文件名。 */
     public static final String GAME_OPTIONS_NAME = "RA2MD.INI";
 
@@ -67,12 +71,16 @@ public final class RetailRuleLoader {
         return provider.loadVisualRules(collectDocuments(library, false));
     }
 
-    /** 按顺序从零售库提取规则、艺术及可选游戏选项文档字节。 */
+    /** 按顺序从零售库提取规则、艺术、音频及可选游戏选项文档字节。 */
     private static Map<String, AssetBytes> collectDocuments(
             RetailMixLibrary library, boolean includeGameOptions) throws IOException {
         LinkedHashMap<String, AssetBytes> documents = new LinkedHashMap<>();
         for (int i = 0; i < RULE_AND_ART_NAMES.size(); i++) {
             String name = RULE_AND_ART_NAMES.get(i);
+            library.find(name).ifPresent(entry -> documents.put(name, entry.bytes()));
+        }
+        for (int i = 0; i < AUDIO_INI_NAMES.size(); i++) {
+            String name = AUDIO_INI_NAMES.get(i);
             library.find(name).ifPresent(entry -> documents.put(name, entry.bytes()));
         }
         if (includeGameOptions) {

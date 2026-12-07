@@ -13,6 +13,8 @@ import org.openra2.assets.AssetFormatException;
 import org.openra2.assets.retail.RetailMixLibrary;
 import org.openra2.assets.retail.RetailPaths;
 import org.openra2.assets.shp.ShpFile;
+import org.openra2.client.audio.RetailSoundBank;
+import org.openra2.client.audio.SoundBank;
 import org.openra2.client.retail.RetailMapLoader;
 import org.openra2.client.retail.RetailMapSession;
 import org.openra2.client.retail.RetailRuleLoader;
@@ -145,6 +147,7 @@ public final class RetailScenarioLoader {
                         .map(CellPlacement::elevation)
                         .orElse(0);
         String displayName = mapSession.mapSpec().displayName();
+        SoundBank soundBank = RetailSoundBank.open(library, ruleBundle.audioCatalog());
         return new PlayableScenario(
                 "OpenRA2 - " + displayName,
                 mapSession.located().logicalName(),
@@ -165,7 +168,8 @@ public final class RetailScenarioLoader {
                 MAP_BACKGROUND_ARGB,
                 0,
                 mission,
-                mapSession.lightingMap());
+                mapSession.lightingMap(),
+                soundBank);
     }
 
     /** 根据官方地图 {@code [Waypoints]} 0/1 构造双人遭遇战出生点规格；若地图唯一可行走格不足两格则回退嵌入式单人规格。 */
