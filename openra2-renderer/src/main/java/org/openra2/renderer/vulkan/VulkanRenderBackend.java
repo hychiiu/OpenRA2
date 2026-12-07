@@ -537,7 +537,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                         .stride((int) INSTANCE_STRIDE)
                         .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
                 VkVertexInputAttributeDescription.Buffer attributes =
-                        VkVertexInputAttributeDescription.calloc(6, stack);
+                        VkVertexInputAttributeDescription.calloc(7, stack);
                 attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32_SFLOAT).offset(0);
                 attributes
                         .get(1)
@@ -559,6 +559,12 @@ public final class VulkanRenderBackend implements RenderBackend {
                         .offset(32);
                 attributes.get(4).location(4).binding(1).format(VK_FORMAT_R32_UINT).offset(48);
                 attributes.get(5).location(5).binding(1).format(VK_FORMAT_R32_UINT).offset(52);
+                attributes
+                        .get(6)
+                        .location(6)
+                        .binding(1)
+                        .format(VK_FORMAT_R32G32B32A32_SFLOAT)
+                        .offset(56);
                 VkPipelineVertexInputStateCreateInfo vertexInput =
                         VkPipelineVertexInputStateCreateInfo.calloc(stack)
                                 .sType(VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO)

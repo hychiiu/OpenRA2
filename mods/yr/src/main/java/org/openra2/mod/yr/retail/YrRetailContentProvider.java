@@ -912,5 +912,73 @@ public final class YrRetailContentProvider implements RetailContentProvider {
                     art == null || fireName == null ? Optional.empty() : art.section(fireName);
             return DamageFireRules.loopFrame(fireArt.orElse(null), frameCount);
         }
+
+        @Override
+        public Optional<LightSourceSpec> lightSourceSpec(String typeName) {
+            if (typeName == null || typeName.isBlank()) {
+                return Optional.empty();
+            }
+            Optional<IniSection> section =
+                    rules == null ? Optional.empty() : rules.section(typeName);
+            if (section.isEmpty() && art != null) {
+                section = art.section(typeName);
+            }
+            if (section.isEmpty()) {
+                return Optional.empty();
+            }
+            IniSection s = section.get();
+            float visibilityLeptons = readIniFloat(s, "LightVisibility", 0.0f);
+            float visibilityCells = visibilityLeptons / 256.0f;
+            float intensity = readIniFloat(s, "LightIntensity", 0.0f);
+            if (!Float.isFinite(visibilityCells)
+                    || visibilityCells <= 0.0f
+                    || !Float.isFinite(intensity)
+                    || Math.abs(intensity) < 1.0e-4f) {
+                return Optional.empty();
+            }
+            float redTint = clampNonNegativeFloat(readIniFloat(s, "LightRedTint", 1.0f));
+            float greenTint = clampNonNegativeFloat(readIniFloat(s, "LightGreenTint", 1.0f));
+            float blueTint = clampNonNegativeFloat(readIniFloat(s, "LightBlueTint", 1.0f));
+            return Optional.of(
+                    new LightSourceSpec(visibilityCells, intensity, redTint, greenTint, blueTint));
+        }
+
+        @Override
+        public int animRateFps(String animName) {
+            if (art == null || animName == null || animName.isBlank()) {
+                return 15;
+            }
+            Optional<IniSection> section = art.section(animName);
+            if (section.isEmpty()) {
+                return 15;
+            }
+            int rate = section.get().getInt("Rate", 15);
+            if (rate < 1) {
+                return 1;
+            }
+            if (rate > 60) {
+                return 60;
+            }
+            return rate;
+        }
+
+        /** 解析 INI 键中的单精度浮点数；缺失或格式无效时返回回退值。 */
+        private static float readIniFloat(IniSection section, String key, float fallback) {
+            Optional<String> raw = section.get(key);
+            if (raw.isEmpty() || raw.get().isBlank()) {
+                return fallback;
+            }
+            try {
+                float value = Float.parseFloat(raw.get().strip());
+                return Float.isFinite(value) ? value : fallback;
+            } catch (NumberFormatException ex) {
+                return fallback;
+            }
+        }
+
+        /** 将光源色度分量钳制为非负值。 */
+        private static float clampNonNegativeFloat(float value) {
+            return (!Float.isFinite(value) || value < 0.0f) ? 0.0f : value;
+        }
     }
 }

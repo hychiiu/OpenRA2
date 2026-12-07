@@ -102,6 +102,18 @@ public interface UnitRules {
      */
     int powerConsumed();
 
+    /**
+     * 返回单位或建筑的视野半径（单元格数）。
+     *
+     * @return 视野半径，恒为非负
+     */
+    default int sightRange() {
+        return DEFAULT_SIGHT_RANGE;
+    }
+
+    /** 未显式声明视野半径时的默认值（单元格数）。 */
+    int DEFAULT_SIGHT_RANGE = 6;
+
     /** 表示该单位没有主武器。 */
     int NO_WEAPON = -1;
 }

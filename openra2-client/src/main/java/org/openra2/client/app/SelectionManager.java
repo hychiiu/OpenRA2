@@ -13,6 +13,7 @@ import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.FixedConversions;
+import org.openra2.renderer.scene.FogVisibility;
 import org.openra2.renderer.scene.IsoScenePicker;
 
 /**
@@ -79,6 +80,33 @@ public final class SelectionManager {
         pruneSet(selected, view);
         for (Set<Integer> groupSet : groups.values()) {
             pruneSet(groupSet, view);
+        }
+    }
+
+    /**
+     * 清理当前选集中因脱离当前视野而被战争迷雾或黑幕隐藏的非己方目标。
+     *
+     * @param view 最新世界快照，不得为 {@code null}
+     * @param localPlayerId 本地观察玩家标识
+     * @param rules 游戏规则表，不得为 {@code null}
+     * @throws NullPointerException 若 {@code view} 或 {@code rules} 为 {@code null}
+     */
+    public void pruneHidden(WorldView view, int localPlayerId, Rules rules) {
+        Objects.requireNonNull(view, "view");
+        Objects.requireNonNull(rules, "rules");
+        Iterator<Integer> it = selected.iterator();
+        while (it.hasNext()) {
+            int id = it.next();
+            if (!containsEntity(view, id)) {
+                it.remove();
+                continue;
+            }
+            EntityView entity = view.entity(id);
+            boolean isStructure =
+                    rules.hasUnit(entity.typeId()) && rules.unit(entity.typeId()).isStructure();
+            if (!FogVisibility.isEntityVisible(view, localPlayerId, entity, isStructure)) {
+                it.remove();
+            }
         }
     }
 

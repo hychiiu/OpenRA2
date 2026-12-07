@@ -125,7 +125,8 @@ public final class PagedSpriteBatch {
                             1.0f,
                             depthScale.groundBaseDepth(i),
                             depthScale.terrainWorldBase(draw),
-                            terrainDepthOffsetScale));
+                            terrainDepthOffsetScale,
+                            draw.tint()));
             if (region.pageIndex() == currentPage && blendMode == currentBlendMode) {
                 currentCount++;
             } else {
@@ -142,9 +143,11 @@ public final class PagedSpriteBatch {
 
         for (SpriteDraw draw : plan.sprites()) {
             AtlasKey key = AtlasKey.sprite(draw.sprite(), draw.frame());
+            long revision = assets.spriteRevision(draw.sprite(), draw.frame());
             PagedAtlasRegion region =
-                    atlas.getOrInsert(
+                    atlas.getOrUpdate(
                             key,
+                            revision,
                             () ->
                                     IndexedBitmap.fromSprite(
                                             assets.sprite(draw.sprite()), draw.frame()));
@@ -167,7 +170,8 @@ public final class PagedSpriteBatch {
                             draw.opacity(),
                             baseDepth,
                             baseDepth,
-                            0.0f));
+                            0.0f,
+                            draw.tint()));
             if (region.pageIndex() == currentPage && blendMode == currentBlendMode) {
                 currentCount++;
             } else {
@@ -247,8 +251,8 @@ public final class PagedSpriteBatch {
     }
 
     /**
-     * 把全部实例数据按 56 字节顶点布局以小端字节序写入预分配的 {@code destination} 当前位置，避免每帧堆分配；调用结束后保留原缓冲字节序，position 前进
-     * {@code instanceCount() * 56} 字节。
+     * 把全部实例数据按 72 字节顶点布局以小端字节序写入预分配的 {@code destination} 当前位置，避免每帧堆分配；调用结束后保留原缓冲字节序，position 前进
+     * {@code instanceCount() * 72} 字节。
      *
      * @param destination 目标字节缓冲，不得为 {@code null}
      * @return 实际写入的字节数
@@ -285,6 +289,10 @@ public final class PagedSpriteBatch {
                 destination.putFloat(instance.opacity());
                 destination.putInt(instance.paletteRow());
                 destination.putInt(instance.blendMode().shaderId());
+                destination.putFloat(instance.tintR());
+                destination.putFloat(instance.tintG());
+                destination.putFloat(instance.tintB());
+                destination.putFloat(0.0f);
             }
         } finally {
             destination.order(previousOrder);
@@ -319,6 +327,7 @@ public final class PagedSpriteBatch {
      * @param baseDepth 基准深度
      * @param worldDepthBase 世界深度起点
      * @param depthOffsetScale 深度偏移步长
+     * @param tint RGB 染色倍率
      * @return 实例
      */
     private static SpriteInstance instance(
@@ -331,7 +340,8 @@ public final class PagedSpriteBatch {
             float opacity,
             float baseDepth,
             float worldDepthBase,
-            float depthOffsetScale) {
+            float depthOffsetScale,
+            RgbTint tint) {
         return new SpriteInstance(
                 screenX + region.originX() * zoom,
                 screenY + region.originY() * zoom,
@@ -346,7 +356,10 @@ public final class PagedSpriteBatch {
                 opacity,
                 baseDepth,
                 worldDepthBase,
-                depthOffsetScale);
+                depthOffsetScale,
+                tint.red(),
+                tint.green(),
+                tint.blue());
     }
 
     /**

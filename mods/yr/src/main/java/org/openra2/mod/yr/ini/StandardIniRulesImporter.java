@@ -304,6 +304,7 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
                 consumed = -power;
             }
         }
+        int sightRange = atLeastZero(section.getInt("Sight", UnitRules.DEFAULT_SIGHT_RANGE));
         return new IniUnitRules(
                 typeId,
                 listed.name,
@@ -317,7 +318,8 @@ public final class StandardIniRulesImporter implements IniRulesImporter {
                 production,
                 listed.structure,
                 supplied,
-                consumed);
+                consumed,
+                sightRange);
     }
 
     /**

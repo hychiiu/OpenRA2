@@ -28,8 +28,10 @@ import org.openra2.mod.retail.RetailTheaterProfile;
 import org.openra2.renderer.palette.AmbientPaletteLighting;
 import org.openra2.renderer.palette.HouseColorHsv;
 import org.openra2.renderer.palette.HouseColorPaletteRemapper;
+import org.openra2.renderer.scene.CellLightingMap;
 import org.openra2.renderer.scene.MemorySceneAssets;
 import org.openra2.renderer.scene.RetailSceneAssets;
+import org.openra2.renderer.scene.SpriteAnimation;
 import org.openra2.renderer.scene.SpritePlacement;
 import org.openra2.renderer.scene.TacticalOffsetProjection;
 import org.openra2.renderer.voxel.VoxelRaster;
@@ -59,6 +61,7 @@ final class RetailMapObjectAssembler {
      * @param terrainObjects 解析放置的地形物件数量
      * @param shadows 同步生成的独立阴影精灵实例数量
      * @param skipped 未找到对应精灵或超界而跳过的物件条目数量
+     * @param lightingMap 结合全局 {@code [Lighting]} 与局部光源生成的逐格光照表，永不为 {@code null}
      */
     record ObjectAssemblyResult(
             List<SpritePlacement> sprites,
@@ -67,7 +70,13 @@ final class RetailMapObjectAssembler {
             int overlayCells,
             int terrainObjects,
             int shadows,
-            int skipped) {}
+            int skipped,
+            CellLightingMap lightingMap) {
+
+        ObjectAssemblyResult {
+            lightingMap = lightingMap == null ? CellLightingMap.NEUTRAL : lightingMap;
+        }
+    }
 
     /** 已解析的精灵文件包装。 */
     private record ResolvedSprite(ShpFile file) {}
@@ -270,6 +279,7 @@ final class RetailMapObjectAssembler {
                         lightingSpec.blue(),
                         lightingSpec.extraUnitLight(),
                         lightingSpec.extraAircraftLight());
+        List<CellLightingMap.LightSource> lightSources = new ArrayList<>();
         loadStructures(
                 library,
                 assets,
@@ -282,7 +292,17 @@ final class RetailMapObjectAssembler {
                 housePalettes,
                 sprites,
                 loadedNames,
-                placements);
+                placements,
+                lightSources);
+        CellLightingMap lightingMap =
+                new CellLightingMap(
+                        (float) lightingSpec.ambient(),
+                        (float) lightingSpec.ground(),
+                        (float) lightingSpec.level(),
+                        (float) lightingSpec.red(),
+                        (float) lightingSpec.green(),
+                        (float) lightingSpec.blue(),
+                        lightSources);
         Optional<VplFile> voxelLighting = loadVoxelLighting(library);
         loadPlacedVehicles(
                 library,
@@ -334,7 +354,8 @@ final class RetailMapObjectAssembler {
                 overlayCells,
                 terrainObjects,
                 shadows,
-                skipped);
+                skipped,
+                lightingMap);
     }
 
     /** 解析并缓存指定所属方单位在建筑/单位规则下对应的阵营染色 SHP 调色盘。 */
@@ -502,7 +523,7 @@ final class RetailMapObjectAssembler {
         }
     }
 
-    /** 解析地图预放建筑，包括本体、阴影、常规动画及受损火烟精灵。 */
+    /** 解析地图预放建筑，包括本体、阴影、常规动画及受损火烟精灵，并收集点光源建筑的光照规格。 */
     private static void loadStructures(
             RetailMixLibrary library,
             MemorySceneAssets.Builder assets,
@@ -515,19 +536,36 @@ final class RetailMapObjectAssembler {
             Map<String, AssetId> housePalettes,
             Map<String, ShpFile> sprites,
             Set<String> loadedNames,
-            List<SpritePlacement> placements) {
+            List<SpritePlacement> placements,
+            List<CellLightingMap.LightSource> lightSources) {
         List<RetailMapSpec.StructurePlacement> structures = document.structures();
         for (int i = 0; i < structures.size(); i++) {
             RetailMapSpec.StructurePlacement st = structures.get(i);
             String owner = st.owner();
             String typeName = st.typeName();
+            int isoX = st.isoX();
+            int isoY = st.isoY();
+            boolean projectsOnto = RetailIsoCoords.projectsOnto(isoX, isoY, document.size());
+            Optional<RetailRuleBundle.LightSourceSpec> lightSpec = rules.lightSourceSpec(typeName);
+            if (lightSpec.isPresent() && projectsOnto) {
+                float lightWorldX = RetailIsoCoords.worldX(isoX, isoY, document.size());
+                float lightWorldY = RetailIsoCoords.worldY(isoX, isoY, document.size());
+                RetailRuleBundle.LightSourceSpec spec = lightSpec.get();
+                lightSources.add(
+                        new CellLightingMap.LightSource(
+                                lightWorldX,
+                                lightWorldY,
+                                spec.visibilityCells(),
+                                spec.intensity(),
+                                spec.redTint(),
+                                spec.greenTint(),
+                                spec.blueTint()));
+            }
             if (rules.isInvisibleInGame(typeName)) {
                 continue;
             }
             int health = st.health();
-            int isoX = st.isoX();
-            int isoY = st.isoY();
-            if (!RetailIsoCoords.projectsOnto(isoX, isoY, document.size())) {
+            if (!projectsOnto) {
                 continue;
             }
             float worldX = RetailIsoCoords.worldX(isoX, isoY, document.size());
@@ -568,6 +606,7 @@ final class RetailMapObjectAssembler {
                 AssetId palette;
                 int layerZ = MapLayerDepths.STRUCTURE_Z;
                 int zAdjust = 0;
+                SpriteAnimation animation = null;
                 if (body && rubble && sprite.file().frameCount() >= 8) {
                     frame = rules.structureRubbleFrame(sprite.file().frameCount());
                     palette = terrainPalette;
@@ -592,8 +631,18 @@ final class RetailMapObjectAssembler {
                                     owner,
                                     typeName,
                                     images.get(n));
-                    frame = rules.structureAnimLoopFrame(images.get(n), sprite.file().frameCount());
+                    int fc = sprite.file().frameCount();
+                    frame = rules.structureAnimLoopFrame(images.get(n), fc);
                     zAdjust = rules.structureAnimZAdjust(typeName, images.get(n));
+                    int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
+                    if (loopFrames > 1) {
+                        animation =
+                                new SpriteAnimation(
+                                        0,
+                                        loopFrames,
+                                        Math.floorMod(frame, loopFrames),
+                                        rules.animRateFps(images.get(n)));
+                    }
                 }
                 addObjectSprites(
                         placements,
@@ -607,7 +656,8 @@ final class RetailMapObjectAssembler {
                         0,
                         0,
                         layerZ,
-                        zAdjust);
+                        zAdjust,
+                        animation);
             }
             if (rules.isStructureOnFire(typeName, health, bodyFrames)) {
                 addDamageFires(
@@ -656,24 +706,36 @@ final class RetailMapObjectAssembler {
             if (sprite == null) {
                 continue;
             }
-            int fireFrame = rules.damageFireLoopFrame(spec.fireName(), sprite.file().frameCount());
+            int fc = sprite.file().frameCount();
+            int fireFrame = rules.damageFireLoopFrame(spec.fireName(), fc);
             int[] screen =
                     TacticalOffsetProjection.placementOffset(isoX, isoY, spec.artX(), spec.artY());
             AssetId palette =
                     spec.useUnitPalette()
                             ? RetailSceneAssets.UNIT_PALETTE_ID
                             : MapLayerDepths.ANIM_PALETTE_ID;
+            SpriteAnimation fireAnim =
+                    fc > 1
+                            ? new SpriteAnimation(
+                                    0,
+                                    fc,
+                                    Math.floorMod(fireFrame, fc),
+                                    rules.animRateFps(spec.fireName()))
+                            : null;
             addObjectSprites(
                     placements,
                     worldX,
                     worldY,
+                    sprite,
                     sprite,
                     fireFrame,
                     elevation,
                     palette,
                     screen[0],
                     screen[1] + spec.drawOffsetY(),
-                    MapLayerDepths.DAMAGE_FIRE_Z);
+                    MapLayerDepths.DAMAGE_FIRE_Z,
+                    0,
+                    fireAnim);
         }
     }
 
@@ -855,6 +917,37 @@ final class RetailMapObjectAssembler {
             int screenOffsetY,
             int bodyZ,
             int zAdjust) {
+        addObjectSprites(
+                placements,
+                worldX,
+                worldY,
+                bodySprite,
+                shadowSprite,
+                frame,
+                elevation,
+                palette,
+                screenOffsetX,
+                screenOffsetY,
+                bodyZ,
+                zAdjust,
+                null);
+    }
+
+    /** 分别指定本体精灵、阴影精灵、深度微调值与时钟动画规格，生成对应的本体与阴影放置实例。 */
+    private static void addObjectSprites(
+            List<SpritePlacement> placements,
+            float worldX,
+            float worldY,
+            ResolvedSprite bodySprite,
+            ResolvedSprite shadowSprite,
+            int frame,
+            int elevation,
+            AssetId palette,
+            int screenOffsetX,
+            int screenOffsetY,
+            int bodyZ,
+            int zAdjust,
+            SpriteAnimation animation) {
         ShpFile bodyShp = bodySprite.file();
         int body = resolveBodyFrame(bodyShp, frame);
         if (body < 0) {
@@ -862,17 +955,27 @@ final class RetailMapObjectAssembler {
         }
         ShpFile shadowShp = shadowSprite.file();
         int shadow = -1;
+        SpriteAnimation shadowAnim = null;
         if ((shadowShp.frameCount() & 1) == 0 && shadowShp.frameCount() >= 2) {
             int half = shadowShp.frameCount() / 2;
             if (body < half) {
                 int candidate = body + half;
                 if (candidate < shadowShp.frameCount() && !shadowShp.isBlank(candidate)) {
                     shadow = candidate;
+                    if (animation != null
+                            && animation.loopStart() + animation.loopLength() <= half) {
+                        shadowAnim =
+                                new SpriteAnimation(
+                                        animation.loopStart() + half,
+                                        animation.loopLength(),
+                                        animation.initialOffset(),
+                                        animation.framesPerSecond());
+                    }
                 }
             }
         }
         if (shadow >= 0) {
-            placements.add(
+            SpritePlacement shadowPlacement =
                     new SpritePlacement(
                             worldX,
                             worldY,
@@ -882,9 +985,13 @@ final class RetailMapObjectAssembler {
                             MapLayerDepths.SHADOW_PALETTE_ID,
                             elevation,
                             screenOffsetX,
-                            screenOffsetY));
+                            screenOffsetY);
+            if (shadowAnim != null) {
+                shadowPlacement = shadowPlacement.withAnimation(shadowAnim);
+            }
+            placements.add(shadowPlacement);
         }
-        placements.add(
+        SpritePlacement bodyPlacement =
                 new SpritePlacement(
                         worldX,
                         worldY,
@@ -895,7 +1002,11 @@ final class RetailMapObjectAssembler {
                         elevation,
                         screenOffsetX,
                         screenOffsetY,
-                        zAdjust));
+                        zAdjust);
+        if (animation != null && bodyShp.frameCount() > 1) {
+            bodyPlacement = bodyPlacement.withAnimation(animation);
+        }
+        placements.add(bodyPlacement);
     }
 
     /** 检查并校验低矮桥梁覆盖层帧索引在 SHP 中的有效性及非空白状态。 */

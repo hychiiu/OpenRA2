@@ -9,11 +9,55 @@ import org.openra2.renderer.api.DrawPlan;
 public interface SidebarSkin {
 
     /**
+     * 侧边栏内嵌实时雷达小地图的屏幕绘制与点击热区矩形（未缩放像素）。
+     *
+     * @param x 矩形左边界（像素）
+     * @param y 矩形顶边界（像素）
+     * @param width 矩形宽度（像素），必须为正
+     * @param height 矩形高度（像素），必须为正
+     */
+    record RadarRect(int x, int y, int width, int height) {
+
+        /**
+         * 校验雷达矩形尺寸为正数。
+         *
+         * @throws IllegalArgumentException 若宽或高非正
+         */
+        public RadarRect {
+            if (width <= 0 || height <= 0) {
+                throw new IllegalArgumentException("雷达矩形尺寸必须为正: " + width + "x" + height);
+            }
+        }
+
+        /**
+         * 判断给定屏幕逻辑坐标是否落在本矩形之内。
+         *
+         * @param screenX 屏幕 X
+         * @param screenY 屏幕 Y
+         * @return 若落入半开区间 {@code [x, x+width) × [y, y+height)} 返回 {@code true}
+         */
+        public boolean contains(float screenX, float screenY) {
+            return screenX >= x && screenX < x + width && screenY >= y && screenY < y + height;
+        }
+    }
+
+    /**
      * 返回侧边栏宽度（像素）。
      *
      * @return 宽度，恒为正
      */
     int width();
+
+    /**
+     * 返回当前窗口高度下侧边栏内置雷达小地图的屏幕矩形热区；若视口高度不足以容纳雷达区则返回空。
+     *
+     * @param left 侧边栏左边缘（像素）
+     * @param height 画面高度（像素）
+     * @return 雷达矩形热区，不可用时为空
+     */
+    default Optional<RadarRect> radarRect(int left, int height) {
+        return Optional.empty();
+    }
 
     /**
      * 在屏幕右侧绘制侧边栏。

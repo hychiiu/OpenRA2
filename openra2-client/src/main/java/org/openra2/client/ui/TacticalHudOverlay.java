@@ -18,6 +18,7 @@ import org.openra2.renderer.api.ScreenPoint;
 import org.openra2.renderer.api.SpriteDraw;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
+import org.openra2.renderer.scene.FogRenderOptions;
 import org.openra2.renderer.scene.IsoScenePicker;
 import org.openra2.sim.world.BuildingPlacement;
 
@@ -83,6 +84,12 @@ public final class TacticalHudOverlay {
             return;
         }
 
+        int localPlayerId = scenario.localPlayerId();
+        Rules rules = scenario.rules();
+        FogRenderOptions fogOptions =
+                FogRenderOptions.forPlayer(
+                        localPlayerId,
+                        typeId -> rules.hasUnit(typeId) && rules.unit(typeId).isStructure());
         List<IsoScenePicker.EntityScreenBounds> projected =
                 IsoScenePicker.projectEntities(
                         previous,
@@ -91,8 +98,8 @@ public final class TacticalHudOverlay {
                         camera,
                         scenario.sceneBinding(),
                         scenario.worldAssets(),
-                        scenario.terrainAppearance());
-        int localPlayerId = scenario.localPlayerId();
+                        scenario.terrainAppearance(),
+                        fogOptions);
         int hoveredId = input.hoveredEntityId();
 
         for (int i = 0; i < projected.size(); i++) {

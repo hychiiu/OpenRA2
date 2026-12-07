@@ -17,6 +17,7 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
     private final int height;
     private final byte[] explored;
     private final byte[] visible;
+    private byte[] scratchVisible;
     private long revision;
 
     /**
@@ -28,6 +29,24 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
      * @throws IllegalArgumentException 若任一尺寸不是正数
      */
     public ExploredFogOfWar(int playerCount, int width, int height) {
+        this(playerCount, width, height, true);
+    }
+
+    /**
+     * 构造全部单元格初始为未探索且不可见的黑幕状态，供每帧确定性视野扫描逐步揭示。
+     *
+     * @param playerCount 玩家数量，必须为正
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @return 初始化为全黑幕的迷雾对象，永不为 {@code null}
+     * @throws IllegalArgumentException 若任一尺寸不是正数
+     */
+    public static ExploredFogOfWar shrouded(int playerCount, int width, int height) {
+        return new ExploredFogOfWar(playerCount, width, height, false);
+    }
+
+    /** 按需以全明或全黑幕初始化探索与可见位图。 */
+    private ExploredFogOfWar(int playerCount, int width, int height, boolean initiallyRevealed) {
         if (playerCount <= 0 || width <= 0 || height <= 0) {
             throw new IllegalArgumentException(
                     "玩家数量与地图尺寸必须为正: players=" + playerCount + ", size=" + width + "x" + height);
@@ -38,8 +57,10 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
         int size = playerCount * width * height;
         this.explored = new byte[size];
         this.visible = new byte[size];
-        Arrays.fill(this.explored, (byte) 1);
-        Arrays.fill(this.visible, (byte) 1);
+        if (initiallyRevealed) {
+            Arrays.fill(this.explored, (byte) 1);
+            Arrays.fill(this.visible, (byte) 1);
+        }
         this.revision = 0L;
     }
 
@@ -115,6 +136,51 @@ public final class ExploredFogOfWar implements FogOfWar, FogView {
                 height,
                 Arrays.copyOf(explored, explored.length),
                 Arrays.copyOf(visible, visible.length));
+    }
+
+    /** 开始本帧全玩家当前可见性重算，清空复用缓冲。 */
+    public void beginVisibilityPass() {
+        if (scratchVisible == null) {
+            scratchVisible = new byte[visible.length];
+        } else {
+            Arrays.fill(scratchVisible, (byte) 0);
+        }
+    }
+
+    /**
+     * 在当前可见性重算过程中将指定玩家视野内的单元格标记为可见。
+     *
+     * @param playerId 玩家标识
+     * @param cellX 单元格 X
+     * @param cellY 单元格 Y
+     */
+    public void markVisible(int playerId, int cellX, int cellY) {
+        if (scratchVisible == null) {
+            beginVisibilityPass();
+        }
+        scratchVisible[index(playerId, cellX, cellY)] = 1;
+    }
+
+    /** 提交本帧可见性重算结果，同步更新探索位图，并仅在实际发生变化时递增修订版本号。 */
+    public void commitVisibilityPass() {
+        if (scratchVisible == null) {
+            return;
+        }
+        boolean changed = false;
+        for (int i = 0; i < visible.length; i++) {
+            byte nextVisible = scratchVisible[i];
+            if (visible[i] != nextVisible) {
+                visible[i] = nextVisible;
+                changed = true;
+            }
+            if (nextVisible != 0 && explored[i] == 0) {
+                explored[i] = 1;
+                changed = true;
+            }
+        }
+        if (changed) {
+            revision++;
+        }
     }
 
     @Override

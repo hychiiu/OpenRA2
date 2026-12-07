@@ -124,6 +124,19 @@ public final class RetailSidebarSkin implements SidebarSkin {
     }
 
     @Override
+    public Optional<RadarRect> radarRect(int left, int height) {
+        if (height < BODY_Y) {
+            return Optional.empty();
+        }
+        return Optional.of(
+                new RadarRect(
+                        left + 12,
+                        RADAR_Y + 6,
+                        RadarMinimapAssets.DEFAULT_WIDTH,
+                        RadarMinimapAssets.DEFAULT_HEIGHT));
+    }
+
+    @Override
     public void paint(DrawPlan.Builder builder, int left, int height, SidebarSnapshot snapshot) {
         paint(builder, left, height, snapshot, new SidebarState(), null);
     }

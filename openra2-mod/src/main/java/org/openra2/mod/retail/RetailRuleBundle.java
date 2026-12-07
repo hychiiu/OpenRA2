@@ -426,4 +426,64 @@ public interface RetailRuleBundle {
      * @return 循环帧号
      */
     int damageFireLoopFrame(String fireName, int frameCount);
+
+    /**
+     * 地图光源建筑（{@code LightPost} / {@code REDLAMP} / {@code NEGLAMP} 等）的点光源光照规格。
+     *
+     * @param visibilityCells 光照影响半径（单元格数，由原版 leptons 换算），必须为正有限值
+     * @param intensity 光照强度系数（允许负值，如 {@code NEGLAMP}），必须为非零有限值
+     * @param redTint 红色染色分量，必须为非负有限值
+     * @param greenTint 绿色染色分量，必须为非负有限值
+     * @param blueTint 蓝色染色分量，必须为非负有限值
+     */
+    record LightSourceSpec(
+            float visibilityCells,
+            float intensity,
+            float redTint,
+            float greenTint,
+            float blueTint) {
+
+        /**
+         * 校验光源规格参数有效性。
+         *
+         * @throws IllegalArgumentException 若半径非正、强度为零或任一分量非有限/负色
+         */
+        public LightSourceSpec {
+            if (!Float.isFinite(visibilityCells) || visibilityCells <= 0.0f) {
+                throw new IllegalArgumentException("光源影响半径必须为正有限值: " + visibilityCells);
+            }
+            if (!Float.isFinite(intensity) || intensity == 0.0f) {
+                throw new IllegalArgumentException("光源强度必须为非零有限值: " + intensity);
+            }
+            if (!Float.isFinite(redTint)
+                    || redTint < 0.0f
+                    || !Float.isFinite(greenTint)
+                    || greenTint < 0.0f
+                    || !Float.isFinite(blueTint)
+                    || blueTint < 0.0f) {
+                throw new IllegalArgumentException(
+                        "光源色度分量必须为非负有限值: " + redTint + "," + greenTint + "," + blueTint);
+            }
+        }
+    }
+
+    /**
+     * 解析指定建筑或地形光源类型的局部点光源规格（缺失或强度为零时返回空）。
+     *
+     * @param typeName 类型名称，可为 {@code null}
+     * @return 点光源规格，未声明光源属性时为空
+     */
+    default Optional<LightSourceSpec> lightSourceSpec(String typeName) {
+        return Optional.empty();
+    }
+
+    /**
+     * 查询指定动画逻辑节在艺术表中配置的播放帧率（每秒帧数）。
+     *
+     * @param animName 动画逻辑名，可为 {@code null}
+     * @return 播放帧率（帧/秒，通常位于 {@code [1, 60]}，缺失时返回 15）
+     */
+    default int animRateFps(String animName) {
+        return 15;
+    }
 }

@@ -118,7 +118,8 @@ public final class SpriteBatch {
                             1.0f,
                             depthScale.groundBaseDepth(i),
                             depthScale.terrainWorldBase(draw),
-                            terrainDepthOffsetScale));
+                            terrainDepthOffsetScale,
+                            draw.tint()));
         }
         for (SpriteDraw draw : plan.sprites()) {
             BlendMode blendMode =
@@ -137,7 +138,8 @@ public final class SpriteBatch {
                             draw.opacity(),
                             baseDepth,
                             baseDepth,
-                            0.0f));
+                            0.0f,
+                            draw.tint()));
         }
         return new SpriteBatch(atlas, paletteTable, Collections.unmodifiableList(instances));
     }
@@ -179,8 +181,8 @@ public final class SpriteBatch {
     }
 
     /**
-     * 把实例数据按 56 字节顶点布局写成小端字节：{@code dest(vec4)}、{@code uv(vec4)}、{@code depthParams(vec4)}、{@code
-     * paletteRow(uint)}、{@code blendMode(uint)}。
+     * 把实例数据按 72 字节顶点布局写成小端字节：{@code dest(vec4)}、{@code uv(vec4)}、{@code depthParams(vec4)}、{@code
+     * paletteRow(uint)}、{@code blendMode(uint)}、{@code tint(vec4)}。
      *
      * <p>UV 使用图集归一化坐标，覆盖子矩形的左上到右下边缘，由光栅化在像素中心取样。
      *
@@ -207,6 +209,10 @@ public final class SpriteBatch {
             buffer.putFloat(instance.opacity());
             buffer.putInt(instance.paletteRow());
             buffer.putInt(instance.blendMode().shaderId());
+            buffer.putFloat(instance.tintR());
+            buffer.putFloat(instance.tintG());
+            buffer.putFloat(instance.tintB());
+            buffer.putFloat(0.0f);
         }
         buffer.flip();
         return buffer;
@@ -240,6 +246,7 @@ public final class SpriteBatch {
      * @param baseDepth 基准深度
      * @param worldDepthBase 世界深度起点
      * @param depthOffsetScale 深度偏移步长
+     * @param tint RGB 染色倍率
      * @return 实例
      */
     private static SpriteInstance instance(
@@ -252,7 +259,8 @@ public final class SpriteBatch {
             float opacity,
             float baseDepth,
             float worldDepthBase,
-            float depthOffsetScale) {
+            float depthOffsetScale,
+            RgbTint tint) {
         return new SpriteInstance(
                 screenX + region.originX() * zoom,
                 screenY + region.originY() * zoom,
@@ -267,6 +275,9 @@ public final class SpriteBatch {
                 opacity,
                 baseDepth,
                 worldDepthBase,
-                depthOffsetScale);
+                depthOffsetScale,
+                tint.red(),
+                tint.green(),
+                tint.blue());
     }
 }

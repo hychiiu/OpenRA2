@@ -35,6 +35,23 @@ public final class IsoSceneBuilder {
      * @throws RenderException 若引用的资源或图块不存在
      */
     public static DrawPlan build(Camera camera, IsoScene scene, SceneAssets assets) {
+        return build(camera, scene, assets, 0.0);
+    }
+
+    /**
+     * 按摄像机当前状态与单调时钟秒数投影裁剪场景：若 {@link SpritePlacement} 绑定了 {@link SpriteAnimation}，则由 {@code
+     * elapsedSeconds} 自动推进循环帧。
+     *
+     * @param camera 摄像机，不得为 {@code null}
+     * @param scene 场景，不得为 {@code null}
+     * @param assets 资源表，不得为 {@code null}
+     * @param elapsedSeconds 自对局渲染开始以来的单调经过秒数
+     * @return 绘制计划，永不为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     * @throws RenderException 若引用的资源或图块不存在
+     */
+    public static DrawPlan build(
+            Camera camera, IsoScene scene, SceneAssets assets, double elapsedSeconds) {
         Objects.requireNonNull(camera, "camera");
         Objects.requireNonNull(scene, "scene");
         Objects.requireNonNull(assets, "assets");
@@ -43,7 +60,7 @@ public final class IsoSceneBuilder {
         }
         DrawPlan.Builder plan = DrawPlan.builder();
         collectTerrain(camera, scene, assets, plan, null, true);
-        collectSprites(camera, scene, assets, plan, null, true);
+        collectSprites(camera, scene, assets, plan, null, true, elapsedSeconds);
         return plan.build();
     }
 
@@ -68,11 +85,11 @@ public final class IsoSceneBuilder {
         camera.setOrigin(0.0f, 0.0f);
         Bounds bounds = new Bounds();
         collectTerrain(camera, scene, assets, null, bounds, false);
-        collectSprites(camera, scene, assets, null, bounds, false);
+        collectSprites(camera, scene, assets, null, bounds, false, 0.0);
         camera.centerScreenBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
         DrawPlan.Builder plan = DrawPlan.builder();
         collectTerrain(camera, scene, assets, plan, null, true);
-        collectSprites(camera, scene, assets, plan, null, true);
+        collectSprites(camera, scene, assets, plan, null, true, 0.0);
         return plan.build();
     }
 
@@ -108,7 +125,7 @@ public final class IsoSceneBuilder {
         camera.lookAt(worldX, worldY, elevation);
         DrawPlan.Builder plan = DrawPlan.builder();
         collectTerrain(camera, scene, assets, plan, null, true);
-        collectSprites(camera, scene, assets, plan, null, true);
+        collectSprites(camera, scene, assets, plan, null, true, 0.0);
         return plan.build();
     }
 
@@ -139,7 +156,7 @@ public final class IsoSceneBuilder {
         camera.setOrigin(0.0f, 0.0f);
         Bounds bounds = new Bounds();
         collectTerrain(camera, scene, assets, null, bounds, false);
-        collectSprites(camera, scene, assets, null, bounds, false);
+        collectSprites(camera, scene, assets, null, bounds, false, 0.0);
         return new ScreenBounds(bounds.minX, bounds.minY, bounds.maxX, bounds.maxY);
     }
 
@@ -199,7 +216,8 @@ public final class IsoSceneBuilder {
                                 cell.z(),
                                 cell.palette(),
                                 sortY,
-                                cell.extraOnly()));
+                                cell.extraOnly(),
+                                cell.tint()));
             }
             if (bounds != null) {
                 bounds.include(rect[0], rect[1], rect[2], rect[3]);
@@ -263,6 +281,7 @@ public final class IsoSceneBuilder {
      * @param plan 可空的计划构建器
      * @param bounds 可空的包围盒
      * @param cullToViewport 是否按视口剔除不可见精灵
+     * @param elapsedSeconds 动画时钟经过秒数
      */
     private static void collectSprites(
             Camera camera,
@@ -270,14 +289,19 @@ public final class IsoSceneBuilder {
             SceneAssets assets,
             DrawPlan.Builder plan,
             Bounds bounds,
-            boolean cullToViewport) {
+            boolean cullToViewport,
+            double elapsedSeconds) {
         float zoom = camera.zoom();
         int viewportWidth = camera.viewportWidth();
         int viewportHeight = camera.viewportHeight();
         for (SpritePlacement placement : scene.sprites()) {
             ShpSprite sprite = assets.sprite(placement.sprite());
-            float width = sprite.width(placement.frame()) * zoom;
-            float height = sprite.height(placement.frame()) * zoom;
+            int frame =
+                    placement.animation() != null
+                            ? placement.animation().frameAt(elapsedSeconds, sprite.frameCount())
+                            : placement.frame();
+            float width = sprite.width(frame) * zoom;
+            float height = sprite.height(frame) * zoom;
             ScreenPoint top =
                     camera.worldToScreen(
                             placement.worldX(), placement.worldY(), placement.elevation());
@@ -296,7 +320,7 @@ public final class IsoSceneBuilder {
                 plan.addSprite(
                         new SpriteDraw(
                                 placement.sprite(),
-                                placement.frame(),
+                                frame,
                                 anchorX,
                                 anchorY,
                                 placement.z(),
@@ -304,7 +328,8 @@ public final class IsoSceneBuilder {
                                 SpriteDraw.NO_FACTION_COLOR,
                                 sortY,
                                 placement.blendMode(),
-                                placement.opacity()));
+                                placement.opacity(),
+                                placement.tint()));
             }
             if (bounds != null) {
                 bounds.include(anchorX, anchorY, width, height);

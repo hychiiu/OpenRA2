@@ -3,10 +3,12 @@ package org.openra2.client.scenario;
 import java.util.List;
 import java.util.Map;
 import org.openra2.client.ui.HudOverlayAssets;
+import org.openra2.client.ui.RadarMinimapAssets;
 import org.openra2.client.ui.SyntheticSidebarSkin;
 import org.openra2.client.ui.SyntheticUiAssets;
 import org.openra2.renderer.scene.IsoSceneBinding;
 import org.openra2.renderer.scene.MemorySceneAssets;
+import org.openra2.renderer.scene.ShroudOverlayAssets;
 import org.openra2.renderer.scene.SyntheticIsoScenes;
 import org.openra2.sim.scenario.SyntheticRules;
 import org.openra2.sim.scenario.SyntheticWorldSpec;
@@ -26,6 +28,8 @@ public final class SyntheticScenarioLoader {
         SyntheticWorldSpec spec = SyntheticWorldSpec.placement();
         MemorySceneAssets.Builder assetsBuilder = SyntheticUiAssets.worldAndUiAssets().toBuilder();
         HudOverlayAssets.register(assetsBuilder);
+        ShroudOverlayAssets.register(assetsBuilder);
+        RadarMinimapAssets.register(assetsBuilder);
         MemorySceneAssets assets = assetsBuilder.build();
         IsoSceneBinding binding =
                 IsoSceneBinding.builder()

@@ -114,7 +114,8 @@ public final class RetailMapLoader {
                 objects.overlayCells(),
                 objects.terrainObjects(),
                 objects.shadows(),
-                objects.skipped());
+                objects.skipped(),
+                objects.lightingMap());
     }
 
     /** 将识别到的矿区矩形网格坐标写入模拟地图地形，跳过越界格。 */

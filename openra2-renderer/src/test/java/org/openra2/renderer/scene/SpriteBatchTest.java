@@ -172,10 +172,11 @@ final class SpriteBatchTest {
 
         ByteBuffer bytes = batch.instanceBytes();
         int stride = SpriteInstance.strideInBytes();
-        assertEquals(56, stride);
+        assertEquals(72, stride);
         assertEquals(2 * stride, bytes.remaining());
         assertEquals(0, bytes.getInt(48));
         assertEquals(0, bytes.getInt(52));
+        assertEquals(1.0f, bytes.getFloat(56));
         assertEquals(1, bytes.getInt(stride + 48));
         assertEquals(1, bytes.getInt(stride + 52));
     }

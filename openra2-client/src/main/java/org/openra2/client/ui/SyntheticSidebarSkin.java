@@ -37,6 +37,19 @@ public final class SyntheticSidebarSkin implements SidebarSkin {
     }
 
     @Override
+    public Optional<RadarRect> radarRect(int left, int height) {
+        if (height < 400) {
+            return Optional.empty();
+        }
+        return Optional.of(
+                new RadarRect(
+                        left + 8,
+                        Math.max(8, barTop(height) - 104),
+                        RadarMinimapAssets.DEFAULT_WIDTH,
+                        RadarMinimapAssets.DEFAULT_HEIGHT));
+    }
+
+    @Override
     public void paint(DrawPlan.Builder builder, int left, int height, SidebarSnapshot snapshot) {
         Objects.requireNonNull(builder, "builder");
         Objects.requireNonNull(snapshot, "snapshot");

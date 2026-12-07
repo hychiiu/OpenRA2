@@ -20,6 +20,7 @@ import org.openra2.core.math.Fixed16;
  * @param isStructure 是否为建筑
  * @param powerSupplied 供电量
  * @param powerConsumed 耗电量
+ * @param sightRange 视野半径（单元格数）
  */
 public record IniUnitRules(
         int typeId,
@@ -34,8 +35,57 @@ public record IniUnitRules(
         int productionTicks,
         boolean isStructure,
         int powerSupplied,
-        int powerConsumed)
+        int powerConsumed,
+        int sightRange)
         implements UnitRules {
+
+    /**
+     * 兼容未显式指定视野半径的 13 参构造器（使用 {@link UnitRules#DEFAULT_SIGHT_RANGE}）。
+     *
+     * @param typeId 类型标识
+     * @param logicalId 逻辑名称
+     * @param maxHealth 生命值上限
+     * @param armorTypeId 护甲类型标识
+     * @param cost 造价
+     * @param maxSpeed 每秒格数
+     * @param weaponTypeId 主武器标识
+     * @param footprintWidth 占地宽度
+     * @param footprintHeight 占地高度
+     * @param productionTicks 生产逻辑帧
+     * @param isStructure 是否为建筑
+     * @param powerSupplied 供电量
+     * @param powerConsumed 耗电量
+     */
+    public IniUnitRules(
+            int typeId,
+            String logicalId,
+            int maxHealth,
+            int armorTypeId,
+            int cost,
+            Fixed16 maxSpeed,
+            int weaponTypeId,
+            int footprintWidth,
+            int footprintHeight,
+            int productionTicks,
+            boolean isStructure,
+            int powerSupplied,
+            int powerConsumed) {
+        this(
+                typeId,
+                logicalId,
+                maxHealth,
+                armorTypeId,
+                cost,
+                maxSpeed,
+                weaponTypeId,
+                footprintWidth,
+                footprintHeight,
+                productionTicks,
+                isStructure,
+                powerSupplied,
+                powerConsumed,
+                UnitRules.DEFAULT_SIGHT_RANGE);
+    }
 
     /**
      * 校验字段。
@@ -69,6 +119,9 @@ public record IniUnitRules(
         }
         if (powerConsumed < 0) {
             throw new IllegalArgumentException("耗电量必须非负: " + powerConsumed);
+        }
+        if (sightRange < 0) {
+            throw new IllegalArgumentException("视野半径不能为负: " + sightRange);
         }
     }
 }

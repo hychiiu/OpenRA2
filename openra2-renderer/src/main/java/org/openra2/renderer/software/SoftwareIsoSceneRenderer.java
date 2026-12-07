@@ -282,6 +282,11 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
                 int red = paletteRgba[base] & 0xFF;
                 int green = paletteRgba[base + 1] & 0xFF;
                 int blue = paletteRgba[base + 2] & 0xFF;
+                if (instance.hasTint()) {
+                    red = clampByte(Math.round(red * instance.tintR()));
+                    green = clampByte(Math.round(green * instance.tintG()));
+                    blue = clampByte(Math.round(blue * instance.tintB()));
+                }
                 switch (instance.blendMode()) {
                     case OPAQUE ->
                             image.setPixelIfVisible(
@@ -296,6 +301,17 @@ public final class SoftwareIsoSceneRenderer implements IsoSceneRenderer {
                 }
             }
         }
+    }
+
+    /** 将整数颜色通道钳位到 {@code [0, 255]}。 */
+    private static int clampByte(int value) {
+        if (value <= 0) {
+            return 0;
+        }
+        if (value >= 255) {
+            return 255;
+        }
+        return value;
     }
 
     /**

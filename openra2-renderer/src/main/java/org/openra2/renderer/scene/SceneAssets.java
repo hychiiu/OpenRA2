@@ -1,5 +1,6 @@
 package org.openra2.renderer.scene;
 
+import java.util.Objects;
 import org.openra2.assets.pal.Palette;
 import org.openra2.assets.shp.ShpSprite;
 import org.openra2.assets.tmp.TmpFile;
@@ -31,6 +32,18 @@ public interface SceneAssets {
      * @throws org.openra2.renderer.api.RenderException 若找不到对应资源
      */
     ShpSprite sprite(AssetId id);
+
+    /**
+     * 返回指定精灵某帧的修订版本号（默认 0）。可变动态图元（例如实时雷达小地图）可通过递增修订号触发图集原位局部刷新。
+     *
+     * @param id 精灵标识，不得为 {@code null}
+     * @param frame 帧下标
+     * @return 修订版本号，默认 0
+     */
+    default long spriteRevision(AssetId id, int frame) {
+        Objects.requireNonNull(id, "id");
+        return 0L;
+    }
 
     /**
      * 按标识查找地形模板。

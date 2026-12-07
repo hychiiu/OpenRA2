@@ -10,11 +10,13 @@ layout(location = 2) in vec4 inUv;
 layout(location = 3) in vec4 inDepthParams;
 layout(location = 4) in uint inPaletteRow;
 layout(location = 5) in uint inBlendMode;
+layout(location = 6) in vec4 inTint;
 
 layout(location = 0) out vec2 fragUv;
 layout(location = 1) flat out vec4 fragDepthParams;
 layout(location = 2) flat out uint fragPaletteRow;
 layout(location = 3) flat out uint fragBlendMode;
+layout(location = 4) flat out vec4 fragTint;
 
 void main() {
     vec2 position = inDest.xy + inOffset * inDest.zw;
@@ -26,4 +28,5 @@ void main() {
     fragDepthParams = inDepthParams;
     fragPaletteRow = inPaletteRow;
     fragBlendMode = inBlendMode;
+    fragTint = inTint;
 }

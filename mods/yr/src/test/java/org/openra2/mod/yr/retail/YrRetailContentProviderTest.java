@@ -144,10 +144,13 @@ final class YrRetailContentProviderTest {
                         + "[BuildingTypes]\n"
                         + "0=GAPOWR\n"
                         + "1=GAPILE\n"
+                        + "2=REDLAMP\n"
+                        + "3=NEGLAMP\n"
                         + "[E1]\n"
                         + "Strength=125\n"
                         + "Cost=200\n"
                         + "Speed=4\n"
+                        + "Sight=5\n"
                         + "TechLevel=1\n"
                         + "[GAPOWR]\n"
                         + "Strength=750\n"
@@ -158,7 +161,23 @@ final class YrRetailContentProviderTest {
                         + "Strength=500\n"
                         + "Cost=500\n"
                         + "Power=-10\n"
-                        + "TechLevel=1\n";
+                        + "TechLevel=1\n"
+                        + "[REDLAMP]\n"
+                        + "Strength=100\n"
+                        + "InvisibleInGame=yes\n"
+                        + "LightVisibility=1024\n"
+                        + "LightIntensity=0.45\n"
+                        + "LightRedTint=1.0\n"
+                        + "LightGreenTint=0.2\n"
+                        + "LightBlueTint=0.1\n"
+                        + "[NEGLAMP]\n"
+                        + "Strength=100\n"
+                        + "InvisibleInGame=yes\n"
+                        + "LightVisibility=768\n"
+                        + "LightIntensity=-0.3\n"
+                        + "LightRedTint=1.0\n"
+                        + "LightGreenTint=1.0\n"
+                        + "LightBlueTint=1.0\n";
         String artIni =
                 "[E1]\n"
                         + "Image=GI\n"
@@ -169,6 +188,8 @@ final class YrRetailContentProviderTest {
                         + "ActiveAnim=GAPOWR_A\n"
                         + "ActiveAnimZAdjust=-20\n"
                         + "DamageFireOffset0=4,-6\n"
+                        + "[GAPOWR_A]\n"
+                        + "Rate=12\n"
                         + "[GAPILE]\n"
                         + "Foundation=2x3\n"
                         + "Cameo=BRRKICON\n";
@@ -177,12 +198,25 @@ final class YrRetailContentProviderTest {
         docs.put("art.ini", new AssetBytes(artIni.getBytes(StandardCharsets.ISO_8859_1)));
         RetailRuleBundle bundle = provider.loadRules(docs);
         assertTrue(bundle.rules().isPresent());
+        int e1Id = bundle.unitTypeId("E1").orElseThrow();
+        assertEquals(5, bundle.rules().orElseThrow().unit(e1Id).sightRange());
         int plantId = bundle.unitTypeId("GAPOWR").orElseThrow();
         assertEquals("powricon.shp", bundle.cameoFileNamesByType().get(plantId));
+        assertEquals(6, bundle.rules().orElseThrow().unit(plantId).sightRange());
         assertEquals(150, bundle.houseColor("Americans").hue());
         assertEquals(0.1, bundle.resolveLighting(mapSpec).extraUnitLight(), 0.0001);
         assertTrue(bundle.isStructureDamaged("GAPOWR", 120));
         assertEquals(-20, bundle.structureAnimZAdjust("GAPOWR", "GAPOWR_A"));
+        assertEquals(12, bundle.animRateFps("GAPOWR_A"));
+        assertEquals(15, bundle.animRateFps("UNKNOWN_ANIM"));
+        RetailRuleBundle.LightSourceSpec redLamp = bundle.lightSourceSpec("REDLAMP").orElseThrow();
+        assertEquals(4.0f, redLamp.visibilityCells(), 0.001f);
+        assertEquals(0.45f, redLamp.intensity(), 0.001f);
+        assertEquals(0.2f, redLamp.greenTint(), 0.001f);
+        RetailRuleBundle.LightSourceSpec negLamp = bundle.lightSourceSpec("NEGLAMP").orElseThrow();
+        assertEquals(3.0f, negLamp.visibilityCells(), 0.001f);
+        assertEquals(-0.3f, negLamp.intensity(), 0.001f);
+        assertTrue(bundle.lightSourceSpec("GAPOWR").isEmpty());
         assertEquals(1, bundle.damageFires("GAPOWR", "GAPOWR").size());
         assertEquals(
                 List.of(

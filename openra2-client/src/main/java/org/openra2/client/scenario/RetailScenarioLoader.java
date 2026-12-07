@@ -17,6 +17,7 @@ import org.openra2.client.retail.RetailMapLoader;
 import org.openra2.client.retail.RetailMapSession;
 import org.openra2.client.retail.RetailRuleLoader;
 import org.openra2.client.ui.HudOverlayAssets;
+import org.openra2.client.ui.RadarMinimapAssets;
 import org.openra2.client.ui.RetailUiAssets;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.AssetKind;
@@ -31,6 +32,8 @@ import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.IsoSceneBinding;
 import org.openra2.renderer.scene.MemorySceneAssets;
 import org.openra2.renderer.scene.RetailSceneAssets;
+import org.openra2.renderer.scene.ShroudOverlayAssets;
+import org.openra2.renderer.scene.SpriteAnimation;
 import org.openra2.sim.campaign.EliminatePlayerObjective;
 import org.openra2.sim.campaign.Mission;
 import org.openra2.sim.campaign.SyntheticMission;
@@ -105,6 +108,8 @@ public final class RetailScenarioLoader {
                         provider,
                         ruleBundle);
         HudOverlayAssets.register(assetsBuilder);
+        ShroudOverlayAssets.register(assetsBuilder);
+        RadarMinimapAssets.register(assetsBuilder);
         IsoSceneBinding binding =
                 buildSceneBinding(library, assetsBuilder, ruleBundle, rules, retailWorld);
         RetailUiAssets.Bundle uiBundle =
@@ -159,7 +164,8 @@ public final class RetailScenarioLoader {
                 focusElevation,
                 MAP_BACKGROUND_ARGB,
                 0,
-                mission);
+                mission,
+                mapSession.lightingMap());
     }
 
     /** 根据官方地图 {@code [Waypoints]} 0/1 构造双人遭遇战出生点规格；若地图唯一可行走格不足两格则回退嵌入式单人规格。 */
@@ -326,18 +332,32 @@ public final class RetailScenarioLoader {
         return builder.singleSpriteBuildings(true).build();
     }
 
-    /** 把已解析建筑（含可选顶层动画）映射到绑定构建器。 */
+    /** 把已解析建筑（含可选顶层时钟动画）映射到绑定构建器。 */
     private static void mapStructureBinding(
             IsoSceneBinding.Builder builder,
             int typeId,
             RetailSceneAssets.ResolvedBuilding structure) {
+        SpriteAnimation overlayAnimation = null;
+        if (structure.overlay() != null) {
+            int fc = structure.overlay().frameCount();
+            int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
+            if (loopFrames > 1) {
+                overlayAnimation =
+                        new SpriteAnimation(
+                                0,
+                                loopFrames,
+                                Math.floorMod(structure.overlayFrame(), loopFrames),
+                                15.0f);
+            }
+        }
         builder.mapType(
                 typeId,
                 structure.sprite().id(),
                 structure.frame(),
                 RetailSceneAssets.UNIT_PALETTE_ID,
                 structure.overlay() == null ? null : structure.overlay().id(),
-                structure.overlayFrame());
+                structure.overlayFrame(),
+                overlayAnimation);
     }
 
     /** 查找零售库中的候选 SHP 文件并绑定到对应规则类型；找不到 SHP 时使用提供的回退精灵。 */

@@ -151,7 +151,7 @@ public final class WorldState implements SimulationContext {
         this.passability = new GridPassability(map, occupancy, rules);
         this.pathfinder = new GridPathfinder(map, passability);
         this.damageCalculator = new RulesDamageCalculator(rules);
-        this.fog = new ExploredFogOfWar(playerCount, spec.width(), spec.height());
+        this.fog = ExploredFogOfWar.shrouded(playerCount, spec.width(), spec.height());
         this.economy = new PlayerLedger(playerCount);
         this.productionQueues = new ProductionQueue[playerCount];
         this.placementQueues = new PlacementQueue[playerCount];
@@ -197,6 +197,7 @@ public final class WorldState implements SimulationContext {
             units.add(unit);
             nextUnitId++;
         }
+        refreshFogOfWar();
         this.publishedChecksum = computeChecksum();
     }
 
@@ -842,6 +843,11 @@ public final class WorldState implements SimulationContext {
             unit.clearAttack();
             unit.markDead();
         }
+    }
+
+    /** 按所有存活单位与建筑的视野半径刷新每位玩家的战争迷雾可见性。 */
+    public void refreshFogOfWar() {
+        FogOfWarCollaborator.refreshVisibility(this);
     }
 
     /** 重新计算并保存本帧校验和。 */

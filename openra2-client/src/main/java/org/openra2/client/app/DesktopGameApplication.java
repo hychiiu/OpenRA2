@@ -8,19 +8,28 @@ import org.openra2.client.audio.AudioEngine;
 import org.openra2.client.audio.OpenAlAudioEngine;
 import org.openra2.client.audio.RecordingAudioEngine;
 import org.openra2.client.scenario.PlayableScenario;
+import org.openra2.client.ui.RadarMinimapController;
+import org.openra2.client.ui.RadarMinimapRenderer;
 import org.openra2.client.ui.SidebarController;
 import org.openra2.client.ui.SidebarState;
 import org.openra2.client.ui.SnapshotUserInterface;
 import org.openra2.client.ui.TacticalHudOverlay;
+import org.openra2.core.api.FogView;
+import org.openra2.core.api.MapView;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
+import org.openra2.renderer.scene.CellLightingMap;
 import org.openra2.renderer.scene.CellPlacement;
+import org.openra2.renderer.scene.CellTerrainAppearance;
+import org.openra2.renderer.scene.DynamicSceneAssets;
+import org.openra2.renderer.scene.FogRenderOptions;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoScene;
 import org.openra2.renderer.scene.IsoSceneBuilder;
 import org.openra2.renderer.scene.IsoViewportCuller;
 import org.openra2.renderer.scene.OverlayRenderPass;
+import org.openra2.renderer.scene.RgbTint;
 import org.openra2.renderer.scene.SpritePlacement;
 import org.openra2.renderer.scene.WorldViewIsoScene;
 
@@ -28,8 +37,9 @@ import org.openra2.renderer.scene.WorldViewIsoScene;
  * 基于 GLFW + 持久化零回读 Vulkan 双通道渲染器与独立 30Hz 模拟线程的实时桌面客户端主循环应用。
  *
  * <p>逻辑在后台 {@link RealtimeGameSession} 以固定 30Hz 推进，主线程只读三缓冲平滑插值快照、驱动 {@link
- * CameraController}、{@link SidebarController}、{@link TacticalInputController}、世界战术 HUD 与右侧 {@link
- * SnapshotUserInterface}，并通过 {@link OverlayRenderPass} 在同一帧提交裁剪世界与 1:1 界面叠加层。
+ * CameraController}、{@link RadarMinimapController}、{@link SidebarController}、{@link
+ * TacticalInputController}、世界战术 HUD 与右侧 {@link SnapshotUserInterface}，并通过 {@link OverlayRenderPass}
+ * 在同一帧提交裁剪世界与 1:1 界面叠加层。
  */
 public final class DesktopGameApplication implements GameApplication {
 
@@ -44,6 +54,9 @@ public final class DesktopGameApplication implements GameApplication {
     private final CameraController cameraController;
     private final SidebarState sidebarState;
     private final SnapshotUserInterface userInterface;
+    private final DynamicSceneAssets dynamicUiAssets;
+    private final RadarMinimapRenderer radarRenderer;
+    private final RadarMinimapController radarController;
     private final SidebarController sidebarController;
     private final TacticalInputController tacticalInput;
     private final TacticalHudOverlay tacticalHud;
@@ -86,6 +99,8 @@ public final class DesktopGameApplication implements GameApplication {
                         scenario.cameosByType(),
                         scenario.rules(),
                         this.sidebarState);
+        this.dynamicUiAssets = new DynamicSceneAssets(scenario.uiAssets());
+        this.radarRenderer = new RadarMinimapRenderer();
         this.sidebarController = new SidebarController(this.userInterface);
         this.tacticalInput =
                 new TacticalInputController(
@@ -94,6 +109,9 @@ public final class DesktopGameApplication implements GameApplication {
                         this.cameraController,
                         new SelectionManager(),
                         this.sidebarState);
+        this.radarController =
+                new RadarMinimapController(
+                        scenario, this.cameraController, this.tacticalInput, this.userInterface);
         this.tacticalHud = new TacticalHudOverlay();
         this.window = GlfwGameWindow.open(scenario.title(), options.width(), options.height());
     }
@@ -106,8 +124,9 @@ public final class DesktopGameApplication implements GameApplication {
         }
         started = true;
         session.start();
-        long lastNanos = System.nanoTime();
-        long fpsWindowStart = lastNanos;
+        long startNanos = System.nanoTime();
+        long lastNanos = startNanos;
+        long fpsWindowStart = startNanos;
         int frameCount = 0;
 
         while (!stopRequested && !window.shouldClose()) {
@@ -122,6 +141,7 @@ public final class DesktopGameApplication implements GameApplication {
             }
             long now = System.nanoTime();
             float deltaSeconds = Math.max(0.0f, (now - lastNanos) / 1_000_000_000.0f);
+            double elapsedSeconds = Math.max(0.0, (now - startNanos) / 1_000_000_000.0);
             lastNanos = now;
 
             int windowWidth = window.windowWidth();
@@ -159,26 +179,32 @@ public final class DesktopGameApplication implements GameApplication {
                     window.isCursorInside(),
                     windowWidth,
                     windowHeight,
-                    options.edgeScrollEnabled());
+                    options.edgeScrollEnabled() && !radarController.isDragging());
 
             RealtimeGameSession.RenderFrameState frameState = session.sampleRenderState(now);
             tacticalInput.selection().pruneDead(frameState.current());
+            tacticalInput
+                    .selection()
+                    .pruneHidden(frameState.current(), scenario.localPlayerId(), scenario.rules());
             sidebarState.syncWithSnapshot(frameState.current(), scenario.localPlayerId());
             tacticalInput.syncWithSidebar();
             List<WindowInputEvent> inputEvents = window.drainInputEvents();
             for (int i = 0; i < inputEvents.size(); i++) {
                 WindowInputEvent event = inputEvents.get(i);
-                if (!sidebarController.handle(
-                        event, frameState.current(), session::submitCommand)) {
-                    tacticalInput.handle(
-                            event,
-                            frameState.previous(),
-                            frameState.current(),
-                            frameState.alpha(),
-                            worldViewportWidth,
-                            windowHeight,
-                            now,
-                            session::submitCommand);
+                if (!radarController.handle(
+                        event, frameState.current(), now, session::submitCommand)) {
+                    if (!sidebarController.handle(
+                            event, frameState.current(), session::submitCommand)) {
+                        tacticalInput.handle(
+                                event,
+                                frameState.previous(),
+                                frameState.current(),
+                                frameState.alpha(),
+                                worldViewportWidth,
+                                windowHeight,
+                                now,
+                                session::submitCommand);
+                    }
                 }
                 tacticalInput.syncWithSidebar();
             }
@@ -200,7 +226,9 @@ public final class DesktopGameApplication implements GameApplication {
                             frameState.alpha(),
                             camera,
                             scenario);
-            DrawPlan worldPlan = IsoSceneBuilder.build(camera, worldScene, scenario.worldAssets());
+            DrawPlan worldPlan =
+                    IsoSceneBuilder.build(
+                            camera, worldScene, scenario.worldAssets(), elapsedSeconds);
             DrawPlan.Builder uiBuilder = DrawPlan.builder();
             tacticalHud.contribute(
                     uiBuilder,
@@ -217,8 +245,18 @@ public final class DesktopGameApplication implements GameApplication {
                     window.cursorY(),
                     window.isCursorInside());
             userInterface.contribute(frameState.current(), uiBuilder);
+            radarRenderer.contribute(
+                    uiBuilder,
+                    dynamicUiAssets,
+                    frameState.current(),
+                    camera,
+                    scenario,
+                    tacticalInput.selection(),
+                    userInterface.skin(),
+                    worldViewportWidth,
+                    windowHeight);
             OverlayRenderPass overlay =
-                    OverlayRenderPass.unscaled(uiBuilder.build(), scenario.uiAssets());
+                    OverlayRenderPass.unscaled(uiBuilder.build(), dynamicUiAssets);
 
             window.renderer()
                     .present(
@@ -276,7 +314,7 @@ public final class DesktopGameApplication implements GameApplication {
     }
 
     /**
-     * 按当前视口裁剪并插值装配完整等距世界场景，同时附带视口内静态地图物件。
+     * 按当前视口裁剪并插值装配完整等距世界场景，同时应用战争迷雾、动态逐格照明及视口内静态地图物件裁剪。
      *
      * @param previous 上一逻辑帧快照
      * @param current 当前逻辑帧快照
@@ -291,6 +329,14 @@ public final class DesktopGameApplication implements GameApplication {
             float alpha,
             Camera camera,
             PlayableScenario scenario) {
+        CellTerrainAppearance terrain = scenario.terrainAppearance();
+        FogRenderOptions fogOptions =
+                FogRenderOptions.forPlayer(
+                        scenario.localPlayerId(),
+                        typeId ->
+                                scenario.rules().hasUnit(typeId)
+                                        && scenario.rules().unit(typeId).isStructure());
+        CellLightingMap lighting = scenario.lightingMap();
         IsoScene dynamic =
                 WorldViewIsoScene.fromVisibleInterpolated(
                         previous,
@@ -298,11 +344,16 @@ public final class DesktopGameApplication implements GameApplication {
                         alpha,
                         camera,
                         scenario.sceneBinding(),
-                        scenario.terrainAppearance());
+                        terrain,
+                        fogOptions,
+                        lighting);
         List<SpritePlacement> staticObjects = scenario.staticMapObjects();
         if (staticObjects.isEmpty()) {
             return dynamic;
         }
+        FogView fog = current.fog();
+        MapView map = current.map();
+        int viewerId = scenario.localPlayerId();
         IsoScene.Builder combined = IsoScene.builder();
         for (CellPlacement cell : dynamic.cells()) {
             combined.addCell(cell);
@@ -312,14 +363,38 @@ public final class DesktopGameApplication implements GameApplication {
         }
         for (int i = 0; i < staticObjects.size(); i++) {
             SpritePlacement sprite = staticObjects.get(i);
-            if (IsoViewportCuller.isWorldPointVisible(
+            if (!IsoViewportCuller.isWorldPointVisible(
                     camera,
                     sprite.worldX(),
                     sprite.worldY(),
                     sprite.elevation(),
                     IsoViewportCuller.DEFAULT_SPRITE_MARGIN_PIXELS)) {
-                combined.addSprite(sprite);
+                continue;
             }
+            int cellX =
+                    terrain == null
+                            ? Math.round(sprite.worldX())
+                            : Math.round(terrain.cellXFromWorld(sprite.worldX(), sprite.worldY()));
+            int cellY =
+                    terrain == null
+                            ? Math.round(sprite.worldY())
+                            : Math.round(terrain.cellYFromWorld(sprite.worldX(), sprite.worldY()));
+            boolean explored = true;
+            boolean visible = true;
+            if (map.inBounds(cellX, cellY)) {
+                explored = fog.isExplored(viewerId, cellX, cellY);
+                visible = explored && fog.isVisible(viewerId, cellX, cellY);
+            }
+            if (!explored) {
+                continue;
+            }
+            RgbTint tint = lighting.tintAt(sprite.worldX(), sprite.worldY(), sprite.elevation());
+            if (!visible) {
+                tint = tint.multiply(RgbTint.FOG_DIM);
+            }
+            RgbTint finalTint = sprite.tint().multiply(tint);
+            combined.addSprite(
+                    finalTint.equals(sprite.tint()) ? sprite : sprite.withTint(finalTint));
         }
         return combined.build();
     }

@@ -16,6 +16,7 @@ import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.FixedConversions;
 import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
+import org.openra2.renderer.scene.FogRenderOptions;
 import org.openra2.renderer.scene.IsoScenePicker;
 import org.openra2.sim.scenario.ScenarioCommands;
 import org.openra2.sim.world.BuildingPlacement;
@@ -362,9 +363,49 @@ public final class TacticalInputController {
                         scenario.sceneBinding(),
                         scenario.worldAssets(),
                         scenario.terrainAppearance(),
+                        fogOptions(),
                         cursorX,
                         cursorY);
         hoveredEntityId = hit.isPresent() ? hit.getAsInt() : InputContext.NO_TARGET;
+    }
+
+    /**
+     * 通过雷达小地图点击向当前已选中的本地玩家单位下达全图移动（或攻击移动模式下的攻击移动）指令。
+     *
+     * @param current 当前逻辑帧世界快照，不得为 {@code null}
+     * @param cellX 目标单元格 X
+     * @param cellY 目标单元格 Y
+     * @param nowNanos 当前单调纳秒时间戳
+     * @param commandSink 模拟指令接收器，不得为 {@code null}
+     * @return 若存在可控单位且目标单元格有效并已下达指令返回 {@code true}
+     * @throws NullPointerException 若 {@code current} 或 {@code commandSink} 为 {@code null}
+     */
+    public boolean issueRadarCommand(
+            WorldView current, int cellX, int cellY, long nowNanos, CommandSink commandSink) {
+        Objects.requireNonNull(current, "current");
+        Objects.requireNonNull(commandSink, "commandSink");
+        if (!current.map().inBounds(cellX, cellY)) {
+            return false;
+        }
+        int localPlayerId = scenario.localPlayerId();
+        selection.pruneDead(current);
+        selection.pruneHidden(current, localPlayerId, scenario.rules());
+        List<Integer> owned = selection.selectedOwnedIds(current, localPlayerId);
+        if (owned.isEmpty()) {
+            return false;
+        }
+        IsoScenePicker.PickedCell pickedCell =
+                new IsoScenePicker.PickedCell(
+                        cellX, cellY, elevationAt(scenario.terrainAppearance(), cellX, cellY));
+        List<Integer> units = movableOrAll(owned, current);
+        if (commandMode == CommandMode.ATTACK_MOVE) {
+            commandMode = CommandMode.NORMAL;
+            lastClickedEntityId = InputContext.NO_TARGET;
+            issueAttackMove(units, pickedCell, nowNanos, commandSink);
+        } else {
+            issueMove(units, pickedCell, nowNanos, commandSink);
+        }
+        return true;
     }
 
     /**
@@ -394,6 +435,7 @@ public final class TacticalInputController {
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(commandSink, "commandSink");
         selection.pruneDead(current);
+        selection.pruneHidden(current, scenario.localPlayerId(), scenario.rules());
         return switch (event) {
             case WindowInputEvent.MouseMove move ->
                     handleMouseMove(move, worldViewportWidth, viewportHeight);
@@ -512,7 +554,8 @@ public final class TacticalInputController {
                             camera,
                             scenario.sceneBinding(),
                             scenario.worldAssets(),
-                            terrain);
+                            terrain,
+                            fogOptions());
             selection.selectMarquee(
                     current,
                     scenario.rules(),
@@ -562,6 +605,7 @@ public final class TacticalInputController {
                         scenario.sceneBinding(),
                         scenario.worldAssets(),
                         terrain,
+                        fogOptions(),
                         button.x(),
                         button.y());
 
@@ -763,7 +807,8 @@ public final class TacticalInputController {
                             camera,
                             scenario.sceneBinding(),
                             scenario.worldAssets(),
-                            terrain);
+                            terrain,
+                            fogOptions());
             selection.selectAllVisibleOfType(
                     current,
                     projected,
@@ -842,6 +887,7 @@ public final class TacticalInputController {
                         scenario.sceneBinding(),
                         scenario.worldAssets(),
                         terrain,
+                        fogOptions(),
                         button.x(),
                         button.y());
         if (hit.isPresent()) {
@@ -1117,6 +1163,14 @@ public final class TacticalInputController {
     private void addOrderMarker(OrderMarker marker) {
         activeOrderMarkers(marker.createdNanos());
         orderMarkers.add(marker);
+    }
+
+    /** 返回针对当前本地玩家的战争迷雾可见性过滤选项。 */
+    private FogRenderOptions fogOptions() {
+        Rules rules = scenario.rules();
+        return FogRenderOptions.forPlayer(
+                scenario.localPlayerId(),
+                typeId -> rules.hasUnit(typeId) && rules.unit(typeId).isStructure());
     }
 
     /** 读取指定格海拔。 */

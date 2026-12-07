@@ -149,16 +149,25 @@ public final class IsoSceneBinding {
     }
 
     /**
-     * 一次精灵选择。可选的 {@code overlay} 在同一世界坐标叠画在主体之上，用于原版建筑的 {@code ActiveAnim}。
+     * 一次精灵选择。可选的 {@code overlay} 在同一世界坐标叠画在主体之上，用于原版建筑的 {@code ActiveAnim}；当 {@code facingCount >
+     * 1} 时由实体朝向映射对应离散朝向帧。
      *
      * @param sprite 精灵标识，不得为 {@code null}
      * @param frame 帧下标，必须为非负
      * @param palette 调色盘标识，不得为 {@code null}
      * @param overlay 叠加精灵标识；没有叠加时为 {@code null}
      * @param overlayFrame 叠加帧下标，必须为非负
+     * @param overlayAnimation 可选的叠加动画时钟步进规格；静态叠加或无叠加时为 {@code null}
+     * @param facingCount 多朝向精灵帧数；小于等于 1 时始终使用固定 {@code frame}
      */
     public record SpriteChoice(
-            AssetId sprite, int frame, AssetId palette, AssetId overlay, int overlayFrame) {
+            AssetId sprite,
+            int frame,
+            AssetId palette,
+            AssetId overlay,
+            int overlayFrame,
+            SpriteAnimation overlayAnimation,
+            int facingCount) {
 
         /**
          * 校验精灵与调色盘不得为 {@code null}，且帧下标非负。
@@ -175,6 +184,23 @@ public final class IsoSceneBinding {
             if (overlayFrame < 0) {
                 throw new IllegalArgumentException("叠加帧下标不能为负: " + overlayFrame);
             }
+            if (facingCount < 0) {
+                throw new IllegalArgumentException("朝向帧数不能为负: " + facingCount);
+            }
+        }
+
+        /**
+         * 兼容没有动画与朝向分桶的 5 参构造器。
+         *
+         * @param sprite 精灵标识
+         * @param frame 帧下标
+         * @param palette 调色盘标识
+         * @param overlay 叠加精灵标识
+         * @param overlayFrame 叠加帧下标
+         */
+        public SpriteChoice(
+                AssetId sprite, int frame, AssetId palette, AssetId overlay, int overlayFrame) {
+            this(sprite, frame, palette, overlay, overlayFrame, null, 0);
         }
 
         /**
@@ -185,7 +211,7 @@ public final class IsoSceneBinding {
          * @param palette 调色盘标识，不得为 {@code null}
          */
         public SpriteChoice(AssetId sprite, int frame, AssetId palette) {
-            this(sprite, frame, palette, null, 0);
+            this(sprite, frame, palette, null, 0, null, 0);
         }
 
         /**
@@ -300,13 +326,66 @@ public final class IsoSceneBinding {
                 AssetId palette,
                 AssetId overlay,
                 int overlayFrame) {
+            return mapType(typeId, sprite, frame, palette, overlay, overlayFrame, null);
+        }
+
+        /**
+         * 为指定单位类型注册主体精灵、可选叠加层以及叠加层时钟动画规格。
+         *
+         * @param typeId 类型标识，必须为非负
+         * @param sprite 精灵标识，不得为 {@code null}
+         * @param frame 帧下标，必须为非负
+         * @param palette 调色盘标识，不得为 {@code null}
+         * @param overlay 叠加精灵；没有时为 {@code null}
+         * @param overlayFrame 叠加帧下标，必须为非负
+         * @param overlayAnimation 可选的叠加动画时钟步进规格；静态叠加或无叠加时为 {@code null}
+         * @return 本构建器，永不为 {@code null}
+         * @throws NullPointerException 若主体或调色盘为 {@code null}
+         * @throws IllegalArgumentException 若类型或帧为负
+         */
+        public Builder mapType(
+                int typeId,
+                AssetId sprite,
+                int frame,
+                AssetId palette,
+                AssetId overlay,
+                int overlayFrame,
+                SpriteAnimation overlayAnimation) {
             if (typeId < 0) {
                 throw new IllegalArgumentException("类型标识不能为负: " + typeId);
             }
             if (typeId >= byType.length) {
                 byType = Arrays.copyOf(byType, typeId + 1);
             }
-            byType[typeId] = new SpriteChoice(sprite, frame, palette, overlay, overlayFrame);
+            byType[typeId] =
+                    new SpriteChoice(
+                            sprite, frame, palette, overlay, overlayFrame, overlayAnimation, 0);
+            return this;
+        }
+
+        /**
+         * 为指定可转向单位类型注册按离散朝向桶映射的多方向精灵。
+         *
+         * @param typeId 类型标识，必须为非负
+         * @param sprite 精灵标识，不得为 {@code null}
+         * @param facingCount 朝向帧数，必须为正且不超过 256
+         * @param palette 调色盘标识，不得为 {@code null}
+         * @return 本构建器，永不为 {@code null}
+         * @throws NullPointerException 若精灵或调色盘为 {@code null}
+         * @throws IllegalArgumentException 若类型或朝向数量不合法
+         */
+        public Builder mapTypeWithFacings(
+                int typeId, AssetId sprite, int facingCount, AssetId palette) {
+            if (typeId < 0) {
+                throw new IllegalArgumentException("类型标识不能为负: " + typeId);
+            }
+            if (facingCount <= 0 || facingCount > 256) {
+                throw new IllegalArgumentException("朝向帧数必须位于 [1, 256]: " + facingCount);
+            }
+            if (typeId >= byType.length) {
+                byType = Arrays.copyOf(byType, typeId + 1);
+            }
+            byType[typeId] = new SpriteChoice(sprite, 0, palette, null, 0, null, facingCount);
             return this;
         }
 

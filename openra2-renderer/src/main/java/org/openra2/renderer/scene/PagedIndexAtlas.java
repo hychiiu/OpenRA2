@@ -33,6 +33,7 @@ public final class PagedIndexAtlas {
     private final int pageHeight;
     private final List<Page> pages = new ArrayList<>();
     private final Map<AtlasKey, PagedAtlasRegion> regions = new LinkedHashMap<>();
+    private final Map<AtlasKey, Long> regionRevisions = new LinkedHashMap<>();
 
     /** 构造使用默认 {@value #DEFAULT_PAGE_SIZE}×{@value #DEFAULT_PAGE_SIZE} 页尺寸的多页图集。 */
     public PagedIndexAtlas() {
@@ -124,10 +125,50 @@ public final class PagedIndexAtlas {
      * @throws RenderException 若单个位图加上透明边距后仍超出单页容量
      */
     public PagedAtlasRegion getOrInsert(AtlasKey key, Supplier<IndexedBitmap> bitmapSupplier) {
+        return getOrUpdate(key, 0L, bitmapSupplier);
+    }
+
+    /**
+     * 带修订版本号的增量图集查询与原位覆写接口：若条目已存在且修订号一致，直接 O(1)
+     * 返回；若修订号变化且新位图与原槽位尺寸一致，则在原槽位就地覆写像素并扩展所在页的脏行区间，不消耗新货架空间。
+     *
+     * @param key 图集键，不得为 {@code null}
+     * @param revision 当前资源修订版本号
+     * @param bitmapSupplier 缺失或修订号变更时的位图提供器，不得为 {@code null}
+     * @return 对应的多页图集区域，永不为 {@code null}
+     * @throws NullPointerException 若任一参数或提供器结果为 {@code null}
+     * @throws IllegalArgumentException 若提供的位图键与 {@code key} 不一致，或原位更新尺寸变化
+     * @throws RenderException 若单个位图加上透明边距后仍超出单页容量
+     */
+    public PagedAtlasRegion getOrUpdate(
+            AtlasKey key, long revision, Supplier<IndexedBitmap> bitmapSupplier) {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(bitmapSupplier, "bitmapSupplier");
         PagedAtlasRegion existing = regions.get(key);
         if (existing != null) {
+            Long cachedRevision = regionRevisions.get(key);
+            if (cachedRevision != null && cachedRevision.longValue() == revision) {
+                return existing;
+            }
+            IndexedBitmap updated =
+                    Objects.requireNonNull(bitmapSupplier.get(), "bitmapSupplier result");
+            if (!key.equals(updated.key())) {
+                throw new IllegalArgumentException(
+                        "位图键不匹配: expected=" + key + ", actual=" + updated.key());
+            }
+            if (updated.width() != existing.width() || updated.height() != existing.height()) {
+                throw new IllegalArgumentException(
+                        "动态原位更新尺寸必须保持一致: expected="
+                                + existing.width()
+                                + "x"
+                                + existing.height()
+                                + ", actual="
+                                + updated.width()
+                                + "x"
+                                + updated.height());
+            }
+            pages.get(existing.pageIndex()).overwrite(existing, updated);
+            regionRevisions.put(key, revision);
             return existing;
         }
         IndexedBitmap bitmap =
@@ -163,6 +204,7 @@ public final class PagedIndexAtlas {
             throw new RenderException("新建图集页仍无法容纳位图: " + key);
         }
         regions.put(key, placed);
+        regionRevisions.put(key, revision);
         return placed;
     }
 
@@ -340,6 +382,7 @@ public final class PagedIndexAtlas {
     public void clear() {
         pages.clear();
         regions.clear();
+        regionRevisions.clear();
     }
 
     /**
@@ -380,6 +423,18 @@ public final class PagedIndexAtlas {
             this.pageHeight = pageHeight;
             this.indices = new byte[pageWidth * pageHeight];
             this.depthOffsets = new byte[pageWidth * pageHeight];
+        }
+
+        /** 就地覆写既有图集区域像素并标记最小脏行范围，不重新分配货架槽位。 */
+        private void overwrite(PagedAtlasRegion existing, IndexedBitmap bitmap) {
+            int destX = existing.atlasX();
+            int destY = existing.atlasY();
+            bitmap.copyTo(indices, pageWidth, destX, destY);
+            bitmap.copyDepthTo(depthOffsets, pageWidth, destX, destY);
+            int rowStart = Math.max(0, destY - PADDING);
+            int rowEnd = Math.min(pageHeight, destY + existing.height() + PADDING);
+            dirtyMinY = Math.min(dirtyMinY, rowStart);
+            dirtyMaxY = Math.max(dirtyMaxY, rowEnd);
         }
 
         /**

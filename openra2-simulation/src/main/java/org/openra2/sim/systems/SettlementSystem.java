@@ -33,6 +33,7 @@ public final class SettlementSystem implements SimulationSystem {
         Objects.requireNonNull(context, "context");
         Objects.requireNonNull(commands, "commands");
         world.settleDeaths();
+        world.refreshFogOfWar();
         world.settleChecksum();
     }
 }

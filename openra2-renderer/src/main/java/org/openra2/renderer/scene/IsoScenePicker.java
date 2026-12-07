@@ -184,7 +184,7 @@ public final class IsoScenePicker {
     }
 
     /**
-     * 计算两帧插值下所有存活实体的屏幕包围盒，供框选与 HUD 叠加层复用。
+     * 计算两帧插值下所有存活实体的屏幕包围盒，供框选与 HUD 叠加层复用（不按迷雾裁剪）。
      *
      * @param previous 上一逻辑帧快照；可为 {@code null}
      * @param current 当前逻辑帧快照，不得为 {@code null}
@@ -204,8 +204,43 @@ public final class IsoScenePicker {
             IsoSceneBinding binding,
             SceneAssets assets,
             CellTerrainAppearance terrain) {
+        return projectEntities(
+                previous,
+                current,
+                alpha,
+                camera,
+                binding,
+                assets,
+                terrain,
+                FogRenderOptions.disabled());
+    }
+
+    /**
+     * 计算两帧插值下对观察者可见的存活实体屏幕包围盒，供迷雾感知框选与 HUD 叠加层复用。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param alpha 插值系数，位于 {@code [0, 1]}
+     * @param camera 已定位摄像机，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @param assets 场景资产表，不得为 {@code null}
+     * @param terrain 可选逐格地形外观
+     * @param fogOptions 可选迷雾过滤策略；为 {@code null} 或未启用时保留全部实体
+     * @return 按快照实体遍历顺序返回的可见实体投影列表，永不为 {@code null}
+     * @throws NullPointerException 若必选参数为 {@code null}
+     */
+    public static List<EntityScreenBounds> projectEntities(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            Camera camera,
+            IsoSceneBinding binding,
+            SceneAssets assets,
+            CellTerrainAppearance terrain,
+            FogRenderOptions fogOptions) {
         List<ProjectedSprite> projected =
-                computeProjectedSprites(previous, current, alpha, camera, binding, assets, terrain);
+                computeProjectedSprites(
+                        previous, current, alpha, camera, binding, assets, terrain, fogOptions);
         List<EntityScreenBounds> result = new ArrayList<>(projected.size());
         for (int i = 0; i < projected.size(); i++) {
             result.add(projected.get(i).bounds());
@@ -238,8 +273,49 @@ public final class IsoScenePicker {
             CellTerrainAppearance terrain,
             float screenX,
             float screenY) {
+        return pickEntity(
+                previous,
+                current,
+                alpha,
+                camera,
+                binding,
+                assets,
+                terrain,
+                FogRenderOptions.disabled(),
+                screenX,
+                screenY);
+    }
+
+    /**
+     * 按屏幕上指定点在观察者迷雾可见范围内拾取最靠前的存活实体；被战争迷雾或黑幕遮蔽的非己方可移动目标不会被命中。
+     *
+     * @param previous 上一逻辑帧快照；可为 {@code null}
+     * @param current 当前逻辑帧快照，不得为 {@code null}
+     * @param alpha 插值系数，位于 {@code [0, 1]}
+     * @param camera 已定位摄像机，不得为 {@code null}
+     * @param binding 资源绑定，不得为 {@code null}
+     * @param assets 场景资产表，不得为 {@code null}
+     * @param terrain 可选逐格地形外观
+     * @param fogOptions 可选迷雾过滤策略；为 {@code null} 或未启用时不按迷雾过滤
+     * @param screenX 屏幕 X 坐标
+     * @param screenY 屏幕 Y 坐标
+     * @return 命中的实体标识；未命中任何可见实体时为空
+     * @throws NullPointerException 若必选参数为 {@code null}
+     */
+    public static OptionalInt pickEntity(
+            WorldView previous,
+            WorldView current,
+            float alpha,
+            Camera camera,
+            IsoSceneBinding binding,
+            SceneAssets assets,
+            CellTerrainAppearance terrain,
+            FogRenderOptions fogOptions,
+            float screenX,
+            float screenY) {
         List<ProjectedSprite> projected =
-                computeProjectedSprites(previous, current, alpha, camera, binding, assets, terrain);
+                computeProjectedSprites(
+                        previous, current, alpha, camera, binding, assets, terrain, fogOptions);
         Optional<PickedCell> cellHit = pickCell(camera, current.map(), terrain, screenX, screenY);
         ProjectedSprite best = null;
         float bestDistSq = Float.POSITIVE_INFINITY;
@@ -267,7 +343,7 @@ public final class IsoScenePicker {
                 if (occupantId != MapView.NO_ENTITY
                         && Arrays.binarySearch(current.entityIds(), occupantId) >= 0) {
                     EntityView occupant = current.entity(occupantId);
-                    if (occupant.isAlive()) {
+                    if (occupant.isAlive() && isEntityVisible(current, occupant, fogOptions)) {
                         return OptionalInt.of(occupantId);
                     }
                 }
@@ -276,7 +352,7 @@ public final class IsoScenePicker {
         return OptionalInt.empty();
     }
 
-    /** 计算全部存活实体的屏幕框及 SHP 像素绘制框。 */
+    /** 计算全部可见存活实体的屏幕框及 SHP 像素绘制框。 */
     private static List<ProjectedSprite> computeProjectedSprites(
             WorldView previous,
             WorldView current,
@@ -284,7 +360,8 @@ public final class IsoScenePicker {
             Camera camera,
             IsoSceneBinding binding,
             SceneAssets assets,
-            CellTerrainAppearance terrain) {
+            CellTerrainAppearance terrain,
+            FogRenderOptions fogOptions) {
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(camera, "camera");
         Objects.requireNonNull(binding, "binding");
@@ -296,6 +373,9 @@ public final class IsoScenePicker {
         for (int i = 0; i < interpolated.size(); i++) {
             WorldViewInterpolator.InterpolatedEntity item = interpolated.get(i);
             EntityView entity = item.entity();
+            if (!isEntityVisible(current, entity, fogOptions)) {
+                continue;
+            }
             int fpWidth = entity.footprintWidth();
             int fpHeight = entity.footprintHeight();
             float rectX =
@@ -463,6 +543,17 @@ public final class IsoScenePicker {
             return distSq < bestDistSq;
         }
         return candidate.bounds().entityId() < currentBest.bounds().entityId();
+    }
+
+    /** 判定实体在指定迷雾渲染策略下是否对当前观察者可见。 */
+    private static boolean isEntityVisible(
+            WorldView world, EntityView entity, FogRenderOptions fogOptions) {
+        if (fogOptions == null || !fogOptions.enabled()) {
+            return true;
+        }
+        boolean isStructure = fogOptions.isStructureType().test(entity.typeId());
+        return FogVisibility.isEntityVisible(
+                world, fogOptions.viewerPlayerId(), entity, isStructure);
     }
 
     /** 读取指定整数格的高度等级。 */

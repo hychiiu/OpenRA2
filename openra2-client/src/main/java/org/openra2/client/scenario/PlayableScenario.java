@@ -7,6 +7,7 @@ import org.openra2.client.ui.SidebarSkin;
 import org.openra2.core.api.AssetId;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.WorldSpec;
+import org.openra2.renderer.scene.CellLightingMap;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.IsoSceneBinding;
 import org.openra2.renderer.scene.SceneAssets;
@@ -29,13 +30,14 @@ import org.openra2.sim.world.GridGameMap;
  * @param sceneBinding 实体与默认地形到精灵/图块的绑定，不得为 {@code null}
  * @param staticMapObjects 地图上的静态物件精灵（树木、覆层、地图预放静态外观等），不得为 {@code null}
  * @param sidebarSkin 侧边栏皮肤，不得为 {@code null}
- * @param cameosByType 单位类型到生产图标精灵的映射，不得为 {@code null}
+ * @param cameosByType 类型到生产图标精灵的映射，不得为 {@code null}
  * @param focusWorldX 开局摄像机对准的世界 X 格坐标，必须是有限值
  * @param focusWorldY 开局摄像机对准的世界 Y 格坐标，必须是有限值
  * @param focusElevation 开局摄像机对准格的高度等级
  * @param backgroundArgb 画布背景清除色（ARGB）
  * @param localPlayerId 本地玩家标识，必须非负
  * @param mission 可选的任务胜负目标规则；无预设任务时可为 {@code null}
+ * @param lightingMap 全局与局部光源光照模型，为 {@code null} 时自动归一化为 {@link CellLightingMap#NEUTRAL}
  */
 public record PlayableScenario(
         String title,
@@ -56,10 +58,11 @@ public record PlayableScenario(
         int focusElevation,
         int backgroundArgb,
         int localPlayerId,
-        Mission mission) {
+        Mission mission,
+        CellLightingMap lightingMap) {
 
     /**
-     * 兼容不带任务对象的 18 参构造器（任务默认置 {@code null}）。
+     * 兼容不带任务对象与光照模型的 18 参构造器（任务置 {@code null}，光照采用 {@link CellLightingMap#NEUTRAL}）。
      *
      * @param title 窗口展示标题，不得为 {@code null} 或空白
      * @param mapName 地图逻辑名称，不得为 {@code null} 或空白
@@ -118,7 +121,74 @@ public record PlayableScenario(
                 focusElevation,
                 backgroundArgb,
                 localPlayerId,
-                null);
+                null,
+                CellLightingMap.NEUTRAL);
+    }
+
+    /**
+     * 兼容不带光照模型的 19 参构造器（光照默认采用 {@link CellLightingMap#NEUTRAL}）。
+     *
+     * @param title 窗口展示标题，不得为 {@code null} 或空白
+     * @param mapName 地图逻辑名称，不得为 {@code null} 或空白
+     * @param theaterName 战区名称，不得为 {@code null} 或空白
+     * @param worldSpec 模拟世界规格，不得为 {@code null}
+     * @param rules 模拟规则表，不得为 {@code null}
+     * @param map 预解码网格地图，可为 {@code null}
+     * @param terrainAppearance 逐格地形视觉外观，可为 {@code null}
+     * @param worldAssets 等距世界渲染资产表，不得为 {@code null}
+     * @param uiAssets 界面与 HUD 叠加通道资产表，不得为 {@code null}
+     * @param sceneBinding 实体与地形绑定，不得为 {@code null}
+     * @param staticMapObjects 静态地图物件，不得为 {@code null}
+     * @param sidebarSkin 侧边栏皮肤，不得为 {@code null}
+     * @param cameosByType 类型图标映射，不得为 {@code null}
+     * @param focusWorldX 开局焦点世界 X
+     * @param focusWorldY 开局焦点世界 Y
+     * @param focusElevation 开局焦点高度
+     * @param backgroundArgb 背景色
+     * @param localPlayerId 本地玩家标识
+     * @param mission 可选任务规则
+     */
+    public PlayableScenario(
+            String title,
+            String mapName,
+            String theaterName,
+            WorldSpec worldSpec,
+            Rules rules,
+            GridGameMap map,
+            CellTerrainAppearance terrainAppearance,
+            SceneAssets worldAssets,
+            SceneAssets uiAssets,
+            IsoSceneBinding sceneBinding,
+            List<SpritePlacement> staticMapObjects,
+            SidebarSkin sidebarSkin,
+            Map<Integer, AssetId> cameosByType,
+            float focusWorldX,
+            float focusWorldY,
+            int focusElevation,
+            int backgroundArgb,
+            int localPlayerId,
+            Mission mission) {
+        this(
+                title,
+                mapName,
+                theaterName,
+                worldSpec,
+                rules,
+                map,
+                terrainAppearance,
+                worldAssets,
+                uiAssets,
+                sceneBinding,
+                staticMapObjects,
+                sidebarSkin,
+                cameosByType,
+                focusWorldX,
+                focusWorldY,
+                focusElevation,
+                backgroundArgb,
+                localPlayerId,
+                mission,
+                CellLightingMap.NEUTRAL);
     }
 
     /**
@@ -148,6 +218,7 @@ public record PlayableScenario(
         if (localPlayerId < 0) {
             throw new IllegalArgumentException("本地玩家标识必须非负: " + localPlayerId);
         }
+        lightingMap = lightingMap == null ? CellLightingMap.NEUTRAL : lightingMap;
         staticMapObjects = List.copyOf(staticMapObjects);
         cameosByType = Map.copyOf(cameosByType);
     }
