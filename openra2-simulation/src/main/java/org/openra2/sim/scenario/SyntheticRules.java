@@ -122,6 +122,36 @@ public final class SyntheticRules implements Rules {
      */
     public static final int POWER_PLANT_PLACE_TICK = POWER_PLANT_PRODUCTION_TICKS;
 
+    /** 合成建造场（基地）的类型标识。 */
+    public static final int CONYARD_TYPE_ID = 5;
+
+    /** 合成机动基地车（MCV）的类型标识。 */
+    public static final int MCV_TYPE_ID = 6;
+
+    /** 合成矿石精炼厂的类型标识。 */
+    public static final int REFINERY_TYPE_ID = 7;
+
+    /** 合成采矿车的类型标识。 */
+    public static final int HARVESTER_TYPE_ID = 8;
+
+    /** 合成防御炮塔的类型标识。 */
+    public static final int TURRET_TYPE_ID = 9;
+
+    /** 建造场的逻辑名称。 */
+    public static final String CONYARD_LOGICAL_ID = "conyard";
+
+    /** 机动基地车的逻辑名称。 */
+    public static final String MCV_LOGICAL_ID = "mcv";
+
+    /** 矿石精炼厂的逻辑名称。 */
+    public static final String REFINERY_LOGICAL_ID = "refinery";
+
+    /** 采矿车的逻辑名称。 */
+    public static final String HARVESTER_LOGICAL_ID = "harvester";
+
+    /** 防御炮塔的逻辑名称。 */
+    public static final String TURRET_LOGICAL_ID = "turret";
+
     /** 在第 0 帧同时排队发电厂与兵营、并在 {@link #POWER_PLANT_PLACE_TICK} 放置发电厂后，可以放置兵营的最早逻辑帧号。 */
     public static final int BARRACKS_PLACE_TICK =
             POWER_PLANT_PRODUCTION_TICKS + BARRACKS_PRODUCTION_TICKS;
@@ -321,6 +351,154 @@ public final class SyntheticRules implements Rules {
                 new SyntheticWeaponRules[0],
                 new SyntheticArmorRules[] {
                     SyntheticArmorRules.full(ARMOR_TYPE_ID, ARMOR_LOGICAL_ID)
+                });
+    }
+
+    /**
+     * 返回包含基地车、建造场、电厂、兵营、矿场、矿车、防御炮塔与武装步兵的完整遭遇战规则表。
+     *
+     * <p>将 {@link #MCV_TYPE_ID} 置于首位以便开局生成可部署的 1×1 机动基地车。
+     *
+     * @return 规则表，永不为 {@code null}
+     */
+    public static SyntheticRules skirmish() {
+        SyntheticUnitRules mcv =
+                new SyntheticUnitRules(
+                        MCV_TYPE_ID,
+                        MCV_LOGICAL_ID,
+                        600,
+                        ARMOR_TYPE_ID,
+                        2500,
+                        Fixed16.ONE,
+                        UnitRules.NO_WEAPON,
+                        1,
+                        1,
+                        25,
+                        false,
+                        0,
+                        0);
+        SyntheticUnitRules conyard =
+                new SyntheticUnitRules(
+                        CONYARD_TYPE_ID,
+                        CONYARD_LOGICAL_ID,
+                        1000,
+                        ARMOR_TYPE_ID,
+                        2500,
+                        Fixed16.ZERO,
+                        UnitRules.NO_WEAPON,
+                        4,
+                        4,
+                        30,
+                        true,
+                        20,
+                        0);
+        SyntheticUnitRules plant =
+                new SyntheticUnitRules(
+                        POWER_PLANT_TYPE_ID,
+                        POWER_PLANT_LOGICAL_ID,
+                        POWER_PLANT_MAX_HEALTH,
+                        ARMOR_TYPE_ID,
+                        POWER_PLANT_COST,
+                        Fixed16.ZERO,
+                        UnitRules.NO_WEAPON,
+                        POWER_PLANT_FOOTPRINT_WIDTH,
+                        POWER_PLANT_FOOTPRINT_HEIGHT,
+                        POWER_PLANT_PRODUCTION_TICKS,
+                        true,
+                        POWER_PLANT_POWER_SUPPLIED,
+                        0);
+        SyntheticUnitRules barracks =
+                new SyntheticUnitRules(
+                        BARRACKS_TYPE_ID,
+                        BARRACKS_LOGICAL_ID,
+                        BARRACKS_MAX_HEALTH,
+                        ARMOR_TYPE_ID,
+                        BARRACKS_COST,
+                        Fixed16.ZERO,
+                        UnitRules.NO_WEAPON,
+                        BARRACKS_FOOTPRINT_WIDTH,
+                        BARRACKS_FOOTPRINT_HEIGHT,
+                        BARRACKS_PRODUCTION_TICKS,
+                        true,
+                        0,
+                        BARRACKS_POWER_CONSUMED);
+        SyntheticUnitRules refinery =
+                new SyntheticUnitRules(
+                        REFINERY_TYPE_ID,
+                        REFINERY_LOGICAL_ID,
+                        900,
+                        ARMOR_TYPE_ID,
+                        2000,
+                        Fixed16.ZERO,
+                        UnitRules.NO_WEAPON,
+                        3,
+                        3,
+                        20,
+                        true,
+                        0,
+                        50);
+        SyntheticUnitRules turret =
+                new SyntheticUnitRules(
+                        TURRET_TYPE_ID,
+                        TURRET_LOGICAL_ID,
+                        450,
+                        LIGHT_ARMOR_TYPE_ID,
+                        600,
+                        Fixed16.ZERO,
+                        RIFLE_WEAPON_TYPE_ID,
+                        1,
+                        1,
+                        12,
+                        true,
+                        0,
+                        40);
+        SyntheticUnitRules soldier =
+                new SyntheticUnitRules(
+                        PLACEMENT_SOLDIER_TYPE_ID,
+                        SOLDIER_LOGICAL_ID,
+                        SOLDIER_MAX_HEALTH,
+                        ARMOR_TYPE_ID,
+                        SOLDIER_COST,
+                        Fixed16.ONE,
+                        RIFLE_WEAPON_TYPE_ID,
+                        1,
+                        1,
+                        SOLDIER_PRODUCTION_TICKS,
+                        false,
+                        0,
+                        0);
+        SyntheticUnitRules harvester =
+                new SyntheticUnitRules(
+                        HARVESTER_TYPE_ID,
+                        HARVESTER_LOGICAL_ID,
+                        800,
+                        LIGHT_ARMOR_TYPE_ID,
+                        1400,
+                        Fixed16.ONE,
+                        UnitRules.NO_WEAPON,
+                        1,
+                        1,
+                        20,
+                        false,
+                        0,
+                        0);
+        SyntheticWeaponRules rifle =
+                new SyntheticWeaponRules(
+                        RIFLE_WEAPON_TYPE_ID,
+                        RIFLE_LOGICAL_ID,
+                        RIFLE_DAMAGE,
+                        Fixed16.fromInt(4),
+                        RIFLE_COOLDOWN_TICKS,
+                        Fixed16.fromInt(2));
+        return new SyntheticRules(
+                new SyntheticUnitRules[] {
+                    mcv, conyard, plant, barracks, refinery, turret, soldier, harvester
+                },
+                new SyntheticWeaponRules[] {rifle},
+                new SyntheticArmorRules[] {
+                    SyntheticArmorRules.full(ARMOR_TYPE_ID, ARMOR_LOGICAL_ID),
+                    new SyntheticArmorRules(
+                            LIGHT_ARMOR_TYPE_ID, LIGHT_ARMOR_LOGICAL_ID, LIGHT_ARMOR_FACTOR)
                 });
     }
 

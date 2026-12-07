@@ -7,17 +7,20 @@ import org.openra2.core.math.Fixed16;
 import org.openra2.core.save.GameSave;
 
 /**
- * 本引擎第 2 版存档的内存映像。
+ * 本引擎第 3 版存档的内存映像。
  *
  * <p>它保存恢复一局合成对战所需的全部字段。字节布局由 {@link BinarySaveFormat} 定义。
  */
 public final class BinaryGameSave implements GameSave {
 
-    /** 仍可读取、但不写出的上一格式版本。 */
+    /** 仍可读取、但不写出的第 1 版格式。 */
     public static final int LEGACY_VERSION = 1;
 
+    /** 仍可读取、但不写出的第 2 版格式。 */
+    public static final int VERSION_2 = 2;
+
     /** 本实现写出的格式版本。 */
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     private final int formatVersion;
     private final long tick;
@@ -480,6 +483,7 @@ public final class BinaryGameSave implements GameSave {
      * @param attackTargetId 攻击目标
      * @param attackMove 是否攻击移动
      * @param weaponCooldown 武器冷却，必须非负
+     * @param oreLoad 载矿量，必须非负
      */
     public record SavedUnit(
             int id,
@@ -499,13 +503,77 @@ public final class BinaryGameSave implements GameSave {
             int destY,
             int attackTargetId,
             boolean attackMove,
-            int weaponCooldown) {
+            int weaponCooldown,
+            int oreLoad) {
+
+        /**
+         * 兼容第 1/2 版存档的单位构造器（载矿量默认置 0）。
+         *
+         * @param id 实体标识，必须非负
+         * @param ownerId 所属玩家，必须非负
+         * @param typeId 单位类型
+         * @param x 世界 X，不得为 {@code null}
+         * @param y 世界 Y，不得为 {@code null}
+         * @param heading 朝向，不得为 {@code null}
+         * @param health 生命值，必须非负
+         * @param maxHealth 生命值上限，必须为正
+         * @param alive 是否存活
+         * @param occupiedX 占用格 X
+         * @param occupiedY 占用格 Y
+         * @param reservedX 预定格 X
+         * @param reservedY 预定格 Y
+         * @param destX 目的地 X
+         * @param destY 目的地 Y
+         * @param attackTargetId 攻击目标
+         * @param attackMove 是否攻击移动
+         * @param weaponCooldown 武器冷却，必须非负
+         */
+        public SavedUnit(
+                int id,
+                int ownerId,
+                int typeId,
+                Fixed16 x,
+                Fixed16 y,
+                Angle heading,
+                int health,
+                int maxHealth,
+                boolean alive,
+                int occupiedX,
+                int occupiedY,
+                int reservedX,
+                int reservedY,
+                int destX,
+                int destY,
+                int attackTargetId,
+                boolean attackMove,
+                int weaponCooldown) {
+            this(
+                    id,
+                    ownerId,
+                    typeId,
+                    x,
+                    y,
+                    heading,
+                    health,
+                    maxHealth,
+                    alive,
+                    occupiedX,
+                    occupiedY,
+                    reservedX,
+                    reservedY,
+                    destX,
+                    destY,
+                    attackTargetId,
+                    attackMove,
+                    weaponCooldown,
+                    0);
+        }
 
         /**
          * 校验字段。
          *
          * @throws NullPointerException 若坐标或朝向为 {@code null}
-         * @throws IllegalArgumentException 若标识或生命值约束被打破
+         * @throws IllegalArgumentException 若标识、生命值、冷却或载矿量约束被打破
          */
         public SavedUnit {
             Objects.requireNonNull(x, "x");
@@ -525,6 +593,9 @@ public final class BinaryGameSave implements GameSave {
             }
             if (weaponCooldown < 0) {
                 throw new IllegalArgumentException("冷却必须非负: " + weaponCooldown);
+            }
+            if (oreLoad < 0) {
+                throw new IllegalArgumentException("载矿量必须非负: " + oreLoad);
             }
         }
     }

@@ -15,6 +15,7 @@ import org.openra2.core.api.Rules;
 import org.openra2.core.api.Simulation;
 import org.openra2.core.api.WorldView;
 import org.openra2.core.save.GameSave;
+import org.openra2.sim.save.BinaryGameSave;
 import org.openra2.sim.save.BinarySaveFormat;
 import org.openra2.sim.scenario.ScenarioCommands;
 import org.openra2.sim.scenario.SyntheticRules;
@@ -234,7 +235,7 @@ final class BuildingPlacementSimulationTest {
         new BinarySaveFormat().write(buffer, saved);
         GameSave loaded =
                 new BinarySaveFormat().read(new ByteArrayInputStream(buffer.toByteArray()));
-        assertEquals(2, loaded.formatVersion());
+        assertEquals(BinaryGameSave.VERSION, loaded.formatVersion());
         Rules rules = SyntheticRules.placement();
         Simulation restored = new DeterministicSimulation();
         restored.loadSave(loaded, rules);

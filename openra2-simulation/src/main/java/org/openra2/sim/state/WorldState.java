@@ -298,7 +298,8 @@ public final class WorldState implements SimulationContext {
                     saved.destY(),
                     saved.attackTargetId(),
                     saved.attackMove(),
-                    saved.weaponCooldown());
+                    saved.weaponCooldown(),
+                    saved.oreLoad());
             this.units.add(unit);
             if (unit.isAlive()) {
                 BuildingPlacement.occupyFootprint(
@@ -519,7 +520,8 @@ public final class WorldState implements SimulationContext {
                             unit.destY(),
                             unit.attackTargetId(),
                             unit.isAttackMove(),
-                            unit.weaponCooldown());
+                            unit.weaponCooldown(),
+                            unit.oreLoad());
         }
         SavedProjectile[] savedProjectiles = new SavedProjectile[projectiles.size()];
         for (int i = 0; i < projectiles.size(); i++) {
@@ -599,6 +601,14 @@ public final class WorldState implements SimulationContext {
                 applyCancelProduction(command);
             } else if (command.type() == CommandType.PLACE) {
                 applyPlace(command);
+            } else if (command.type() == CommandType.GUARD) {
+                TacticalOrderCollaborator.applyGuard(this, command);
+            } else if (command.type() == CommandType.SELL) {
+                TacticalOrderCollaborator.applySell(this, command);
+            } else if (command.type() == CommandType.DEPLOY) {
+                TacticalOrderCollaborator.applyDeploy(this, command);
+            } else if (command.type() == CommandType.ABILITY) {
+                TacticalOrderCollaborator.applyAbility(this, command);
             }
         }
     }
@@ -807,6 +817,7 @@ public final class WorldState implements SimulationContext {
             nextUnitId++;
             queue.removeFront();
         }
+        HarvesterLoopCollaborator.step(this);
     }
 
     /**
@@ -1044,6 +1055,7 @@ public final class WorldState implements SimulationContext {
             checksum.updateInt(unit.attackTargetId());
             checksum.updateByte(unit.isAttackMove() ? 1 : 0);
             checksum.updateInt(unit.weaponCooldown());
+            checksum.updateInt(unit.oreLoad());
         }
         checksum.updateInt(projectiles.size());
         for (int i = 0; i < projectiles.size(); i++) {
@@ -1249,19 +1261,90 @@ public final class WorldState implements SimulationContext {
         if (ready.consumeFirstOfType(command.typeId()) == Command.NO_TYPE) {
             return;
         }
+        spawnStructure(command.playerId(), command.typeId(), originX, originY);
+    }
+
+    /**
+     * 在指定西北角生成一座己方建筑，并在其为防御建筑或精炼厂时初始化自动警戒或伴随矿车。
+     *
+     * @param ownerId 所属玩家标识
+     * @param typeId 建筑类型标识
+     * @param originX 西北角 X
+     * @param originY 西北角 Y
+     */
+    void spawnStructure(int ownerId, int typeId, int originX, int originY) {
+        UnitRules unitRules = rules.unit(typeId);
         MobileUnit building =
                 new MobileUnit(
                         nextUnitId,
-                        command.playerId(),
-                        command.typeId(),
+                        ownerId,
+                        typeId,
                         unitRules.maxHealth(),
                         originX,
                         originY,
-                        width,
-                        height);
+                        unitRules.footprintWidth(),
+                        unitRules.footprintHeight());
+        if (SkirmishUnitRoles.isDefenseStructure(unitRules)) {
+            building.setAttackMove(true);
+        }
         BuildingPlacement.occupyFootprint(occupancy, originX, originY, unitRules, building.id());
         units.add(building);
         nextUnitId++;
+        if (SkirmishUnitRoles.isRefinery(unitRules)) {
+            int harvesterTypeId = SkirmishUnitRoles.harvesterTypeId(rules);
+            if (harvesterTypeId != Command.NO_TYPE) {
+                int[] spawnCell =
+                        findNearbySpawnCell(
+                                ownerId,
+                                originX,
+                                originY,
+                                unitRules.footprintWidth(),
+                                unitRules.footprintHeight(),
+                                harvesterTypeId);
+                if (spawnCell != null) {
+                    UnitRules harvesterRules = rules.unit(harvesterTypeId);
+                    MobileUnit harvester =
+                            new MobileUnit(
+                                    nextUnitId,
+                                    ownerId,
+                                    harvesterTypeId,
+                                    harvesterRules.maxHealth(),
+                                    spawnCell[0],
+                                    spawnCell[1],
+                                    harvesterRules.footprintWidth(),
+                                    harvesterRules.footprintHeight());
+                    BuildingPlacement.occupyFootprint(
+                            occupancy, spawnCell[0], spawnCell[1], harvesterRules, harvester.id());
+                    units.add(harvester);
+                    nextUnitId++;
+                }
+            }
+        }
+    }
+
+    /**
+     * 在建筑外围一圈寻找可生成伴随单位的空格；若周围已满则回退到常规出生格扫描。
+     *
+     * @param ownerId 所属玩家
+     * @param originX 建筑西北角 X
+     * @param originY 建筑西北角 Y
+     * @param width 建筑宽
+     * @param height 建筑高
+     * @param unitTypeId 待生成单位类型
+     * @return {@code {cellX, cellY}}；无合法空位时为 {@code null}
+     */
+    private int[] findNearbySpawnCell(
+            int ownerId, int originX, int originY, int width, int height, int unitTypeId) {
+        int maxX = originX + width;
+        int maxY = originY + height;
+        for (int cellY = originY - 1; cellY <= maxY; cellY++) {
+            for (int cellX = originX - 1; cellX <= maxX; cellX++) {
+                if (canSpawn(cellX, cellY, unitTypeId)) {
+                    return new int[] {cellX, cellY};
+                }
+            }
+        }
+        return findSpawnCell(ownerId, unitTypeId);
     }
 
     /**
@@ -1379,7 +1462,7 @@ public final class WorldState implements SimulationContext {
      * @param command 指令
      * @return 单位；找不到时为 {@code null}
      */
-    private MobileUnit findOwnedUnit(Command command) {
+    MobileUnit findOwnedUnit(Command command) {
         if (command.playerId() >= playerCount) {
             return null;
         }
@@ -1457,7 +1540,7 @@ public final class WorldState implements SimulationContext {
      *
      * @param unit 单位
      */
-    private void cancelReservation(MobileUnit unit) {
+    void cancelReservation(MobileUnit unit) {
         if (!unit.hasReservedCell()) {
             return;
         }

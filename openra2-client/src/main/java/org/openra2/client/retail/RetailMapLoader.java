@@ -95,11 +95,13 @@ public final class RetailMapLoader {
                         terrain.templates(),
                         terrain.terrainPalette(),
                         ruleBundle);
+        org.openra2.sim.world.GridGameMap mapWithOre =
+                applyOreCells(terrain.map(), objects.oreCells());
         return new RetailMapSession(
                 located,
                 mapSpec,
                 terrain.tilesets(),
-                terrain.map(),
+                mapWithOre,
                 terrain.appearance(),
                 terrain.embeddedSpec(),
                 terrain.pad().originX(),
@@ -113,5 +115,30 @@ public final class RetailMapLoader {
                 objects.terrainObjects(),
                 objects.shadows(),
                 objects.skipped());
+    }
+
+    /** 将识别到的矿区矩形网格坐标写入模拟地图地形，跳过越界格。 */
+    private static org.openra2.sim.world.GridGameMap applyOreCells(
+            org.openra2.sim.world.GridGameMap map,
+            java.util.List<RetailMapObjectAssembler.OreCell> oreCells) {
+        if (oreCells.isEmpty()) {
+            return map;
+        }
+        int[] xs = new int[oreCells.size()];
+        int[] ys = new int[oreCells.size()];
+        int count = 0;
+        for (int i = 0; i < oreCells.size(); i++) {
+            RetailMapObjectAssembler.OreCell cell = oreCells.get(i);
+            if (map.inBounds(cell.cellX(), cell.cellY())) {
+                xs[count] = cell.cellX();
+                ys[count] = cell.cellY();
+                count++;
+            }
+        }
+        if (count == 0) {
+            return map;
+        }
+        return map.withOreCells(
+                java.util.Arrays.copyOf(xs, count), java.util.Arrays.copyOf(ys, count));
     }
 }

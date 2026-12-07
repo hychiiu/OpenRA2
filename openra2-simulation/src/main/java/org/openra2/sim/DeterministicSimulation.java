@@ -104,6 +104,20 @@ public final class DeterministicSimulation implements Simulation {
         publishLatest();
     }
 
+    /**
+     * 为当前已加载的世界绑定一条任务并立即刷新对外快照。
+     *
+     * @param mission 任务，不得为 {@code null}
+     * @throws NullPointerException 若 {@code mission} 为 {@code null}
+     * @throws IllegalStateException 若当前未加载世界或已绑定任务
+     */
+    public void attachMission(Mission mission) {
+        Objects.requireNonNull(mission, "mission");
+        ensureLoaded();
+        this.world.attachMission(mission);
+        publishLatest();
+    }
+
     @Override
     public void step(CommandBatch commands) {
         Objects.requireNonNull(commands, "commands");

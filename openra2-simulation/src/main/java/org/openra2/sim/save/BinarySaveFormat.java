@@ -19,14 +19,14 @@ import org.openra2.sim.save.BinaryGameSave.SavedProjectile;
 import org.openra2.sim.save.BinaryGameSave.SavedUnit;
 
 /**
- * OpenRA2 第 2 版显式小端二进制存档格式。第 1 版存档仍可读取，并视为没有待放置建筑。
+ * OpenRA2 第 3 版显式小端二进制存档格式。第 1 版和第 2 版存档仍可读取：第 1 版视为无待放置队列，第 1/2 版单位载矿量视为 0。
  *
  * <p>全部多字节整数均为小端。布局如下（按写出顺序）：
  *
  * <ol>
  *   <li>{@code OR2S}：4 字节 ASCII 文件头。
  *   <li>{@code formatVersion}：int32，写出时为 {@link BinaryGameSave#VERSION}，读取时接受 {@link
- *       BinaryGameSave#LEGACY_VERSION} 与当前版本。
+ *       BinaryGameSave#LEGACY_VERSION}、{@link BinaryGameSave#VERSION_2} 与当前版本。
  *   <li>{@code tick}、{@code checksum}、{@code rngState0}、{@code rngState1}：各 int64。
  *   <li>{@code ticksPerSecond}：int32；{@code rulesFingerprint}、{@code randomSeed}：各 int64。
  *   <li>{@code startingResources}：int32。
@@ -37,7 +37,7 @@ import org.openra2.sim.save.BinaryGameSave.SavedUnit;
  *   <li>每名玩家的生产队列：任务数 int32，随后每项 {@code typeId}、{@code remainingTicks}、{@code cost}。
  *   <li>第 2 版起，每名玩家的待放置队列：项数 int32，随后每项 {@code typeId}。第 1 版没有本段。
  *   <li>单位数量 int32，随后每个单位按 {@link BinaryGameSave.SavedUnit} 字段顺序写出（定点用 raw int32，朝向用 brads
- *       int32，存活与攻击移动为 0/1 的 u8）。
+ *       int32，存活与攻击移动为 0/1 的 u8；第 3 版起末尾附加 {@code oreLoad} int32）。
  *   <li>弹道数量 int32，随后每个弹道的标识、玩家、武器、坐标 raw 与目标标识。
  *   <li>{@code nextUnitId}、{@code nextProjectileId}：int32。
  *   <li>迷雾：已探索位图与可见位图各 {@code playerCount * width * height} 字节。
@@ -130,6 +130,7 @@ public final class BinarySaveFormat implements SaveFormat {
             buffer.writeI32(unit.attackTargetId());
             buffer.writeU8(unit.attackMove() ? 1 : 0);
             buffer.writeI32(unit.weaponCooldown());
+            buffer.writeI32(unit.oreLoad());
         }
         SavedProjectile[] projectiles = binary.projectiles();
         buffer.writeI32(projectiles.length);
@@ -162,7 +163,9 @@ public final class BinarySaveFormat implements SaveFormat {
                 throw new IOException("无法识别的存档文件头: " + header);
             }
             int version = input.readI32();
-            if (version != BinaryGameSave.VERSION && version != BinaryGameSave.LEGACY_VERSION) {
+            if (version != BinaryGameSave.VERSION
+                    && version != BinaryGameSave.VERSION_2
+                    && version != BinaryGameSave.LEGACY_VERSION) {
                 throw new IOException("不支持的存档版本: " + version);
             }
             long tick = input.readI64();
@@ -206,7 +209,7 @@ public final class BinarySaveFormat implements SaveFormat {
                 }
             }
             SavedPlacement[][] placements = new SavedPlacement[playerCount][];
-            if (version == BinaryGameSave.VERSION) {
+            if (version >= BinaryGameSave.VERSION_2) {
                 for (int i = 0; i < playerCount; i++) {
                     int readyCount = input.readI32();
                     if (readyCount < 0) {
@@ -228,26 +231,46 @@ public final class BinarySaveFormat implements SaveFormat {
             }
             SavedUnit[] units = new SavedUnit[unitCount];
             for (int i = 0; i < unitCount; i++) {
+                int unitId = input.readI32();
+                int ownerId = input.readI32();
+                int typeId = input.readI32();
+                Fixed16 x = Fixed16.fromRaw(input.readI32());
+                Fixed16 y = Fixed16.fromRaw(input.readI32());
+                Angle heading = Angle.fromBrads(input.readI32());
+                int health = input.readI32();
+                int maxHealth = input.readI32();
+                boolean alive = input.readU8() != 0;
+                int occupiedX = input.readI32();
+                int occupiedY = input.readI32();
+                int reservedX = input.readI32();
+                int reservedY = input.readI32();
+                int destX = input.readI32();
+                int destY = input.readI32();
+                int attackTargetId = input.readI32();
+                boolean attackMove = input.readU8() != 0;
+                int weaponCooldown = input.readI32();
+                int oreLoad = version >= BinaryGameSave.VERSION ? input.readI32() : 0;
                 units[i] =
                         new SavedUnit(
-                                input.readI32(),
-                                input.readI32(),
-                                input.readI32(),
-                                Fixed16.fromRaw(input.readI32()),
-                                Fixed16.fromRaw(input.readI32()),
-                                Angle.fromBrads(input.readI32()),
-                                input.readI32(),
-                                input.readI32(),
-                                input.readU8() != 0,
-                                input.readI32(),
-                                input.readI32(),
-                                input.readI32(),
-                                input.readI32(),
-                                input.readI32(),
-                                input.readI32(),
-                                input.readI32(),
-                                input.readU8() != 0,
-                                input.readI32());
+                                unitId,
+                                ownerId,
+                                typeId,
+                                x,
+                                y,
+                                heading,
+                                health,
+                                maxHealth,
+                                alive,
+                                occupiedX,
+                                occupiedY,
+                                reservedX,
+                                reservedY,
+                                destX,
+                                destY,
+                                attackTargetId,
+                                attackMove,
+                                weaponCooldown,
+                                oreLoad);
             }
             int projectileCount = input.readI32();
             if (projectileCount < 0) {

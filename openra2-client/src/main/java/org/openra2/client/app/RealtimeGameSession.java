@@ -135,6 +135,9 @@ public final class RealtimeGameSession implements AutoCloseable {
         } else {
             this.simulation.load(scenario.worldSpec(), scenario.rules());
         }
+        if (scenario.mission() != null) {
+            this.simulation.attachMission(scenario.mission());
+        }
         WorldView initial = this.simulation.view();
         FramePairSlot writable = snapshots.writable();
         writable.previous = initial;

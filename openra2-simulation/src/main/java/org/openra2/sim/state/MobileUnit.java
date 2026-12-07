@@ -34,6 +34,7 @@ public final class MobileUnit {
     private int attackTargetId;
     private boolean attackMove;
     private int weaponCooldown;
+    private int oreLoad;
     private Path cachedPath;
     private int cachedPathIndex;
 
@@ -460,6 +461,28 @@ public final class MobileUnit {
         this.weaponCooldown = weaponCooldown;
     }
 
+    /**
+     * 返回载矿量，非矿车单位恒为 0。
+     *
+     * @return 载矿量，恒为非负
+     */
+    public int oreLoad() {
+        return oreLoad;
+    }
+
+    /**
+     * 设置载矿量。
+     *
+     * @param oreLoad 载矿量，必须非负
+     * @throws IllegalArgumentException 若载矿量为负
+     */
+    public void setOreLoad(int oreLoad) {
+        if (oreLoad < 0) {
+            throw new IllegalArgumentException("载矿量必须非负: " + oreLoad);
+        }
+        this.oreLoad = oreLoad;
+    }
+
     /** 若冷却大于 0，则减少一帧。 */
     public void decrementWeaponCooldown() {
         if (weaponCooldown > 0) {
@@ -471,6 +494,23 @@ public final class MobileUnit {
     public void clearAttack() {
         this.attackTargetId = Command.NO_TARGET;
         this.attackMove = false;
+    }
+
+    /**
+     * 恢复生命值，最高不超过生命值上限；已死亡实体忽略治疗。
+     *
+     * @param amount 治疗量，必须非负
+     * @throws IllegalArgumentException 若治疗量为负
+     */
+    public void heal(int amount) {
+        if (amount < 0) {
+            throw new IllegalArgumentException("治疗量必须非负: " + amount);
+        }
+        if (!alive) {
+            return;
+        }
+        int next = health + amount;
+        this.health = next > maxHealth ? maxHealth : next;
     }
 
     /**
@@ -498,7 +538,7 @@ public final class MobileUnit {
     }
 
     /**
-     * 用存档中的可变字段覆盖本单位，供完整恢复使用。
+     * 用第 1/2 版存档中的可变字段覆盖本单位（载矿量置 0），供兼容恢复使用。
      *
      * @param x 世界 X，不得为 {@code null}
      * @param y 世界 Y，不得为 {@code null}
@@ -532,11 +572,69 @@ public final class MobileUnit {
             int attackTargetId,
             boolean attackMove,
             int weaponCooldown) {
+        restoreState(
+                x,
+                y,
+                heading,
+                health,
+                alive,
+                occupiedX,
+                occupiedY,
+                reservedX,
+                reservedY,
+                destX,
+                destY,
+                attackTargetId,
+                attackMove,
+                weaponCooldown,
+                0);
+    }
+
+    /**
+     * 用第 3 版存档中的可变字段覆盖本单位，供完整恢复使用。
+     *
+     * @param x 世界 X，不得为 {@code null}
+     * @param y 世界 Y，不得为 {@code null}
+     * @param heading 朝向，不得为 {@code null}
+     * @param health 生命值，必须非负且不超过上限
+     * @param alive 是否存活
+     * @param occupiedX 占用格 X
+     * @param occupiedY 占用格 Y
+     * @param reservedX 预定格 X
+     * @param reservedY 预定格 Y
+     * @param destX 目的地 X
+     * @param destY 目的地 Y
+     * @param attackTargetId 攻击目标
+     * @param attackMove 是否攻击移动
+     * @param weaponCooldown 冷却，必须非负
+     * @param oreLoad 载矿量，必须非负
+     * @throws NullPointerException 若坐标或朝向为 {@code null}
+     * @throws IllegalArgumentException 若生命值、冷却或载矿量不合法
+     */
+    public void restoreState(
+            Fixed16 x,
+            Fixed16 y,
+            Angle heading,
+            int health,
+            boolean alive,
+            int occupiedX,
+            int occupiedY,
+            int reservedX,
+            int reservedY,
+            int destX,
+            int destY,
+            int attackTargetId,
+            boolean attackMove,
+            int weaponCooldown,
+            int oreLoad) {
         if (health < 0 || health > maxHealth) {
             throw new IllegalArgumentException("生命值必须位于 [0, " + maxHealth + "]: " + health);
         }
         if (weaponCooldown < 0) {
             throw new IllegalArgumentException("冷却必须非负: " + weaponCooldown);
+        }
+        if (oreLoad < 0) {
+            throw new IllegalArgumentException("载矿量必须非负: " + oreLoad);
         }
         setPosition(x, y);
         setHeading(heading);
@@ -551,6 +649,7 @@ public final class MobileUnit {
         this.attackTargetId = attackTargetId;
         this.attackMove = attackMove;
         this.weaponCooldown = weaponCooldown;
+        this.oreLoad = oreLoad;
         clearCachedPath();
     }
 }

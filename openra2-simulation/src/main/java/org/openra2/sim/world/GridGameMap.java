@@ -14,6 +14,9 @@ public final class GridGameMap implements GameMap {
     /** 不可通行的障碍地形标识。棋盘上的 0 与 1 仍是可走的地表。 */
     public static final int BLOCKED_TERRAIN_ID = 2;
 
+    /** 可采集矿区地形标识。允许地面单位通行与采集，但默认不允许直接建造。 */
+    public static final int ORE_TERRAIN_ID = 3;
+
     private final AssetId id;
     private final int width;
     private final int height;
@@ -76,6 +79,59 @@ public final class GridGameMap implements GameMap {
      */
     public static boolean isWalkableTerrain(int terrainId) {
         return terrainId != BLOCKED_TERRAIN_ID;
+    }
+
+    /**
+     * 判断该地形是否为可采集矿区。
+     *
+     * @param terrainId 地形标识
+     * @return 若为矿区返回 {@code true}
+     */
+    public static boolean isOreTerrain(int terrainId) {
+        return terrainId == ORE_TERRAIN_ID;
+    }
+
+    /**
+     * 判断该地形是否允许放置建筑。
+     *
+     * @param terrainId 地形标识
+     * @return 若既非障碍也非矿区则返回 {@code true}
+     */
+    public static boolean isBuildableTerrain(int terrainId) {
+        return terrainId != BLOCKED_TERRAIN_ID && terrainId != ORE_TERRAIN_ID;
+    }
+
+    /**
+     * 基于当前地图生成一份将指定单元格标记为矿区的新地图（保留障碍与海洋等不可通行地形）。
+     *
+     * @param oreXs 矿区格 X 坐标，不得为 {@code null}
+     * @param oreYs 矿区格 Y 坐标，不得为 {@code null}，长度必须与 {@code oreXs} 一致
+     * @return 新地图（若输入为空则返回当前实例），永不为 {@code null}
+     * @throws NullPointerException 若任一数组为 {@code null}
+     * @throws IllegalArgumentException 若数组长度不一致或坐标越界
+     */
+    public GridGameMap withOreCells(int[] oreXs, int[] oreYs) {
+        Objects.requireNonNull(oreXs, "oreXs");
+        Objects.requireNonNull(oreYs, "oreYs");
+        if (oreXs.length != oreYs.length) {
+            throw new IllegalArgumentException("矿区坐标数组长度必须一致");
+        }
+        if (oreXs.length == 0) {
+            return this;
+        }
+        int[] next = copyTerrainIds();
+        for (int i = 0; i < oreXs.length; i++) {
+            int cellX = oreXs[i];
+            int cellY = oreYs[i];
+            if (!inBounds(cellX, cellY)) {
+                throw new IllegalArgumentException("矿区格越界: " + cellX + "," + cellY);
+            }
+            int linearIndex = cellY * width + cellX;
+            if (isWalkableTerrain(next[linearIndex])) {
+                next[linearIndex] = ORE_TERRAIN_ID;
+            }
+        }
+        return new GridGameMap(id, width, height, next);
     }
 
     /**

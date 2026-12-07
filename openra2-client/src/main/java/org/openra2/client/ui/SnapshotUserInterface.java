@@ -3,7 +3,9 @@ package org.openra2.client.ui;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.openra2.core.api.AssetId;
+import org.openra2.core.api.Rules;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.DrawPlan;
 
@@ -19,6 +21,8 @@ public final class SnapshotUserInterface implements UserInterface {
     private final int localPlayerId;
     private final SidebarSkin skin;
     private final Map<Integer, AssetId> cameosByType;
+    private final Rules rules;
+    private final SidebarState sidebarState;
     private int selectedEntityId;
 
     /**
@@ -59,8 +63,43 @@ public final class SnapshotUserInterface implements UserInterface {
             int selectedEntityId,
             SidebarSkin skin,
             Map<Integer, AssetId> cameosByType) {
+        this(
+                width,
+                height,
+                localPlayerId,
+                selectedEntityId,
+                skin,
+                cameosByType,
+                null,
+                new SidebarState());
+    }
+
+    /**
+     * 使用指定皮肤、生产图标表、可选规则表与共享本地侧边栏状态构造界面。
+     *
+     * @param width 视口宽度，必须为正
+     * @param height 视口高度，必须为正
+     * @param localPlayerId 本地玩家标识，必须非负
+     * @param selectedEntityId 初始选中实体，未选中时为负数
+     * @param skin 侧边栏皮肤，不得为 {@code null}
+     * @param cameosByType 类型标识到生产图标精灵的映射，不得为 {@code null}
+     * @param rules 可选规则表，用于分栏页签筛选可建造项目
+     * @param sidebarState 本地侧边栏状态，不得为 {@code null}
+     * @throws NullPointerException 若皮肤、图标表或侧边栏状态为 {@code null}
+     * @throws IllegalArgumentException 若尺寸非正或玩家标识为负
+     */
+    public SnapshotUserInterface(
+            int width,
+            int height,
+            int localPlayerId,
+            int selectedEntityId,
+            SidebarSkin skin,
+            Map<Integer, AssetId> cameosByType,
+            Rules rules,
+            SidebarState sidebarState) {
         Objects.requireNonNull(skin, "skin");
         Objects.requireNonNull(cameosByType, "cameosByType");
+        Objects.requireNonNull(sidebarState, "sidebarState");
         if (width <= 0 || height <= 0) {
             throw new IllegalArgumentException("视口尺寸必须为正: " + width + "x" + height);
         }
@@ -72,6 +111,8 @@ public final class SnapshotUserInterface implements UserInterface {
         this.localPlayerId = localPlayerId;
         this.selectedEntityId = selectedEntityId;
         this.skin = skin;
+        this.rules = rules;
+        this.sidebarState = sidebarState;
         LinkedHashMap<Integer, AssetId> copy = new LinkedHashMap<>();
         for (Map.Entry<Integer, AssetId> entry : cameosByType.entrySet()) {
             copy.put(
@@ -127,6 +168,54 @@ public final class SnapshotUserInterface implements UserInterface {
     }
 
     /**
+     * 返回可选的规则表（缺失时为 {@code null}）。
+     *
+     * @return 规则表或 {@code null}
+     */
+    public Rules rules() {
+        return rules;
+    }
+
+    /**
+     * 返回本地侧边栏交互状态。
+     *
+     * @return 侧边栏状态，永不为 {@code null}
+     */
+    public SidebarState sidebarState() {
+        return sidebarState;
+    }
+
+    /**
+     * 按当前快照与皮肤布局对指定屏幕坐标执行侧边栏命中测试。
+     *
+     * @param view 世界只读快照，不得为 {@code null}
+     * @param screenX 屏幕 X
+     * @param screenY 屏幕 Y
+     * @return 命中控件；未命中可交互区时为空
+     * @throws NullPointerException 若 {@code view} 为 {@code null}
+     */
+    public Optional<SidebarHit> hitTest(WorldView view, float screenX, float screenY) {
+        Objects.requireNonNull(view, "view");
+        SidebarSnapshot snapshot =
+                SidebarSnapshot.from(view, localPlayerId, selectedEntityId, cameosByType);
+        return skin.hitTest(sidebarLeft(), height, snapshot, sidebarState, rules, screenX, screenY);
+    }
+
+    /**
+     * 计算当前激活页签在当前视口高度下的最大可滚动行数。
+     *
+     * @param view 世界只读快照，不得为 {@code null}
+     * @return 最大滚动行数
+     * @throws NullPointerException 若 {@code view} 为 {@code null}
+     */
+    public int maxScrollRow(WorldView view) {
+        Objects.requireNonNull(view, "view");
+        SidebarSnapshot snapshot =
+                SidebarSnapshot.from(view, localPlayerId, selectedEntityId, cameosByType);
+        return skin.maxScrollRow(height, snapshot, sidebarState, rules);
+    }
+
+    /**
      * 更新本地选中实体。选中不是模拟状态，不会写回快照。
      *
      * @param selectedEntityId 实体标识，未选中时可为负数
@@ -166,7 +255,7 @@ public final class SnapshotUserInterface implements UserInterface {
         Objects.requireNonNull(builder, "builder");
         SidebarSnapshot snapshot =
                 SidebarSnapshot.from(view, localPlayerId, selectedEntityId, cameosByType);
-        skin.paint(builder, sidebarLeft(), height, snapshot);
+        skin.paint(builder, sidebarLeft(), height, snapshot, sidebarState, rules);
     }
 
     @Override

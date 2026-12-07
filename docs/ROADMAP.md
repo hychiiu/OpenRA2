@@ -82,15 +82,15 @@
 
 ## M13：实时可玩官方地图垂直切片（GLFW + Vulkan + 音频）
 
-- **状态**：🟡 进行中（2026-12-06 起，`M13-1a`、`M13-1b`、`M13-2` 已完成）
+- **状态**：🟡 进行中（2026-12-06 起，`M13-1a`、`M13-1b`、`M13-2`、`M13-3` 已完成）
 - **前置依赖**：M12
 - **目标**：在 `openra2-client` 中交付第一个真正能用键鼠打开、平滑游玩官方零售地图的桌面窗口版本。
 - **OpenRA 参考边界**：净室参考 RTS 摄像机惯性、框选交互与双缓冲渲染循环思想。
 - **任务清单**：
-  - [ ] 搭建 `openra2-client` 实时桌面主循环（独立 30Hz 固定逻辑线程 + 高刷 GLFW/Vulkan 渲染线程 + OpenAL 音频线程）。
+  - [x] 搭建 `openra2-client` 实时桌面主循环（独立 30Hz 固定逻辑线程 + 高刷 GLFW/Vulkan 渲染线程 + OpenAL 音频线程）。
   - [ ] 实现摄像机边缘滚屏、右键拖拽滚屏、滚轮平滑缩放与小地图点击跳转。
-  - [ ] 实现左键单选/框选、双击同类全选、编队（`Ctrl+1..9`）、右键/左键经典与现代双操作方案（移动、攻击、警戒、停止、部署、卖建筑、修建筑）。
-  - [ ] 接入实时动态侧边栏交互（建造、队列、取消、建筑放置网格预览与合法性高亮）。
+  - [x] 实现左键单选/框选、双击同类全选、编队（`Ctrl+1..9`）、右键/左键经典与现代双操作方案（移动、攻击、警戒、停止、部署、卖建筑、修建筑）。
+  - [x] 接入实时动态侧边栏交互（建造、队列、取消、建筑放置网格预览与合法性高亮）。
   - [ ] 实现战争迷雾（Shroud/Fog）实时渲染与雷达小地图绘制。
   - [ ] 接入 `OpenAlAudioEngine` 播放原版 `sound(md).ini` 语音、武器与界面音效。
 - **硬性验收标准**：
@@ -238,3 +238,4 @@
 | 2026-12-06 | **M13-1a** | 子阶段完成 | 1) 为 `RenderBackend` / `VulkanRenderBackend` 增加帧内 `setScissor`，在 `GpuSceneRenderer` / `VulkanIsoSceneRenderer` 增加 `OverlayRenderPass` 双通道合批（共用常驻 `R8G8_UINT` 图集与调色盘、单次实例缓冲写入、世界通道视口裁剪与深度测试 + 全画布 UI/HUD 叠加层关闭深度测试），并在 `SoftwareIsoSceneRenderer.renderWithOverlay` 补齐水平裁剪等价实现；2) 扩展 `SnapshotUserInterface.resize`，新增 `CameraController`（键盘/边缘滚屏、拖屏、以光标为锚点平滑缩放、缩放焦点保持、地图边界钳制）与无阻塞 30Hz 双线程 `RealtimeGameSession`（三缓冲帧对插值、`CommandFactory` 对齐帧号队列、专用音频线程）；3) 为 `openra2-client` 配置 GLFW、`application` 入口与 macOS `-XstartOnFirstThread`，新增可缩放 `GlfwGameWindow`、`DesktopGameApplication` 与沙盒可玩场景 `PlayableScenario`/`SyntheticScenarioLoader`（`DesktopClientMain`）；4) 新增全套单元测试并通过 `./gradlew spotlessApply && ./gradlew check --no-daemon`。 | 实时桌面壳、双通道 GPU UI 叠加与 30Hz 解耦循环已就绪；下一步 `M13-1b` 通过 `openra2-mod` SPI 彻底解耦 `openra2-tools` 中的官方零售地图装配链路，使 `openra2-client` 原生加载零售地图并在窗口实时畅游。 |
 | 2026-12-06 | **M13-1b** | 子阶段完成 | 1) 在 `openra2-mod` 新增零售内容 SPI（`org.openra2.mod.retail.*`：`RetailContentProvider`/`RetailContentProviders`、`RetailMapSpec`、`RetailTheaterTileset`、`RetailRuleBundle`、`RetailIsoCoords` 等），保持 `mods/yr` 仅依赖 `openra2-mod` 且原版 INI 解析不出包；2) 在 `mods/yr` 实现并经 `META-INF/services` 注册 `YrRetailContentProvider` 与全套 `YrRetailContentProviderTest`；3) 将 `RetailMapLoader`/`RetailMapSession`/`RetailTerrainAssembler`/`RetailMapObjectAssembler`/`ScenarioPadSelector`/`MapLayerDepths` 迁出 `openra2-tools` 迁入 `openra2-client`（零 `mods/yr` 编译依赖）并新增 `RetailRuleLoader`、`RetailScenarioLoader`，同时让 `openra2-tools` 复用共享运行时 loader；4) 在 `DesktopClientMain` 接入零售目录自动探测、`--retail-dir`、`--map` 与 `--synthetic` 路由，并补全无跳过合成 MIX 官方格式夹具端到端测试（`RetailScenarioLoaderTest`/`DesktopClientMainTest`）。 | 桌面客户端已能在运行时原生加载官方零售地图与盟军原版侧边栏；下一步 `M13-2` 实现高地等距拾取、多选/框选/编队与经典/现代键鼠指挥反馈。 |
 | 2026-12-06 | **M13-2** | 子阶段完成 | 1) 扩展 `Camera.screenToWorld(ScreenPoint, int)`、`IsoGridBounds` 逆映射与 `CellTerrainAppearance` 默认逆映射，并在 `openra2-renderer` 新增无模拟依赖的 `IsoScenePicker`（支持自上而下高度扫描单元格拾取、插值实体屏幕框计算、SHP 非透明像素及画家序前景优先命中）；2) 在 `ScenarioCommands` 补齐 `guard`/`deploy`/`sell` 命令工厂；3) 新增平台无关 `WindowInputEvent`、`ControlScheme`（支持 `--control-scheme modern|classic`）、`SelectionManager`（单选/加选/框选兵种优先于建筑/双击同类全选/`Ctrl+1..9` 编队与双击重心居中）及 `TacticalInputController`（箭头键专司滚屏、`A`/`S`/`G`/`D`/`X`/`H`/`Esc` 快捷键与右键 6px 拖屏防误触）；4) 新增纯程序生成 `HudOverlayAssets` 与世界视口严格裁剪的 `TacticalHudOverlay`（白/红选框角标、悬停微标、绿/黄/红生命条、框选线框、地面/目标指令回馈标记与攻击移动准星）并接入 `GlfwGameWindow`/`DesktopGameApplication`；5) 新增 `IsoScenePickerTest`、`SelectionManagerTest`、`TacticalInputControllerTest`、`TacticalHudOverlayTest` 与 `DesktopLaunchOptionsTest`，全量 `./gradlew spotlessApply && ./gradlew check --no-daemon` 与架构边界审计通过。 | 等距鼠标拾取、双键鼠方案与战术 HUD 反馈闭环完成；下一步 `M13-3` 实现可交互侧边栏（生产/队列/取消/分页/出售/修理）、建筑实时放置预览与官方地图完整对战小闭环（路点出生、MCV 部署、矿车采矿、胜负判定）。 |
+| 2026-12-06 | **M13-3** | 子阶段完成 | 1) 在 `openra2-simulation` 扩展 `GridGameMap`（`ORE_TERRAIN_ID`、`withOreCells`）、`BuildingPlacement` 只读合法性判断、`ScenarioCommands.repair`、`MobileUnit` 载矿与修复状态，以及向后兼容 v1/v2 的 `BinaryGameSave`/`BinarySaveFormat` v3 存档格式；2) 拆分模块化协作者 `SkirmishUnitRoles`、`TacticalOrderCollaborator` 与 `HarvesterLoopCollaborator` 接入 `WorldState`/`DeterministicSimulation.attachMission`/`SyntheticRules.skirmish()`，实现 MCV 部署、建筑修理/出售、自动采矿/交矿循环与护卫/歼灭胜负判定；3) 在 `openra2-client` 扩展 `PlayableScenario`/`RealtimeGameSession`/`RetailMapObjectAssembler`/`RetailMapLoader`/`RetailScenarioLoader`（`[Waypoints]` 0/1 出生点与矿区解析），实现完整可交互侧边栏（`SidebarTab`/`SidebarState`/`SidebarHit`/`SidebarController`/`SidebarSkin`/`RetailSidebarSkin`/`SyntheticSidebarSkin`/`SnapshotUserInterface`）及 `TacticalInputController`/`TacticalHudOverlay` 建造预览、出售/修理光标与胜负横幅；4) 新增 `SkirmishGameplayLoopTest` 与 `SidebarControllerTest`，全量 `./gradlew spotlessApply && ./gradlew check --no-daemon` 与架构边界审计通过。 | 可交互双皮肤侧边栏、建筑合法性放置与官方/合成地图对战小闭环完成；下一步 `M13-4` 实现动态每玩家战争迷雾、实时雷达小地图与 `docs/RENDERING_AUDIT.md` R-08 收口。 |

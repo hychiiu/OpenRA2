@@ -1,7 +1,11 @@
 package org.openra2.sim.world;
 
 import java.util.Objects;
+import org.openra2.core.api.EntityView;
+import org.openra2.core.api.MapView;
+import org.openra2.core.api.Rules;
 import org.openra2.core.api.UnitRules;
+import org.openra2.core.api.WorldView;
 
 /**
  * 合成建筑放置的几何与占格规则。
@@ -10,7 +14,7 @@ import org.openra2.core.api.UnitRules;
  *
  * <ul>
  *   <li>位于地图边界内；
- *   <li>地形可放置，本引擎将可放置地形定义为与可通行地形相同，即不是 {@link GridGameMap#BLOCKED_TERRAIN_ID}；
+ *   <li>地形可放置（既不是 {@link GridGameMap#BLOCKED_TERRAIN_ID}，也不是 {@link GridGameMap#ORE_TERRAIN_ID}）；
  *   <li>当前没有被任何实体占用。
  * </ul>
  *
@@ -72,7 +76,7 @@ public final class BuildingPlacement {
         }
         for (int cellY = originY; cellY < originY + height; cellY++) {
             for (int cellX = originX; cellX < originX + width; cellX++) {
-                if (!GridGameMap.isWalkableTerrain(map.terrainId(cellX, cellY))) {
+                if (!GridGameMap.isBuildableTerrain(map.terrainId(cellX, cellY))) {
                     return false;
                 }
                 if (occupancy.isOccupied(cellX, cellY)) {
@@ -81,6 +85,156 @@ public final class BuildingPlacement {
             }
         }
         return true;
+    }
+
+    /**
+     * 基于只读 {@link MapView} 判断单个单元格是否可供建筑放置（在界内、地形可建造且未被占用）。
+     *
+     * @param map 地图视图，不得为 {@code null}
+     * @param cellX 单元格 X
+     * @param cellY 单元格 Y
+     * @return 若可放置返回 {@code true}
+     * @throws NullPointerException 若 {@code map} 为 {@code null}
+     */
+    public static boolean isCellBuildable(MapView map, int cellX, int cellY) {
+        Objects.requireNonNull(map, "map");
+        return map.inBounds(cellX, cellY)
+                && GridGameMap.isBuildableTerrain(map.terrainId(cellX, cellY))
+                && !map.isOccupied(cellX, cellY);
+    }
+
+    /**
+     * 基于只读 {@link MapView} 判断占地矩形内每一格是否都在界内、地形可放置且未被占用。
+     *
+     * @param map 地图视图，不得为 {@code null}
+     * @param originX 西北角 X
+     * @param originY 西北角 Y
+     * @param width 宽度，必须为正
+     * @param height 高度，必须为正
+     * @return 若整块矩形可建造返回 {@code true}
+     * @throws NullPointerException 若 {@code map} 为 {@code null}
+     * @throws IllegalArgumentException 若宽或高不是正数
+     */
+    public static boolean footprintClearAndBuildable(
+            MapView map, int originX, int originY, int width, int height) {
+        Objects.requireNonNull(map, "map");
+        requirePositiveFootprint(width, height);
+        if (originX < 0
+                || originY < 0
+                || originX > map.width() - width
+                || originY > map.height() - height) {
+            return false;
+        }
+        for (int cellY = originY; cellY < originY + height; cellY++) {
+            for (int cellX = originX; cellX < originX + width; cellX++) {
+                if (!isCellBuildable(map, cellX, cellY)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 基于只读 {@link WorldView} 判断玩家在指定位置放置建筑是否满足邻接规则。
+     *
+     * @param world 世界快照，不得为 {@code null}
+     * @param rules 规则表，不得为 {@code null}
+     * @param playerId 玩家标识
+     * @param originX 西北角 X
+     * @param originY 西北角 Y
+     * @param width 占地宽度，必须为正
+     * @param height 占地高度，必须为正
+     * @return 若满足邻接规则返回 {@code true}
+     * @throws NullPointerException 若 {@code world} 或 {@code rules} 为 {@code null}
+     * @throws IllegalArgumentException 若宽或高不是正数
+     */
+    public static boolean hasPlacementAdjacency(
+            WorldView world,
+            Rules rules,
+            int playerId,
+            int originX,
+            int originY,
+            int width,
+            int height) {
+        Objects.requireNonNull(world, "world");
+        Objects.requireNonNull(rules, "rules");
+        requirePositiveFootprint(width, height);
+        if (playerId < 0 || playerId >= world.playerCount()) {
+            return false;
+        }
+        int[] entityIds = world.entityIds();
+        boolean hasStructure = false;
+        for (int i = 0; i < entityIds.length; i++) {
+            EntityView entity = world.entity(entityIds[i]);
+            if (!entity.isAlive() || entity.ownerId() != playerId) {
+                continue;
+            }
+            if (rules.unit(entity.typeId()).isStructure()) {
+                hasStructure = true;
+                if (orthogonallyAdjacent(
+                        originX,
+                        originY,
+                        width,
+                        height,
+                        entity.occupiedCellX(),
+                        entity.occupiedCellY(),
+                        entity.footprintWidth(),
+                        entity.footprintHeight())) {
+                    return true;
+                }
+            }
+        }
+        if (hasStructure) {
+            return false;
+        }
+        for (int i = 0; i < entityIds.length; i++) {
+            EntityView entity = world.entity(entityIds[i]);
+            if (!entity.isAlive() || entity.ownerId() != playerId) {
+                continue;
+            }
+            if (orthogonallyAdjacent(
+                    originX,
+                    originY,
+                    width,
+                    height,
+                    entity.occupiedCellX(),
+                    entity.occupiedCellY(),
+                    entity.footprintWidth(),
+                    entity.footprintHeight())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 基于只读 {@link WorldView} 判断玩家是否可以在指定位置放置某类型建筑（综合地形、占格与邻接校验）。
+     *
+     * @param world 世界快照，不得为 {@code null}
+     * @param rules 规则表，不得为 {@code null}
+     * @param playerId 玩家标识
+     * @param typeId 建筑类型标识
+     * @param originX 西北角 X
+     * @param originY 西北角 Y
+     * @return 若合法可放返回 {@code true}
+     * @throws NullPointerException 若 {@code world} 或 {@code rules} 为 {@code null}
+     */
+    public static boolean canPlaceStructure(
+            WorldView world, Rules rules, int playerId, int typeId, int originX, int originY) {
+        Objects.requireNonNull(world, "world");
+        Objects.requireNonNull(rules, "rules");
+        if (playerId < 0 || playerId >= world.playerCount() || !rules.hasUnit(typeId)) {
+            return false;
+        }
+        UnitRules unitRules = rules.unit(typeId);
+        if (!unitRules.isStructure()) {
+            return false;
+        }
+        int width = unitRules.footprintWidth();
+        int height = unitRules.footprintHeight();
+        return footprintClearAndBuildable(world.map(), originX, originY, width, height)
+                && hasPlacementAdjacency(world, rules, playerId, originX, originY, width, height);
     }
 
     /**

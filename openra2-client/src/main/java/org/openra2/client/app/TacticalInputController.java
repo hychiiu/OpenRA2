@@ -7,6 +7,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import org.openra2.client.scenario.PlayableScenario;
+import org.openra2.client.ui.SidebarState;
+import org.openra2.core.api.Command;
 import org.openra2.core.api.EntityView;
 import org.openra2.core.api.Rules;
 import org.openra2.core.api.WorldView;
@@ -16,6 +18,7 @@ import org.openra2.renderer.scene.CellPlacement;
 import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.IsoScenePicker;
 import org.openra2.sim.scenario.ScenarioCommands;
+import org.openra2.sim.world.BuildingPlacement;
 
 /**
  * 桌面实时战术输入控制器：把鼠标与键盘事件转译为本地选中、编队切换、镜头回中与确定性模拟指令。
@@ -54,7 +57,13 @@ public final class TacticalInputController {
         /** 常规点选、框选与上下文移动/攻击模式。 */
         NORMAL,
         /** 等待左键确认攻击或攻击移动目标的瞄准模式。 */
-        ATTACK_MOVE
+        ATTACK_MOVE,
+        /** 等待在地图左键确认放置已完成建筑的模式。 */
+        PLACE_BUILDING,
+        /** 等待左键点击己方建筑将其出售的模式。 */
+        SELL_MODE,
+        /** 等待左键点击己方受损建筑进行维修的模式。 */
+        REPAIR_MODE
     }
 
     /** HUD 回馈标记种类。 */
@@ -137,6 +146,7 @@ public final class TacticalInputController {
     private final PlayableScenario scenario;
     private final CameraController cameraController;
     private final SelectionManager selection;
+    private final SidebarState sidebarState;
     private final List<OrderMarker> orderMarkers = new ArrayList<>();
 
     private CommandMode commandMode = CommandMode.NORMAL;
@@ -161,7 +171,7 @@ public final class TacticalInputController {
     private float lastClickY;
 
     /**
-     * 构造战术输入控制器。
+     * 构造战术输入控制器（使用独立的默认侧边栏状态）。
      *
      * @param controlScheme 鼠标与命令操作方案，不得为 {@code null}
      * @param scenario 已装配场景，不得为 {@code null}
@@ -174,10 +184,30 @@ public final class TacticalInputController {
             PlayableScenario scenario,
             CameraController cameraController,
             SelectionManager selection) {
+        this(controlScheme, scenario, cameraController, selection, new SidebarState());
+    }
+
+    /**
+     * 构造并与侧边栏共享交互状态的战术输入控制器。
+     *
+     * @param controlScheme 鼠标与命令操作方案，不得为 {@code null}
+     * @param scenario 已装配场景，不得为 {@code null}
+     * @param cameraController 摄像机控制器，不得为 {@code null}
+     * @param selection 本地选集与编队管理器，不得为 {@code null}
+     * @param sidebarState 共享本地侧边栏状态，不得为 {@code null}
+     * @throws NullPointerException 若任一参数为 {@code null}
+     */
+    public TacticalInputController(
+            ControlScheme controlScheme,
+            PlayableScenario scenario,
+            CameraController cameraController,
+            SelectionManager selection,
+            SidebarState sidebarState) {
         this.controlScheme = Objects.requireNonNull(controlScheme, "controlScheme");
         this.scenario = Objects.requireNonNull(scenario, "scenario");
         this.cameraController = Objects.requireNonNull(cameraController, "cameraController");
         this.selection = Objects.requireNonNull(selection, "selection");
+        this.sidebarState = Objects.requireNonNull(sidebarState, "sidebarState");
     }
 
     /**
@@ -196,6 +226,45 @@ public final class TacticalInputController {
      */
     public SelectionManager selection() {
         return selection;
+    }
+
+    /**
+     * 返回与侧边栏共享的本地状态对象。
+     *
+     * @return 侧边栏状态，永不为 {@code null}
+     */
+    public SidebarState sidebarState() {
+        return sidebarState;
+    }
+
+    /**
+     * 返回当前等待在地图上放置的建筑类型标识；非放置模式时为 {@link Command#NO_TYPE}。
+     *
+     * @return 类型标识或 {@link Command#NO_TYPE}
+     */
+    public int placingTypeId() {
+        return sidebarState.placingTypeId();
+    }
+
+    /** 根据侧边栏当前修理、出售或建筑放置模式同步世界命令光标模式。 */
+    public void syncWithSidebar() {
+        if (sidebarState.isPlacing()) {
+            commandMode = CommandMode.PLACE_BUILDING;
+            leftPressed = false;
+            leftStartedInWorld = false;
+        } else if (sidebarState.isSellMode()) {
+            commandMode = CommandMode.SELL_MODE;
+            leftPressed = false;
+            leftStartedInWorld = false;
+        } else if (sidebarState.isRepairMode()) {
+            commandMode = CommandMode.REPAIR_MODE;
+            leftPressed = false;
+            leftStartedInWorld = false;
+        } else if (commandMode == CommandMode.PLACE_BUILDING
+                || commandMode == CommandMode.SELL_MODE
+                || commandMode == CommandMode.REPAIR_MODE) {
+            commandMode = CommandMode.NORMAL;
+        }
     }
 
     /**
@@ -219,10 +288,10 @@ public final class TacticalInputController {
     /**
      * 若左键正处于框选拖拽中且已超过阈值，返回当前规范化屏幕框选矩形。
      *
-     * @return 框选矩形；未框选时为空
+     * @return 框选矩形；未框选或处于交互命令模式时为空
      */
     public Optional<MarqueeRect> activeMarquee() {
-        if (!leftPressed || !leftStartedInWorld) {
+        if (commandMode != CommandMode.NORMAL || !leftPressed || !leftStartedInWorld) {
             return Optional.empty();
         }
         if (!exceedsDragThreshold(leftPressX, leftPressY, leftCurrentX, leftCurrentY)) {
@@ -345,7 +414,7 @@ public final class TacticalInputController {
     /** 处理鼠标移动：更新拖拽框选终点与右键平移判定位移。 */
     private boolean handleMouseMove(
             WindowInputEvent.MouseMove move, int worldViewportWidth, int viewportHeight) {
-        if (leftPressed && leftStartedInWorld) {
+        if (leftPressed && leftStartedInWorld && commandMode == CommandMode.NORMAL) {
             this.leftCurrentX = clamp(move.x(), 0.0f, Math.max(0.0f, worldViewportWidth - 1.0f));
             this.leftCurrentY = clamp(move.y(), 0.0f, Math.max(0.0f, viewportHeight - 1.0f));
         }
@@ -393,7 +462,7 @@ public final class TacticalInputController {
         return false;
     }
 
-    /** 处理鼠标左键：框选、点选、双击同类与左键确认攻击移动/经典左键指令。 */
+    /** 处理鼠标左键：放置建筑、出售/维修目标、框选、点选、双击同类与左键确认攻击移动/经典左键指令。 */
     private boolean handleLeftButton(
             WindowInputEvent.MouseButton button,
             WorldView previous,
@@ -433,9 +502,8 @@ public final class TacticalInputController {
 
         Camera camera = cameraController.camera();
         CellTerrainAppearance terrain = scenario.terrainAppearance();
-        if (wasDrag) {
+        if (wasDrag && commandMode == CommandMode.NORMAL) {
             lastClickedEntityId = InputContext.NO_TARGET;
-            commandMode = CommandMode.NORMAL;
             List<IsoScenePicker.EntityScreenBounds> projected =
                     IsoScenePicker.projectEntities(
                             previous,
@@ -459,7 +527,32 @@ public final class TacticalInputController {
         }
 
         int localPlayerId = scenario.localPlayerId();
-        List<Integer> owned = selection.selectedOwnedIds(current, localPlayerId);
+        if (commandMode == CommandMode.PLACE_BUILDING) {
+            int typeId = sidebarState.placingTypeId();
+            Optional<IsoScenePicker.PickedCell> pickedCell =
+                    IsoScenePicker.pickCell(camera, current.map(), terrain, button.x(), button.y());
+            if (typeId != Command.NO_TYPE
+                    && pickedCell.isPresent()
+                    && BuildingPlacement.canPlaceStructure(
+                            current,
+                            scenario.rules(),
+                            localPlayerId,
+                            typeId,
+                            pickedCell.get().cellX(),
+                            pickedCell.get().cellY())) {
+                int originX = pickedCell.get().cellX();
+                int originY = pickedCell.get().cellY();
+                commandSink.submit(
+                        tick ->
+                                ScenarioCommands.place(
+                                        tick, localPlayerId, typeId, originX, originY));
+                recordMarkerOnCell(OrderMarkerKind.MOVE, pickedCell.get(), nowNanos);
+                sidebarState.clearActionModes();
+                commandMode = CommandMode.NORMAL;
+            }
+            return true;
+        }
+
         OptionalInt hit =
                 IsoScenePicker.pickEntity(
                         previous,
@@ -472,6 +565,40 @@ public final class TacticalInputController {
                         button.x(),
                         button.y());
 
+        if (commandMode == CommandMode.SELL_MODE) {
+            if (hit.isPresent()) {
+                EntityView target = current.entity(hit.getAsInt());
+                if (target.isAlive()
+                        && target.ownerId() == localPlayerId
+                        && scenario.rules().hasUnit(target.typeId())
+                        && scenario.rules().unit(target.typeId()).isStructure()) {
+                    int targetId = target.id();
+                    commandSink.submit(
+                            tick -> ScenarioCommands.sell(tick, localPlayerId, targetId));
+                    recordMarkerOnEntity(OrderMarkerKind.STOP, target, nowNanos);
+                }
+            }
+            return true;
+        }
+
+        if (commandMode == CommandMode.REPAIR_MODE) {
+            if (hit.isPresent()) {
+                EntityView target = current.entity(hit.getAsInt());
+                if (target.isAlive()
+                        && target.ownerId() == localPlayerId
+                        && scenario.rules().hasUnit(target.typeId())
+                        && scenario.rules().unit(target.typeId()).isStructure()
+                        && target.health() < target.maxHealth()) {
+                    int targetId = target.id();
+                    commandSink.submit(
+                            tick -> ScenarioCommands.repair(tick, localPlayerId, targetId));
+                    recordMarkerOnEntity(OrderMarkerKind.GUARD, target, nowNanos);
+                }
+            }
+            return true;
+        }
+
+        List<Integer> owned = selection.selectedOwnedIds(current, localPlayerId);
         if (commandMode == CommandMode.ATTACK_MOVE) {
             commandMode = CommandMode.NORMAL;
             lastClickedEntityId = InputContext.NO_TARGET;
@@ -690,8 +817,9 @@ public final class TacticalInputController {
         if (finalDistSq >= DRAG_THRESHOLD_PX * DRAG_THRESHOLD_PX) {
             return true;
         }
-        if (commandMode != CommandMode.NORMAL) {
+        if (commandMode != CommandMode.NORMAL || sidebarState.hasActionMode()) {
             commandMode = CommandMode.NORMAL;
+            sidebarState.clearActionModes();
             return true;
         }
         if (controlScheme == ControlScheme.CLASSIC) {
@@ -774,6 +902,7 @@ public final class TacticalInputController {
         List<Integer> owned = selection.selectedOwnedIds(current, localPlayerId);
         if (code == KeyCodes.A) {
             if (!owned.isEmpty()) {
+                sidebarState.clearActionModes();
                 commandMode = CommandMode.ATTACK_MOVE;
                 return true;
             }
@@ -827,8 +956,9 @@ public final class TacticalInputController {
             return true;
         }
         if (code == KeyCodes.ESCAPE) {
-            if (commandMode != CommandMode.NORMAL) {
+            if (commandMode != CommandMode.NORMAL || sidebarState.hasActionMode()) {
                 commandMode = CommandMode.NORMAL;
+                sidebarState.clearActionModes();
                 return true;
             }
             if (!selection.isEmpty()) {

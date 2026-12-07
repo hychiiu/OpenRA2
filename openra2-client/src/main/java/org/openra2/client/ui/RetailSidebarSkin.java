@@ -8,6 +8,7 @@ import java.util.Optional;
 import org.openra2.assets.fnt.FntFile;
 import org.openra2.assets.fnt.FntGlyph;
 import org.openra2.core.api.AssetId;
+import org.openra2.core.api.Rules;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.SpriteDraw;
 
@@ -37,19 +38,27 @@ public final class RetailSidebarSkin implements SidebarSkin {
     private static final int OPTIONS_X = 83;
     private static final int RADAR_Y = 48;
     private static final int REPAIR_X = 20;
+    private static final int REPAIR_WIDTH = 56;
     private static final int SELL_X = 84;
+    private static final int SELL_WIDTH = 56;
     private static final int MIDDLE_BUTTON_Y = 8;
+    private static final int MIDDLE_BUTTON_HEIGHT = 26;
     private static final int TABS_X = 26;
     private static final int TABS_Y = 39;
     private static final int TAB_STEP = 29;
+    private static final int TAB_HEIGHT = 26;
     private static final int CELL_X = 22;
     private static final int CELL_Y = 1;
+    private static final int CAMEO_WIDTH = 60;
+    private static final int CAMEO_HEIGHT = 48;
     private static final int COLUMN_WIDTH = 63;
     private static final int ROW_HEIGHT = 50;
     private static final int FOOTER = 33;
     private static final int SCROLL_Y_OFFSET = 7;
     private static final int SCROLL_DOWN_X = 39;
     private static final int SCROLL_UP_X = 85;
+    private static final int SCROLL_WIDTH = 40;
+    private static final int SCROLL_HEIGHT = 22;
     private static final int POWER_X = 5;
     private static final int POWER_STEP = 3;
     private static final int COLUMNS = 2;
@@ -116,8 +125,20 @@ public final class RetailSidebarSkin implements SidebarSkin {
 
     @Override
     public void paint(DrawPlan.Builder builder, int left, int height, SidebarSnapshot snapshot) {
+        paint(builder, left, height, snapshot, new SidebarState(), null);
+    }
+
+    @Override
+    public void paint(
+            DrawPlan.Builder builder,
+            int left,
+            int height,
+            SidebarSnapshot snapshot,
+            SidebarState state,
+            Rules rules) {
         Objects.requireNonNull(builder, "builder");
         Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(state, "state");
         int z = UI_Z;
         add(
                 builder,
@@ -178,6 +199,9 @@ public final class RetailSidebarSkin implements SidebarSkin {
                 BODY_Y + MIDDLE_BUTTON_Y,
                 z + 1,
                 RetailUiAssets.SIDEBAR_PALETTE_ID);
+        if (state.isRepairMode()) {
+            paintLabel(builder, left + REPAIR_X + 6, BODY_Y + MIDDLE_BUTTON_Y + 4, "ON", z + 2);
+        }
         addOptional(
                 builder,
                 RetailUiAssets.SELL_ID,
@@ -186,8 +210,96 @@ public final class RetailSidebarSkin implements SidebarSkin {
                 BODY_Y + MIDDLE_BUTTON_Y,
                 z + 1,
                 RetailUiAssets.SIDEBAR_PALETTE_ID);
-        paintTabs(builder, left, z + 1);
-        paintCameoGrid(builder, left, height, snapshot, z + 1);
+        if (state.isSellMode()) {
+            paintLabel(builder, left + SELL_X + 6, BODY_Y + MIDDLE_BUTTON_Y + 4, "ON", z + 2);
+        }
+        paintTabs(builder, left, state.activeTab().index(), z + 1);
+        paintCameoGrid(builder, left, height, snapshot, state, rules, z + 1);
+    }
+
+    @Override
+    public Optional<SidebarHit> hitTest(
+            int left,
+            int height,
+            SidebarSnapshot snapshot,
+            SidebarState state,
+            Rules rules,
+            float screenX,
+            float screenY) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(state, "state");
+        if (screenX < left || screenX >= left + width() || screenY < 0 || screenY >= height) {
+            return Optional.empty();
+        }
+        if (inRect(
+                screenX,
+                screenY,
+                left + REPAIR_X,
+                BODY_Y + MIDDLE_BUTTON_Y,
+                REPAIR_WIDTH,
+                MIDDLE_BUTTON_HEIGHT)) {
+            return Optional.of(new SidebarHit.RepairButton());
+        }
+        if (inRect(
+                screenX,
+                screenY,
+                left + SELL_X,
+                BODY_Y + MIDDLE_BUTTON_Y,
+                SELL_WIDTH,
+                MIDDLE_BUTTON_HEIGHT)) {
+            return Optional.of(new SidebarHit.SellButton());
+        }
+        for (int i = 0; i < SidebarTab.values().length; i++) {
+            int tabX = left + TABS_X + i * TAB_STEP;
+            if (inRect(screenX, screenY, tabX, BODY_Y + TABS_Y, TAB_STEP, TAB_HEIGHT)) {
+                return Optional.of(new SidebarHit.Tab(SidebarTab.fromIndex(i)));
+            }
+        }
+        int rows = cameoRows(height);
+        int gridBottom = CAMEOS_Y + rows * ROW_HEIGHT;
+        if (inRect(
+                screenX,
+                screenY,
+                left + SCROLL_DOWN_X,
+                gridBottom + SCROLL_Y_OFFSET,
+                SCROLL_WIDTH,
+                SCROLL_HEIGHT)) {
+            return Optional.of(new SidebarHit.ScrollDown());
+        }
+        if (inRect(
+                screenX,
+                screenY,
+                left + SCROLL_UP_X,
+                gridBottom + SCROLL_Y_OFFSET,
+                SCROLL_WIDTH,
+                SCROLL_HEIGHT)) {
+            return Optional.of(new SidebarHit.ScrollUp());
+        }
+        List<VisibleCameo> visible = scrolledCameos(height, snapshot, state, rules);
+        for (int i = 0; i < visible.size(); i++) {
+            int col = i % COLUMNS;
+            int row = i / COLUMNS;
+            int x = left + CELL_X + col * COLUMN_WIDTH;
+            int y = CAMEOS_Y + CELL_Y + row * ROW_HEIGHT;
+            if (inRect(screenX, screenY, x, y, CAMEO_WIDTH, CAMEO_HEIGHT)) {
+                return Optional.of(new SidebarHit.Cameo(visible.get(i).typeId()));
+            }
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public int maxScrollRow(int height, SidebarSnapshot snapshot, SidebarState state, Rules rules) {
+        Objects.requireNonNull(snapshot, "snapshot");
+        Objects.requireNonNull(state, "state");
+        int rows = cameoRows(height);
+        if (rows <= 0) {
+            return 0;
+        }
+        List<VisibleCameo> all = allCameos(snapshot, state, rules);
+        int totalRows = (all.size() + COLUMNS - 1) / COLUMNS;
+        int maxScroll = totalRows - rows;
+        return maxScroll > 0 ? maxScroll : 0;
     }
 
     @Override
@@ -233,13 +345,14 @@ public final class RetailSidebarSkin implements SidebarSkin {
     }
 
     /**
-     * 在中段面板上绘制四个页签，默认点亮建筑页。
+     * 在中段面板上绘制四个页签，并高亮当前激活页签。
      *
      * @param builder 构建器
      * @param left 侧边栏左缘
+     * @param activeIndex 当前激活页签下标
      * @param z 深度
      */
-    private void paintTabs(DrawPlan.Builder builder, int left, int z) {
+    private void paintTabs(DrawPlan.Builder builder, int left, int activeIndex, int z) {
         int x = left + TABS_X;
         int y = BODY_Y + TABS_Y;
         AssetId[] tabs =
@@ -250,7 +363,7 @@ public final class RetailSidebarSkin implements SidebarSkin {
                     RetailUiAssets.TAB03_ID
                 };
         for (int i = 0; i < tabs.length; i++) {
-            int frame = i == 0 ? TAB_FRAME_ACTIVE : TAB_FRAME_IDLE;
+            int frame = i == activeIndex ? TAB_FRAME_ACTIVE : TAB_FRAME_IDLE;
             addOptional(
                     builder,
                     tabs[i],
@@ -314,26 +427,26 @@ public final class RetailSidebarSkin implements SidebarSkin {
     }
 
     /**
-     * 铺设图标行底板、收口铬件、滚动按钮、电力格与生产图标，并在进行中的任务上叠画时钟。
+     * 铺设图标行底板、收口铬件、滚动按钮、电力格与按当前页签和滚动偏移裁剪后的生产图标，并在进行中的任务上叠画时钟。
      *
      * @param builder 构建器
      * @param left 侧边栏左缘
      * @param height 画面高度
      * @param snapshot 状态
+     * @param state 本地侧边栏状态
+     * @param rules 可选规则表
      * @param z 深度
      */
     private void paintCameoGrid(
-            DrawPlan.Builder builder, int left, int height, SidebarSnapshot snapshot, int z) {
-        int available = height - CAMEOS_Y - FOOTER;
-        int rows = available / ROW_HEIGHT;
-        if (rows < 0) {
-            rows = 0;
-        }
-        List<VisibleCameo> icons = visibleCameos(snapshot);
-        int limit = rows * COLUMNS;
-        if (icons.size() > limit) {
-            icons = icons.subList(0, limit);
-        }
+            DrawPlan.Builder builder,
+            int left,
+            int height,
+            SidebarSnapshot snapshot,
+            SidebarState state,
+            Rules rules,
+            int z) {
+        int rows = cameoRows(height);
+        List<VisibleCameo> icons = scrolledCameos(height, snapshot, state, rules);
         int usedRows = (icons.size() + COLUMNS - 1) / COLUMNS;
         for (int row = 0; row < rows; row++) {
             AssetId rowArt =
@@ -402,6 +515,11 @@ public final class RetailSidebarSkin implements SidebarSkin {
             int y = CAMEOS_Y + CELL_Y + row * ROW_HEIGHT;
             add(builder, icon.sprite(), 0, x, y, z + 4, RetailUiAssets.CAMEO_PALETTE_ID);
             paintClock(builder, x, y, icon.typeId(), icon.remainingTicks(), z + 5);
+            if (state.placingTypeId() == icon.typeId()) {
+                paintLabel(builder, x + 4, y + 4, "PLACE", z + 6);
+            } else if (snapshot.readyTypeIds().contains(icon.typeId())) {
+                paintLabel(builder, x + 4, y + 4, "READY", z + 6);
+            }
         }
     }
 
@@ -496,6 +614,90 @@ public final class RetailSidebarSkin implements SidebarSkin {
                     z,
                     RetailUiAssets.SIDEBAR_PALETTE_ID);
         }
+    }
+
+    /** 计算当前窗口高度下侧边栏可容纳生产图标的行数。 */
+    private static int cameoRows(int height) {
+        int available = height - CAMEOS_Y - FOOTER;
+        int rows = available / ROW_HEIGHT;
+        return rows < 0 ? 0 : rows;
+    }
+
+    /** 根据滚动行偏移裁出当前页签可见区域内的图标切片。 */
+    private List<VisibleCameo> scrolledCameos(
+            int height, SidebarSnapshot snapshot, SidebarState state, Rules rules) {
+        int rows = cameoRows(height);
+        if (rows <= 0) {
+            return List.of();
+        }
+        List<VisibleCameo> all = allCameos(snapshot, state, rules);
+        int totalRows = (all.size() + COLUMNS - 1) / COLUMNS;
+        int maxScroll = totalRows - rows;
+        if (maxScroll < 0) {
+            maxScroll = 0;
+        }
+        int startRow = state.scrollRow();
+        if (startRow < 0) {
+            startRow = 0;
+        }
+        if (startRow > maxScroll) {
+            startRow = maxScroll;
+        }
+        int startIndex = startRow * COLUMNS;
+        if (startIndex >= all.size()) {
+            return List.of();
+        }
+        int endIndex = startIndex + rows * COLUMNS;
+        if (endIndex > all.size()) {
+            endIndex = all.size();
+        }
+        return all.subList(startIndex, endIndex);
+    }
+
+    /** 收集指定状态与可选规则下的全部候选图标：带规则时按当前页签筛选，无规则时退回快照可见序列。 */
+    private List<VisibleCameo> allCameos(
+            SidebarSnapshot snapshot, SidebarState state, Rules rules) {
+        if (rules == null) {
+            return visibleCameos(snapshot);
+        }
+        List<VisibleCameo> icons = new ArrayList<>();
+        int[] unitIds = rules.unitTypeIds();
+        SidebarTab activeTab = state.activeTab();
+        for (int i = 0; i < unitIds.length; i++) {
+            int typeId = unitIds[i];
+            org.openra2.core.api.UnitRules unitRules = rules.unit(typeId);
+            if (SidebarTab.classify(unitRules) != activeTab) {
+                continue;
+            }
+            if (unitRules.cost() <= 0 && !isQueuedOrReady(snapshot, typeId)) {
+                continue;
+            }
+            AssetId cameo = snapshot.cameoFor(typeId).orElse(cameosByType.get(typeId));
+            if (cameo == null) {
+                continue;
+            }
+            icons.add(new VisibleCameo(typeId, cameo, remainingTicksFor(snapshot, typeId)));
+        }
+        return icons;
+    }
+
+    /** 判断某类型是否正处于生产队列或已完成待放置队列中。 */
+    private static boolean isQueuedOrReady(SidebarSnapshot snapshot, int typeId) {
+        if (snapshot.readyTypeIds().contains(typeId)) {
+            return true;
+        }
+        List<SidebarSnapshot.QueueItem> queue = snapshot.queue();
+        for (int i = 0; i < queue.size(); i++) {
+            if (queue.get(i).typeId() == typeId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 判断屏幕坐标是否在指定半开矩形框内。 */
+    private static boolean inRect(float x, float y, int left, int top, int width, int height) {
+        return x >= left && x < left + width && y >= top && y < top + height;
     }
 
     /**

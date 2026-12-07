@@ -8,6 +8,8 @@ import org.openra2.client.audio.AudioEngine;
 import org.openra2.client.audio.OpenAlAudioEngine;
 import org.openra2.client.audio.RecordingAudioEngine;
 import org.openra2.client.scenario.PlayableScenario;
+import org.openra2.client.ui.SidebarController;
+import org.openra2.client.ui.SidebarState;
 import org.openra2.client.ui.SnapshotUserInterface;
 import org.openra2.client.ui.TacticalHudOverlay;
 import org.openra2.core.api.WorldView;
@@ -26,8 +28,8 @@ import org.openra2.renderer.scene.WorldViewIsoScene;
  * 基于 GLFW + 持久化零回读 Vulkan 双通道渲染器与独立 30Hz 模拟线程的实时桌面客户端主循环应用。
  *
  * <p>逻辑在后台 {@link RealtimeGameSession} 以固定 30Hz 推进，主线程只读三缓冲平滑插值快照、驱动 {@link
- * CameraController}、{@link TacticalInputController}、世界战术 HUD 与右侧 {@link SnapshotUserInterface}，并通过
- * {@link OverlayRenderPass} 在同一帧提交裁剪世界与 1:1 界面叠加层。
+ * CameraController}、{@link SidebarController}、{@link TacticalInputController}、世界战术 HUD 与右侧 {@link
+ * SnapshotUserInterface}，并通过 {@link OverlayRenderPass} 在同一帧提交裁剪世界与 1:1 界面叠加层。
  */
 public final class DesktopGameApplication implements GameApplication {
 
@@ -40,7 +42,9 @@ public final class DesktopGameApplication implements GameApplication {
     private final RealtimeGameSession session;
     private final GlfwGameWindow window;
     private final CameraController cameraController;
+    private final SidebarState sidebarState;
     private final SnapshotUserInterface userInterface;
+    private final SidebarController sidebarController;
     private final TacticalInputController tacticalInput;
     private final TacticalHudOverlay tacticalHud;
 
@@ -71,6 +75,7 @@ public final class DesktopGameApplication implements GameApplication {
         this.cameraController.setWorldBounds(measureWorldBounds(initialView, scenario));
         this.cameraController.lookAt(
                 scenario.focusWorldX(), scenario.focusWorldY(), scenario.focusElevation());
+        this.sidebarState = new SidebarState();
         this.userInterface =
                 new SnapshotUserInterface(
                         options.width(),
@@ -78,13 +83,17 @@ public final class DesktopGameApplication implements GameApplication {
                         scenario.localPlayerId(),
                         InputContext.NO_TARGET,
                         scenario.sidebarSkin(),
-                        scenario.cameosByType());
+                        scenario.cameosByType(),
+                        scenario.rules(),
+                        this.sidebarState);
+        this.sidebarController = new SidebarController(this.userInterface);
         this.tacticalInput =
                 new TacticalInputController(
                         options.controlScheme(),
                         scenario,
                         this.cameraController,
-                        new SelectionManager());
+                        new SelectionManager(),
+                        this.sidebarState);
         this.tacticalHud = new TacticalHudOverlay();
         this.window = GlfwGameWindow.open(scenario.title(), options.width(), options.height());
     }
@@ -154,17 +163,24 @@ public final class DesktopGameApplication implements GameApplication {
 
             RealtimeGameSession.RenderFrameState frameState = session.sampleRenderState(now);
             tacticalInput.selection().pruneDead(frameState.current());
+            sidebarState.syncWithSnapshot(frameState.current(), scenario.localPlayerId());
+            tacticalInput.syncWithSidebar();
             List<WindowInputEvent> inputEvents = window.drainInputEvents();
             for (int i = 0; i < inputEvents.size(); i++) {
-                tacticalInput.handle(
-                        inputEvents.get(i),
-                        frameState.previous(),
-                        frameState.current(),
-                        frameState.alpha(),
-                        worldViewportWidth,
-                        windowHeight,
-                        now,
-                        session::submitCommand);
+                WindowInputEvent event = inputEvents.get(i);
+                if (!sidebarController.handle(
+                        event, frameState.current(), session::submitCommand)) {
+                    tacticalInput.handle(
+                            event,
+                            frameState.previous(),
+                            frameState.current(),
+                            frameState.alpha(),
+                            worldViewportWidth,
+                            windowHeight,
+                            now,
+                            session::submitCommand);
+                }
+                tacticalInput.syncWithSidebar();
             }
             tacticalInput.updateHover(
                     frameState.previous(),

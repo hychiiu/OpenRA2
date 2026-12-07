@@ -10,6 +10,9 @@ import org.openra2.core.api.CommandType;
  */
 public final class ScenarioCommands {
 
+    /** 维修己方受损建筑的技能类型标识。 */
+    public static final int ABILITY_REPAIR = 1;
+
     /** 禁止实例化。 */
     private ScenarioCommands() {}
 
@@ -269,6 +272,31 @@ public final class ScenarioCommands {
                 Command.NO_CELL,
                 Command.NO_CELL,
                 Command.NO_TYPE,
+                0);
+    }
+
+    /**
+     * 构造一条维修指定己方受损建筑的指令。
+     *
+     * @param tick 目标逻辑帧号，必须非负
+     * @param playerId 玩家标识，必须非负
+     * @param entityId 目标建筑实体标识，必须非负
+     * @return 指令，永不为 {@code null}
+     * @throws IllegalArgumentException 若帧号、玩家或实体标识为负
+     */
+    public static Command repair(int tick, int playerId, int entityId) {
+        if (entityId < 0) {
+            throw new IllegalArgumentException("实体标识必须非负: " + entityId);
+        }
+        return new Command(
+                tick,
+                playerId,
+                CommandType.ABILITY,
+                entityId,
+                Command.NO_TARGET,
+                Command.NO_CELL,
+                Command.NO_CELL,
+                ABILITY_REPAIR,
                 0);
     }
 }

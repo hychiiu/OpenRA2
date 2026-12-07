@@ -42,10 +42,19 @@ final class RetailMapObjectAssembler {
     private RetailMapObjectAssembler() {}
 
     /**
+     * 地图上识别到的可采集矿石所在矩形网格坐标。
+     *
+     * @param cellX 矩形单元格 X
+     * @param cellY 矩形单元格 Y
+     */
+    record OreCell(int cellX, int cellY) {}
+
+    /**
      * 地图物件与精灵加载汇总结果。
      *
      * @param sprites 生成的地图物件精灵放置列表，永不为 {@code null}
      * @param loadedNames 本次加载注册的精灵与体素缓存资产名称列表，永不为 {@code null}
+     * @param oreCells 从 {@code [OverlayPack]} 识别出的矿区矩形网格坐标，永不为 {@code null}
      * @param overlayCells 成功解析并放置的覆盖层单元格数量
      * @param terrainObjects 解析放置的地形物件数量
      * @param shadows 同步生成的独立阴影精灵实例数量
@@ -54,6 +63,7 @@ final class RetailMapObjectAssembler {
     record ObjectAssemblyResult(
             List<SpritePlacement> sprites,
             List<String> loadedNames,
+            List<OreCell> oreCells,
             int overlayCells,
             int terrainObjects,
             int shadows,
@@ -87,6 +97,7 @@ final class RetailMapObjectAssembler {
         Map<String, ShpFile> sprites = new HashMap<>();
         LinkedHashSet<String> loadedNames = new LinkedHashSet<>();
         List<SpritePlacement> placements = new ArrayList<>();
+        List<OreCell> oreCells = new ArrayList<>();
         int overlayCells = 0;
         int skipped = 0;
         Optional<RetailMapSpec.NumberedChunks> overlaySection = document.overlayPack();
@@ -125,6 +136,13 @@ final class RetailMapObjectAssembler {
                         frame = 0;
                     }
                     boolean tiberium = rules.isTiberiumOverlay(type, typeName);
+                    if (tiberium) {
+                        RetailIsoCoords.toRect(rx, ry, document.size())
+                                .ifPresent(
+                                        cell ->
+                                                oreCells.add(
+                                                        new OreCell(cell.cellX(), cell.cellY())));
+                    }
                     int rampType =
                             tiberium ? slopeTypeAt(grid, templates, document.size(), rx, ry) : 0;
                     String imageName =
@@ -312,6 +330,7 @@ final class RetailMapObjectAssembler {
         return new ObjectAssemblyResult(
                 List.copyOf(placements),
                 List.copyOf(loadedNames),
+                List.copyOf(oreCells),
                 overlayCells,
                 terrainObjects,
                 shadows,

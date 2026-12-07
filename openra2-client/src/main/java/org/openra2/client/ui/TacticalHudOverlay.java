@@ -2,21 +2,30 @@ package org.openra2.client.ui;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import org.openra2.client.app.TacticalInputController;
 import org.openra2.client.scenario.PlayableScenario;
 import org.openra2.core.api.AssetId;
+import org.openra2.core.api.Command;
+import org.openra2.core.api.MissionStatus;
+import org.openra2.core.api.MissionView;
+import org.openra2.core.api.Rules;
+import org.openra2.core.api.UnitRules;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
 import org.openra2.renderer.api.ScreenPoint;
 import org.openra2.renderer.api.SpriteDraw;
+import org.openra2.renderer.scene.CellPlacement;
+import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.IsoScenePicker;
+import org.openra2.sim.world.BuildingPlacement;
 
 /**
  * 在主渲染线程无缩放叠加通道（{@link org.openra2.renderer.scene.OverlayRenderPass}）中绘制战术世界 HUD。
  *
- * <p>绘制项包括：选中角标（友方白色、敌方红色）、悬停微标、分档彩色生命条、拖拽框选矩形、地面/目标指令回馈标记与攻击移动瞄准准星。所有几何均按世界视口边界严格裁剪且深度 {@link
- * #HUD_Z} 低于右侧边栏（{@code 10_000}），绝不遮挡或污染侧边栏像素。
+ * <p>绘制项包括：选中角标（友方白色、敌方红色）、悬停微标、分档彩色生命条、拖拽框选矩形、地面/目标指令回馈标记、建筑放置占地网格实时预览、攻击移动/修理/出售准星以及胜负横幅。所有几何均按世界视口边界严格裁剪且深度
+ * {@link #HUD_Z} 低于右侧边栏（{@code 10_000}），绝不遮挡或污染侧边栏像素。
  */
 public final class TacticalHudOverlay {
 
@@ -24,9 +33,11 @@ public final class TacticalHudOverlay {
     public static final int HUD_Z = 9_000;
 
     private static final int HEALTH_BAR_Z = HUD_Z + 20;
+    private static final int PREVIEW_Z = HUD_Z + 30;
     private static final int MARQUEE_Z = HUD_Z + 50;
     private static final int MARKER_Z = HUD_Z + 80;
     private static final int CURSOR_Z = HUD_Z + 120;
+    private static final int BANNER_Z = HUD_Z + 150;
 
     /** 构造战术 HUD 叠加层渲染器。 */
     public TacticalHudOverlay() {}
@@ -125,19 +136,288 @@ public final class TacticalHudOverlay {
                     builder, markers.get(i), camera, nowNanos, worldViewportWidth, viewportHeight);
         }
 
-        if (input.commandMode() == TacticalInputController.CommandMode.ATTACK_MOVE
-                && cursorInside
-                && cursorX >= 0.0f
-                && cursorX < worldViewportWidth
-                && cursorY >= 0.0f
-                && cursorY < viewportHeight) {
-            drawAttackMoveCrosshair(
-                    builder,
-                    Math.round(cursorX),
-                    Math.round(cursorY),
-                    worldViewportWidth,
-                    viewportHeight);
+        boolean cursorInWorld =
+                cursorInside
+                        && cursorX >= 0.0f
+                        && cursorX < worldViewportWidth
+                        && cursorY >= 0.0f
+                        && cursorY < viewportHeight;
+        if (cursorInWorld) {
+            TacticalInputController.CommandMode mode = input.commandMode();
+            if (mode == TacticalInputController.CommandMode.ATTACK_MOVE) {
+                drawCrosshair(
+                        builder,
+                        Math.round(cursorX),
+                        Math.round(cursorY),
+                        HudOverlayAssets.FRAME_AMBER,
+                        HudOverlayAssets.FRAME_RED,
+                        worldViewportWidth,
+                        viewportHeight);
+            } else if (mode == TacticalInputController.CommandMode.SELL_MODE) {
+                drawCrosshair(
+                        builder,
+                        Math.round(cursorX),
+                        Math.round(cursorY),
+                        HudOverlayAssets.FRAME_YELLOW,
+                        HudOverlayAssets.FRAME_AMBER,
+                        worldViewportWidth,
+                        viewportHeight);
+            } else if (mode == TacticalInputController.CommandMode.REPAIR_MODE) {
+                drawCrosshair(
+                        builder,
+                        Math.round(cursorX),
+                        Math.round(cursorY),
+                        HudOverlayAssets.FRAME_SKY,
+                        HudOverlayAssets.FRAME_GREEN,
+                        worldViewportWidth,
+                        viewportHeight);
+            } else if (mode == TacticalInputController.CommandMode.PLACE_BUILDING) {
+                int typeId = input.placingTypeId();
+                if (typeId != Command.NO_TYPE && scenario.rules().hasUnit(typeId)) {
+                    Optional<IsoScenePicker.PickedCell> picked =
+                            IsoScenePicker.pickCell(
+                                    camera,
+                                    current.map(),
+                                    scenario.terrainAppearance(),
+                                    cursorX,
+                                    cursorY);
+                    picked.ifPresent(
+                            cell ->
+                                    drawPlacementPreview(
+                                            builder,
+                                            current,
+                                            scenario.rules(),
+                                            localPlayerId,
+                                            typeId,
+                                            cell.cellX(),
+                                            cell.cellY(),
+                                            camera,
+                                            scenario.terrainAppearance(),
+                                            worldViewportWidth,
+                                            viewportHeight));
+                }
+            }
         }
+
+        drawMissionBanner(builder, current.mission(), worldViewportWidth, viewportHeight);
+    }
+
+    /** 在等距地面绘制建筑占地实时放置预览菱形网格（绿色合法，红色阻挡/不邻接）。 */
+    private static void drawPlacementPreview(
+            DrawPlan.Builder builder,
+            WorldView world,
+            Rules rules,
+            int playerId,
+            int typeId,
+            int originX,
+            int originY,
+            Camera camera,
+            CellTerrainAppearance terrain,
+            int maxWidth,
+            int maxHeight) {
+        UnitRules unitRules = rules.unit(typeId);
+        if (!unitRules.isStructure()) {
+            return;
+        }
+        int width = unitRules.footprintWidth();
+        int height = unitRules.footprintHeight();
+        boolean adjacent =
+                BuildingPlacement.hasPlacementAdjacency(
+                        world, rules, playerId, originX, originY, width, height);
+        float halfW = Math.max(6.0f, camera.tileWidth() * 0.5f * camera.zoom());
+        float halfH = Math.max(3.0f, camera.tileHeight() * 0.5f * camera.zoom());
+        for (int dy = 0; dy < height; dy++) {
+            for (int dx = 0; dx < width; dx++) {
+                int cx = originX + dx;
+                int cy = originY + dy;
+                boolean cellOk = adjacent && BuildingPlacement.isCellBuildable(world.map(), cx, cy);
+                int frame = cellOk ? HudOverlayAssets.FRAME_GREEN : HudOverlayAssets.FRAME_RED;
+                float wx = terrain == null ? cx : terrain.displayX(cx, cy);
+                float wy = terrain == null ? cy : terrain.displayY(cx, cy);
+                int elev =
+                        (terrain == null || !world.map().inBounds(cx, cy))
+                                ? 0
+                                : terrain.placement(cx, cy).map(CellPlacement::elevation).orElse(0);
+                ScreenPoint center = camera.worldToScreen(wx + 0.5f, wy + 0.5f, elev);
+                drawIsoDiamond(
+                        builder, center.x(), center.y(), halfW, halfH, frame, maxWidth, maxHeight);
+            }
+        }
+    }
+
+    /** 绘制单个等距菱形边框及中心锚点。 */
+    private static void drawIsoDiamond(
+            DrawPlan.Builder builder,
+            float cx,
+            float cy,
+            float halfW,
+            float halfH,
+            int frame,
+            int maxWidth,
+            int maxHeight) {
+        int topX = Math.round(cx);
+        int topY = Math.round(cy - halfH);
+        int rightX = Math.round(cx + halfW);
+        int rightY = Math.round(cy);
+        int bottomX = Math.round(cx);
+        int bottomY = Math.round(cy + halfH);
+        int leftX = Math.round(cx - halfW);
+        int leftY = Math.round(cy);
+        drawSegment(builder, topX, topY, rightX, rightY, frame, PREVIEW_Z, maxWidth, maxHeight);
+        drawSegment(
+                builder, rightX, rightY, bottomX, bottomY, frame, PREVIEW_Z, maxWidth, maxHeight);
+        drawSegment(builder, bottomX, bottomY, leftX, leftY, frame, PREVIEW_Z, maxWidth, maxHeight);
+        drawSegment(builder, leftX, leftY, topX, topY, frame, PREVIEW_Z, maxWidth, maxHeight);
+        fillClippedRect(
+                builder, topX - 1, rightY - 1, 3, 3, frame, PREVIEW_Z + 1, maxWidth, maxHeight);
+    }
+
+    /** 用 Bresenham/线性步进在像素坐标间画 2×2 连续短线段。 */
+    private static void drawSegment(
+            DrawPlan.Builder builder,
+            int x0,
+            int y0,
+            int x1,
+            int y1,
+            int frame,
+            int z,
+            int maxWidth,
+            int maxHeight) {
+        int steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+        if (steps <= 0) {
+            fillClippedRect(builder, x0, y0, 2, 2, frame, z, maxWidth, maxHeight);
+            return;
+        }
+        int stepIncrement = Math.max(1, steps / 14);
+        for (int i = 0; i <= steps; i += stepIncrement) {
+            int px = x0 + ((x1 - x0) * i) / steps;
+            int py = y0 + ((y1 - y0) * i) / steps;
+            fillClippedRect(builder, px, py, 2, 2, frame, z, maxWidth, maxHeight);
+        }
+        fillClippedRect(builder, x1, y1, 2, 2, frame, z, maxWidth, maxHeight);
+    }
+
+    /** 若对局已分出胜负，在世界视口上方居中使用程式化像素字块绘制 VICTORY / DEFEAT 横幅。 */
+    private static void drawMissionBanner(
+            DrawPlan.Builder builder, MissionView mission, int maxWidth, int maxHeight) {
+        if (!mission.present()) {
+            return;
+        }
+        MissionStatus status = mission.status();
+        if (status != MissionStatus.VICTORY && status != MissionStatus.DEFEAT) {
+            return;
+        }
+        String label = status == MissionStatus.VICTORY ? "VICTORY" : "DEFEAT";
+        int borderFrame =
+                status == MissionStatus.VICTORY
+                        ? HudOverlayAssets.FRAME_GREEN
+                        : HudOverlayAssets.FRAME_RED;
+        int scale = 2;
+        int letterAdvance = 6 * scale;
+        int textWidth = label.length() * letterAdvance - scale;
+        int bannerW = Math.min(maxWidth - 8, textWidth + 28);
+        int bannerH = 26;
+        if (bannerW <= 16 || maxHeight < bannerH + 8) {
+            return;
+        }
+        int left = Math.max(4, (maxWidth - bannerW) / 2);
+        int top = 12;
+        fillClippedRect(
+                builder,
+                left,
+                top,
+                bannerW,
+                bannerH,
+                HudOverlayAssets.FRAME_DARK,
+                BANNER_Z,
+                maxWidth,
+                maxHeight);
+        fillClippedRect(
+                builder, left, top, bannerW, 2, borderFrame, BANNER_Z + 1, maxWidth, maxHeight);
+        fillClippedRect(
+                builder,
+                left,
+                top + bannerH - 2,
+                bannerW,
+                2,
+                borderFrame,
+                BANNER_Z + 1,
+                maxWidth,
+                maxHeight);
+        fillClippedRect(
+                builder, left, top, 2, bannerH, borderFrame, BANNER_Z + 1, maxWidth, maxHeight);
+        fillClippedRect(
+                builder,
+                left + bannerW - 2,
+                top,
+                2,
+                bannerH,
+                borderFrame,
+                BANNER_Z + 1,
+                maxWidth,
+                maxHeight);
+
+        int startX = left + (bannerW - textWidth) / 2;
+        int startY = top + (bannerH - 7 * scale) / 2;
+        for (int i = 0; i < label.length(); i++) {
+            drawBitmapChar(
+                    builder,
+                    label.charAt(i),
+                    startX + i * letterAdvance,
+                    startY,
+                    scale,
+                    HudOverlayAssets.FRAME_WHITE,
+                    maxWidth,
+                    maxHeight);
+        }
+    }
+
+    /** 使用内嵌 5×7 点阵描画胜负横幅大字，避免依赖任何外部字体纹理。 */
+    private static void drawBitmapChar(
+            DrawPlan.Builder builder,
+            char ch,
+            int originX,
+            int originY,
+            int scale,
+            int frame,
+            int maxWidth,
+            int maxHeight) {
+        int[] rows = glyphRows(ch);
+        for (int row = 0; row < rows.length; row++) {
+            int bits = rows[row];
+            for (int col = 0; col < 5; col++) {
+                if ((bits & (1 << (4 - col))) != 0) {
+                    fillClippedRect(
+                            builder,
+                            originX + col * scale,
+                            originY + row * scale,
+                            scale,
+                            scale,
+                            frame,
+                            BANNER_Z + 2,
+                            maxWidth,
+                            maxHeight);
+                }
+            }
+        }
+    }
+
+    /** 返回 VICTORY / DEFEAT 所需字符的 5×7 点阵行位掩码。 */
+    private static int[] glyphRows(char ch) {
+        return switch (ch) {
+            case 'V' -> new int[] {0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01010, 0b00100};
+            case 'I' -> new int[] {0b01110, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110};
+            case 'C' -> new int[] {0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110};
+            case 'T' -> new int[] {0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100};
+            case 'O' -> new int[] {0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110};
+            case 'R' -> new int[] {0b11110, 0b10001, 0b10001, 0b11110, 0b10100, 0b10010, 0b10001};
+            case 'Y' -> new int[] {0b10001, 0b10001, 0b01010, 0b00100, 0b00100, 0b00100, 0b00100};
+            case 'D' -> new int[] {0b11110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b11110};
+            case 'E' -> new int[] {0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b11111};
+            case 'F' -> new int[] {0b11111, 0b10000, 0b10000, 0b11110, 0b10000, 0b10000, 0b10000};
+            case 'A' -> new int[] {0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001};
+            default -> new int[] {0, 0, 0, 0, 0, 0, 0};
+        };
     }
 
     /** 绘制选中或悬停单位四角 L 形角标。 */
@@ -309,24 +589,20 @@ public final class TacticalHudOverlay {
         fillClippedRect(builder, cx - 1, cy - 1, 2, 2, frame, MARKER_Z + 1, maxWidth, maxHeight);
     }
 
-    /** 在攻击移动瞄准模式下围绕指针绘制四向小准星。 */
-    private static void drawAttackMoveCrosshair(
-            DrawPlan.Builder builder, int cx, int cy, int maxWidth, int maxHeight) {
-        int frame = HudOverlayAssets.FRAME_AMBER;
-        fillClippedRect(builder, cx - 8, cy, 5, 1, frame, CURSOR_Z, maxWidth, maxHeight);
-        fillClippedRect(builder, cx + 4, cy, 5, 1, frame, CURSOR_Z, maxWidth, maxHeight);
-        fillClippedRect(builder, cx, cy - 8, 1, 5, frame, CURSOR_Z, maxWidth, maxHeight);
-        fillClippedRect(builder, cx, cy + 4, 1, 5, frame, CURSOR_Z, maxWidth, maxHeight);
-        fillClippedRect(
-                builder,
-                cx,
-                cy,
-                1,
-                1,
-                HudOverlayAssets.FRAME_RED,
-                CURSOR_Z + 1,
-                maxWidth,
-                maxHeight);
+    /** 在攻击移动、出售或维修瞄准模式下围绕指针绘制四向小准星。 */
+    private static void drawCrosshair(
+            DrawPlan.Builder builder,
+            int cx,
+            int cy,
+            int armFrame,
+            int centerFrame,
+            int maxWidth,
+            int maxHeight) {
+        fillClippedRect(builder, cx - 8, cy, 5, 1, armFrame, CURSOR_Z, maxWidth, maxHeight);
+        fillClippedRect(builder, cx + 4, cy, 5, 1, armFrame, CURSOR_Z, maxWidth, maxHeight);
+        fillClippedRect(builder, cx, cy - 8, 1, 5, armFrame, CURSOR_Z, maxWidth, maxHeight);
+        fillClippedRect(builder, cx, cy + 4, 1, 5, armFrame, CURSOR_Z, maxWidth, maxHeight);
+        fillClippedRect(builder, cx, cy, 1, 1, centerFrame, CURSOR_Z + 1, maxWidth, maxHeight);
     }
 
     /** 把实心矩形先裁剪到 {@code [0, maxWidth) × [0, maxHeight)}，再用 64/8/1 分片条高效平铺。 */
