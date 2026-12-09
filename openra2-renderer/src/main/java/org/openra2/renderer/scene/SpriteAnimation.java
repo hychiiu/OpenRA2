@@ -10,9 +10,10 @@ package org.openra2.renderer.scene;
  * @param loopLength 循环段总帧数，必须为正
  * @param initialOffset 0 时刻对应的循环段内初始偏移帧，必须非负
  * @param framesPerSecond 动画播放速率（帧/秒），必须为非负有限值；0 表示冻结在初始偏移帧
+ * @param pingPong 是否在循环段两端折返；{@code false} 时单向回绕
  */
 public record SpriteAnimation(
-        int loopStart, int loopLength, int initialOffset, float framesPerSecond) {
+        int loopStart, int loopLength, int initialOffset, float framesPerSecond, boolean pingPong) {
 
     /**
      * 校验动画时序参数有效。
@@ -35,6 +36,19 @@ public record SpriteAnimation(
     }
 
     /**
+     * 构造单向循环的动画规格。
+     *
+     * @param loopStart 循环区起始帧，必须非负
+     * @param loopLength 循环段帧数，必须为正
+     * @param initialOffset 0 时刻的段内偏移，必须非负
+     * @param framesPerSecond 播放帧率，必须为非负有限值
+     */
+    public SpriteAnimation(
+            int loopStart, int loopLength, int initialOffset, float framesPerSecond) {
+        this(loopStart, loopLength, initialOffset, framesPerSecond, false);
+    }
+
+    /**
      * 根据自场景启动以来经过的秒数计算当前动画帧下标。
      *
      * @param elapsedSeconds 经过时间（秒）；不大于 0 时返回初始帧
@@ -45,7 +59,13 @@ public record SpriteAnimation(
             return loopStart + Math.floorMod(initialOffset, loopLength);
         }
         long steps = (long) Math.floor(elapsedSeconds * framesPerSecond);
-        int offset = Math.floorMod((long) initialOffset + steps, loopLength);
+        if (!pingPong) {
+            int offset = Math.floorMod((long) initialOffset + steps, loopLength);
+            return loopStart + offset;
+        }
+        int span = Math.max(1, loopLength * 2 - 2);
+        int pos = Math.floorMod((long) initialOffset + steps, span);
+        int offset = pos < loopLength ? pos : span - pos;
         return loopStart + offset;
     }
 

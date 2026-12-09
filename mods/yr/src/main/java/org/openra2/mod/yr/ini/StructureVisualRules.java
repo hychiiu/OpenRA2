@@ -135,6 +135,100 @@ public final class StructureVisualRules {
     }
 
     /**
+     * 读取建筑某叠加动画槽位的 {@code *YSort}。正值把排序点向屏幕下方推，使吊臂、雷达等头部压过近处地形。
+     *
+     * @param art 艺术表文档，可为 {@code null}
+     * @param typeName 建筑类型名
+     * @param animName 动画逻辑名
+     * @return {@code YSort} 像素；未声明时返回 0
+     */
+    public static int structureAnimYSort(IniDocument art, String typeName, String animName) {
+        if (art == null || animName == null || animName.isBlank()) {
+            return 0;
+        }
+        Optional<IniSection> building = art.section(typeName);
+        if (building.isPresent()) {
+            IniSection section = building.get();
+            for (int i = 0; i < ANIM_SLOTS.length; i++) {
+                String listed = section.get(ANIM_SLOTS[i]).orElse("").strip();
+                if (listed.equalsIgnoreCase(animName)) {
+                    OptionalInt value = section.getInt(ANIM_SLOTS[i] + "YSort");
+                    if (value.isPresent()) {
+                        return value.getAsInt();
+                    }
+                    break;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * 按艺术节 {@code LoopStart}/{@code LoopEnd}/{@code Shadow}/{@code PingPong} 确定活动动画的循环区间。
+     *
+     * <p>只播放声明的循环段。{@code LoopEnd} 是 1-based 末帧号；按闭区间多播一帧会把后面的损坏帧或空帧卷进来，加速后就像完好与损坏来回闪。
+     *
+     * @param animArt 动画艺术节，可为 {@code null}
+     * @param frameCount SHP 总帧数
+     * @return 循环区间，永不为 {@code null}
+     */
+    public static AnimLoop animLoop(IniSection animArt, int frameCount) {
+        boolean shadow = animArt != null && animArt.getBoolean("Shadow", false);
+        int bodyFrames = frameCount;
+        if (shadow && frameCount >= 2 && (frameCount & 1) == 0) {
+            bodyFrames = frameCount / 2;
+        }
+        if (bodyFrames <= 0) {
+            return new AnimLoop(0, 1, false);
+        }
+        int loopStart = 0;
+        int loopEnd = bodyFrames - 1;
+        boolean pingPong = false;
+        if (animArt != null) {
+            loopStart = animArt.getInt("LoopStart", 0);
+            int declaredEnd = animArt.getInt("LoopEnd", -1);
+            if (declaredEnd > 0) {
+                loopEnd = declaredEnd - 1;
+            }
+            pingPong = animArt.getBoolean("PingPong", false);
+        }
+        if (loopStart < 0) {
+            loopStart = 0;
+        }
+        if (loopStart >= bodyFrames) {
+            loopStart = bodyFrames - 1;
+        }
+        if (loopEnd < loopStart) {
+            loopEnd = loopStart;
+        }
+        if (loopEnd >= bodyFrames) {
+            loopEnd = bodyFrames - 1;
+        }
+        return new AnimLoop(loopStart, loopEnd - loopStart + 1, pingPong);
+    }
+
+    /**
+     * 活动动画的循环区间。
+     *
+     * @param start 循环起始帧，必须非负
+     * @param length 循环帧数，必须为正
+     * @param pingPong 是否在区间两端折返，而不是单向回绕
+     */
+    public record AnimLoop(int start, int length, boolean pingPong) {
+
+        /**
+         * 校验循环区间。
+         *
+         * @throws IllegalArgumentException 若起始帧为负或长度非正
+         */
+        public AnimLoop {
+            if (start < 0 || length <= 0) {
+                throw new IllegalArgumentException("动画循环区间非法: " + start + "+" + length);
+            }
+        }
+    }
+
+    /**
      * 解析地图 {@code [Structures]} 行的 Health 字段，缺失或非法时缺省为满血 256。
      *
      * @param fields 已按逗号拆分的记录字段，可为 {@code null}

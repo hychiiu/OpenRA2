@@ -37,6 +37,17 @@ public final class IsoScenePicker {
     public record PickedCell(int cellX, int cellY, int elevation) {}
 
     /**
+     * 光标所在的连续格坐标，整数落在该格菱形中心。
+     *
+     * <p>放置预览要用小数而不是先取整再减半宽，否则偶数占地的中心永远偏在光标东南。
+     *
+     * @param cellX 连续矩形网格 X，整数表示该格菱形中心
+     * @param cellY 连续矩形网格 Y，整数表示该格菱形中心
+     * @param elevation 命中平面的高度等级
+     */
+    public record CursorCell(float cellX, float cellY, int elevation) {}
+
+    /**
      * 实体在当前视口内的屏幕空间包围盒与排序锚点。
      *
      * @param left 包围盒左边界（像素）
@@ -156,27 +167,55 @@ public final class IsoScenePicker {
             CellTerrainAppearance terrain,
             float screenX,
             float screenY) {
+        return cursorCell(camera, map, terrain, screenX, screenY)
+                .map(
+                        cursor ->
+                                new PickedCell(
+                                        Math.round(cursor.cellX()),
+                                        Math.round(cursor.cellY()),
+                                        cursor.elevation()));
+    }
+
+    /**
+     * 从最高可能海拔向下扫描，反投屏幕坐标至连续格坐标。
+     *
+     * <p>与 {@link #pickCell} 使用同一高度扫描。整数部分是菱形中心所在格，小数保留光标在格内的位置，供偶数占地把预览中心对准光标。
+     *
+     * @param camera 已定位摄像机，不得为 {@code null}
+     * @param map 地图只读视图，不得为 {@code null}
+     * @param terrain 可选逐格地形外观；为 {@code null} 时使用直接平地网格映射
+     * @param screenX 屏幕 X 坐标
+     * @param screenY 屏幕 Y 坐标
+     * @return 命中的连续格坐标与高度；未命中任何有效图内格时为空
+     * @throws NullPointerException 若 {@code camera} 或 {@code map} 为 {@code null}
+     */
+    public static Optional<CursorCell> cursorCell(
+            Camera camera,
+            MapView map,
+            CellTerrainAppearance terrain,
+            float screenX,
+            float screenY) {
         Objects.requireNonNull(camera, "camera");
         Objects.requireNonNull(map, "map");
         int maxElevation = terrain == null ? 0 : terrain.maxElevation();
         ScreenPoint screen = new ScreenPoint(screenX, screenY);
         for (int elevation = maxElevation; elevation >= 0; elevation--) {
             WorldPoint world = camera.screenToWorld(screen, elevation);
-            int cellX;
-            int cellY;
+            float cellX;
+            float cellY;
             if (terrain == null) {
-                cellX = (int) Math.floor(world.x());
-                cellY = (int) Math.floor(world.y());
+                cellX = world.x() - 0.5f;
+                cellY = world.y() - 0.5f;
             } else {
-                float rectX = terrain.cellXFromWorld(world.x() - 0.5f, world.y() - 0.5f);
-                float rectY = terrain.cellYFromWorld(world.x() - 0.5f, world.y() - 0.5f);
-                cellX = Math.round(rectX);
-                cellY = Math.round(rectY);
+                cellX = terrain.cellXFromWorld(world.x() - 0.5f, world.y() - 0.5f);
+                cellY = terrain.cellYFromWorld(world.x() - 0.5f, world.y() - 0.5f);
             }
-            if (map.inBounds(cellX, cellY)) {
-                int cellElevation = elevationAt(terrain, cellX, cellY);
+            int snappedX = Math.round(cellX);
+            int snappedY = Math.round(cellY);
+            if (map.inBounds(snappedX, snappedY)) {
+                int cellElevation = elevationAt(terrain, snappedX, snappedY);
                 if (cellElevation >= elevation) {
-                    return Optional.of(new PickedCell(cellX, cellY, cellElevation));
+                    return Optional.of(new CursorCell(cellX, cellY, cellElevation));
                 }
             }
         }

@@ -617,8 +617,8 @@ public final class WorldState implements SimulationContext {
     /**
      * 按已规划路径推进所有需要移动的单位。
      *
-     * <p>每帧每个单位最多预定并走近一格。攻击命令在目标超出射程时会把目的地设为目标当前格；攻击移动在射程内发现敌对单位时会暂停移动以便开火。单位会缓存已规划的 A*
-     * 路径并在沿途复用，仅在缓存为空、走到尽头或下一格被阻塞时重新寻路。
+     * <p>本帧位移预算在跨过格心时结转，避免到达格心后丢掉剩余步长、下一帧才重新起步，造成每格一次的顿挫。攻击命令在目标超出射程时会把目的地设为目标当前格；攻击移动在射程内发现敌对单位时会暂停移动以便开火。单位会缓存已规划的
+     * A* 路径并在沿途复用，仅在缓存为空、走到尽头或下一格被阻塞时重新寻路。
      */
     public void moveUnits() {
         int ticksPerSecond = clock.ticksPerSecond();
@@ -636,28 +636,43 @@ public final class WorldState implements SimulationContext {
                 unit.clearDestination();
                 continue;
             }
-            if (!unit.hasReservedCell() && !reserveNextCell(unit)) {
-                continue;
-            }
-            Fixed16 speedPerTick =
+            Fixed16 remaining =
                     MovementMath.speedPerTick(rules.unit(unit.typeId()).maxSpeed(), ticksPerSecond);
-            Fixed16 targetX = Fixed16.fromInt(unit.reservedX());
-            Fixed16 targetY = Fixed16.fromInt(unit.reservedY());
-            Fixed16 nextX = MovementMath.approach(unit.x(), targetX, speedPerTick);
-            Fixed16 nextY = MovementMath.approach(unit.y(), targetY, speedPerTick);
-            int signX = nextX.subtract(unit.x()).signum();
-            int signY = nextY.subtract(unit.y()).signum();
-            unit.setPosition(nextX, nextY);
-            if (signX != 0 || signY != 0) {
-                unit.setHeading(MovementMath.headingFor(signX, signY));
-            }
-            if (nextX.equals(targetX) && nextY.equals(targetY)) {
+            // 零售速度在 30Hz 下低于 1 格/帧；四次结转足够跨过格心并走进下一格。
+            for (int hop = 0; hop < 4 && remaining.isPositive() && unit.hasDestination(); hop++) {
+                if (hasArrived(unit)) {
+                    cancelReservation(unit);
+                    unit.clearDestination();
+                    break;
+                }
+                if (!unit.hasReservedCell() && !reserveNextCell(unit)) {
+                    break;
+                }
+                Fixed16 targetX = Fixed16.fromInt(unit.reservedX());
+                Fixed16 targetY = Fixed16.fromInt(unit.reservedY());
+                Fixed16 distanceX = targetX.subtract(unit.x()).abs();
+                Fixed16 distanceY = targetY.subtract(unit.y()).abs();
+                Fixed16 chebyshev = distanceX.compareTo(distanceY) >= 0 ? distanceX : distanceY;
+                Fixed16 step = remaining.compareTo(chebyshev) <= 0 ? remaining : chebyshev;
+                Fixed16 nextX = MovementMath.approach(unit.x(), targetX, step);
+                Fixed16 nextY = MovementMath.approach(unit.y(), targetY, step);
+                int signX = nextX.subtract(unit.x()).signum();
+                int signY = nextY.subtract(unit.y()).signum();
+                unit.setPosition(nextX, nextY);
+                if (signX != 0 || signY != 0) {
+                    unit.setHeading(MovementMath.headingFor(signX, signY));
+                }
+                remaining = remaining.subtract(step);
+                if (!nextX.equals(targetX) || !nextY.equals(targetY)) {
+                    break;
+                }
                 if (unit.occupiedX() != unit.reservedX() || unit.occupiedY() != unit.reservedY()) {
                     occupancy.release(unit.occupiedX(), unit.occupiedY(), unit.id());
                 }
                 unit.acceptReservedAsOccupied();
                 if (hasArrived(unit)) {
                     unit.clearDestination();
+                    break;
                 }
             }
         }

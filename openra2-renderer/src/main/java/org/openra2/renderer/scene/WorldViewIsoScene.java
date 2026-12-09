@@ -1089,7 +1089,8 @@ public final class WorldViewIsoScene {
             if (layer.belowBody()) {
                 continue;
             }
-            int layerZAdjust = Math.min(bodyZAdjust - 1, backZAdjust + layer.zAdjust());
+            int layerZAdjust =
+                    Math.min(bodyZAdjust - 1, backZAdjust + layer.zAdjust()) - layer.ySort();
             builder.addSprite(
                     structureSprite(
                             worldX,

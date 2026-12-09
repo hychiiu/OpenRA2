@@ -2,8 +2,10 @@ package org.openra2.renderer.vulkan;
 
 import static org.lwjgl.vulkan.KHRSurface.VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 import static org.lwjgl.vulkan.KHRSurface.VK_PRESENT_MODE_FIFO_KHR;
+import static org.lwjgl.vulkan.KHRSurface.VK_PRESENT_MODE_MAILBOX_KHR;
 import static org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfaceCapabilitiesKHR;
 import static org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfaceFormatsKHR;
+import static org.lwjgl.vulkan.KHRSurface.vkGetPhysicalDeviceSurfacePresentModesKHR;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_ERROR_OUT_OF_DATE_KHR;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 import static org.lwjgl.vulkan.KHRSwapchain.VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -1461,7 +1463,7 @@ public final class VulkanRenderBackend implements RenderBackend {
                             .imageSharingMode(VK_SHARING_MODE_EXCLUSIVE)
                             .preTransform(capabilities.currentTransform())
                             .compositeAlpha(VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
-                            .presentMode(VK_PRESENT_MODE_FIFO_KHR)
+                            .presentMode(selectPresentMode(stack))
                             .clipped(true)
                             .oldSwapchain(0L);
             createInfo.imageExtent().set(extentWidth, extentHeight);
@@ -1512,6 +1514,36 @@ public final class VulkanRenderBackend implements RenderBackend {
                 swapchainViews[i] = pView.get(0);
             }
         }
+    }
+
+    /**
+     * 选择交换链呈现模式：有 {@code MAILBOX} 时优先使用，错过垂直同步不必再空等一整帧。
+     *
+     * @param stack 调用方栈分配器，不得为 {@code null}
+     * @return 呈现模式常量；无可用模式时回退到 {@code FIFO}
+     */
+    private int selectPresentMode(MemoryStack stack) {
+        IntBuffer count = stack.ints(0);
+        VulkanAvailability.check(
+                vkGetPhysicalDeviceSurfacePresentModesKHR(
+                        device.physicalDevice(), device.surface(), count, null),
+                "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        int modeCount = count.get(0);
+        if (modeCount <= 0) {
+            return VK_PRESENT_MODE_FIFO_KHR;
+        }
+        count.rewind();
+        IntBuffer modes = stack.mallocInt(modeCount);
+        VulkanAvailability.check(
+                vkGetPhysicalDeviceSurfacePresentModesKHR(
+                        device.physicalDevice(), device.surface(), count, modes),
+                "vkGetPhysicalDeviceSurfacePresentModesKHR");
+        for (int i = 0; i < modeCount; i++) {
+            if (modes.get(i) == VK_PRESENT_MODE_MAILBOX_KHR) {
+                return VK_PRESENT_MODE_MAILBOX_KHR;
+            }
+        }
+        return VK_PRESENT_MODE_FIFO_KHR;
     }
 
     /** 销毁交换链、图像视图及呈现信号量。 */

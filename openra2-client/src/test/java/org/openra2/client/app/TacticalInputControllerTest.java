@@ -717,4 +717,12 @@ final class TacticalInputControllerTest {
             assertFalse(sidebar.isPlacing());
         }
     }
+
+    @Test
+    void placementOriginCentersEvenFootprintOnCursorInsteadOfNorthwestCell() {
+        assertEquals(4, TacticalInputController.placementOriginX(4.5f, 2));
+        assertEquals(4, TacticalInputController.placementOriginY(4.5f, 2));
+        assertEquals(4, TacticalInputController.placementOriginX(5.0f, 3));
+        assertEquals(3, TacticalInputController.placementOriginX(4.6f, 4));
+    }
 }

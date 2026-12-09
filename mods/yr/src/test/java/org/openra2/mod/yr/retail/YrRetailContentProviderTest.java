@@ -189,9 +189,13 @@ final class YrRetailContentProviderTest {
                         + "Cameo=POWRICON\n"
                         + "ActiveAnim=GAPOWR_A\n"
                         + "ActiveAnimZAdjust=-20\n"
+                        + "ActiveAnimYSort=362\n"
                         + "DamageFireOffset0=4,-6\n"
                         + "[GAPOWR_A]\n"
-                        + "Rate=12\n"
+                        + "LoopStart=0\n"
+                        + "LoopEnd=8\n"
+                        + "PingPong=yes\n"
+                        + "Rate=220\n"
                         + "[GAPILE]\n"
                         + "Foundation=2x3\n"
                         + "Cameo=BRRKICON\n";
@@ -209,8 +213,15 @@ final class YrRetailContentProviderTest {
         assertEquals(0.1, bundle.resolveLighting(mapSpec).extraUnitLight(), 0.0001);
         assertTrue(bundle.isStructureDamaged("GAPOWR", 120));
         assertEquals(-20, bundle.structureAnimZAdjust("GAPOWR", "GAPOWR_A"));
-        assertEquals(12, bundle.animRateFps("GAPOWR_A"));
+        assertEquals(15, bundle.animRateFps("GAPOWR_A"));
         assertEquals(15, bundle.animRateFps("UNKNOWN_ANIM"));
+        RetailRuleBundle.StructureAnimTiming timing =
+                bundle.structureAnimTiming("GAPOWR", "GAPOWR_A", 32);
+        assertEquals(0, timing.loopStart());
+        assertEquals(8, timing.loopLength());
+        assertTrue(timing.pingPong());
+        assertEquals(362, timing.ySort());
+        assertEquals(15, timing.framesPerSecond());
         RetailRuleBundle.LightSourceSpec redLamp = bundle.lightSourceSpec("REDLAMP").orElseThrow();
         assertEquals(4.0f, redLamp.visibilityCells(), 0.001f);
         assertEquals(0.45f, redLamp.intensity(), 0.001f);

@@ -488,11 +488,52 @@ public interface RetailRuleBundle {
     /**
      * 查询指定动画逻辑节在艺术表中配置的播放帧率（每秒帧数）。
      *
+     * <p>{@code Rate} 按原版 {@code 900 / Rate} 个 15Hz 逻辑帧换一帧换算，不是直接的帧率数字。
+     *
      * @param animName 动画逻辑名，可为 {@code null}
-     * @return 播放帧率（帧/秒，通常位于 {@code [1, 60]}，缺失时返回 15）
+     * @return 播放帧率（帧/秒）；节缺失时返回 15，{@code Rate=0} 时返回 0
      */
     default int animRateFps(String animName) {
         return 15;
+    }
+
+    /**
+     * 活动动画的循环、折返、排序与帧率。
+     *
+     * @param loopStart 循环起始帧
+     * @param loopLength 循环帧数
+     * @param pingPong 是否折返播放
+     * @param ySort 排序点向屏幕下方的像素偏移
+     * @param framesPerSecond 播放帧率
+     */
+    record StructureAnimTiming(
+            int loopStart, int loopLength, boolean pingPong, int ySort, int framesPerSecond) {
+
+        /**
+         * 校验循环区间与帧率。
+         *
+         * @throws IllegalArgumentException 若循环非法或帧率为负
+         */
+        public StructureAnimTiming {
+            if (loopStart < 0 || loopLength <= 0 || framesPerSecond < 0) {
+                throw new IllegalArgumentException(
+                        "活动动画时序非法: " + loopStart + "+" + loopLength + " @" + framesPerSecond);
+            }
+        }
+    }
+
+    /**
+     * 解析建筑叠加动画的循环区间、折返、{@code YSort} 与帧率。
+     *
+     * @param typeName 建筑类型名，可为 {@code null}
+     * @param animName 动画逻辑名，可为 {@code null}
+     * @param frameCount SHP 总帧数
+     * @return 时序；缺省为从第 0 帧播放全部帧、15fps、不折返
+     */
+    default StructureAnimTiming structureAnimTiming(
+            String typeName, String animName, int frameCount) {
+        int frames = Math.max(1, frameCount);
+        return new StructureAnimTiming(0, frames, false, 0, animRateFps(animName));
     }
 
     /**

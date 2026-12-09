@@ -80,6 +80,36 @@ final class StructureVisualRulesTest {
     }
 
     @Test
+    void animLoopStopsBeforeDamagedFramesAndHonorsPingPong() throws IOException {
+        IniDocument art =
+                IniParser.parse(
+                        new StringReader(
+                                """
+                                [GARADR]
+                                ActiveAnim=GARADR_A
+                                ActiveAnimYSort=0
+                                [GARADR_A]
+                                LoopStart=0
+                                LoopEnd=14
+                                PingPong=yes
+                                [NAWEAP_A]
+                                LoopStart=0
+                                LoopEnd=12
+                                Shadow=yes
+                                """));
+        StructureVisualRules.AnimLoop radar =
+                StructureVisualRules.animLoop(art.section("GARADR_A").orElseThrow(), 30);
+        assertEquals(0, radar.start());
+        assertEquals(14, radar.length());
+        assertTrue(radar.pingPong());
+        StructureVisualRules.AnimLoop door =
+                StructureVisualRules.animLoop(art.section("NAWEAP_A").orElseThrow(), 60);
+        assertEquals(12, door.length());
+        assertFalse(door.pingPong());
+        assertEquals(0, StructureVisualRules.structureAnimYSort(art, "GARADR", "GARADR_A"));
+    }
+
+    @Test
     void bibShapeIsReadFromTheStructureArtSectionOrItsRulesImageAlias() throws IOException {
         IniDocument rules =
                 IniParser.parse(

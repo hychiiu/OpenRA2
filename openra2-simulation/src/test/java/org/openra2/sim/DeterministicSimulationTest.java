@@ -234,6 +234,28 @@ final class DeterministicSimulationTest {
         assertTrue(tick2.map().isOccupied(2, 1));
     }
 
+    @Test
+    void carriesLeftoverSpeedPastCellCenterInsteadOfStoppingForATick() {
+        Simulation simulation = new DeterministicSimulation();
+        simulation.load(
+                SyntheticWorldSpec.standard(), SyntheticRules.withSpeed(Fixed16.fromRatio(45, 4)));
+        int entityId = simulation.view().entityIds()[0];
+        simulation.step(moveBatch(0, entityId, 4, 1));
+        stepEmptyUntil(simulation, 3);
+        Fixed16 crossed = simulation.view().entity(entityId).x();
+        assertTrue(crossed.compareTo(Fixed16.fromInt(2)) > 0, "跨格剩余步长应走进下一格，实际停在 " + crossed);
+        assertEquals(Fixed16.fromInt(1), simulation.view().entity(entityId).y());
+
+        Simulation stop = new DeterministicSimulation();
+        stop.load(
+                SyntheticWorldSpec.standard(), SyntheticRules.withSpeed(Fixed16.fromRatio(45, 4)));
+        int stopId = stop.view().entityIds()[0];
+        stop.step(moveBatch(0, stopId, 2, 1));
+        stepEmptyUntil(stop, 6);
+        assertEquals(Fixed16.fromInt(2), stop.view().entity(stopId).x());
+        assertEquals(Fixed16.fromInt(1), stop.view().entity(stopId).y());
+    }
+
     private static Simulation loadedSimulation() {
         Simulation simulation = new DeterministicSimulation();
         simulation.load(SyntheticWorldSpec.standard(), SyntheticRules.standard());

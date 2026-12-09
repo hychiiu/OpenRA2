@@ -19,6 +19,16 @@ public final class RuleUnitConversions {
     /** {@code Speed} 的格/秒分母：每帧走 {@code Speed * RA2_LEPTONS_PER_SPEED_UNIT / LEPTONS_PER_CELL} 格。 */
     public static final int LEPTONS_PER_CELL = 256;
 
+    /** 原版动画 {@code Rate} 的分母：{@code 900 / Rate} 为两次换帧之间的 15Hz 逻辑帧数。 */
+    public static final int RA2_ANIM_RATE_BASIS = 900;
+
+    /**
+     * 活动动画墙钟所对齐的原版帧率：单人速度 5 / 多人速度 6 的 60 FPS。
+     *
+     * <p>15Hz 常速会把 {@code Rate=220} 压成 3fps，雷达扫动变成幻灯片。
+     */
+    public static final int ANIM_PRESENTATION_TICKS_PER_SECOND = 60;
+
     /** 未写 {@code BuildSpeed} 时使用的默认千分比（0.7 分钟/1000 资金）。 */
     public static final int DEFAULT_BUILD_SPEED_MILLI = 700;
 
@@ -41,6 +51,26 @@ public final class RuleUnitConversions {
         }
         return Fixed16.fromRatio(
                 rawSpeed * RA2_LEPTONS_PER_SPEED_UNIT * LEGACY_TICKS_PER_SECOND, LEPTONS_PER_CELL);
+    }
+
+    /**
+     * 把艺术表 {@code Rate} 换算为每秒播放帧数。
+     *
+     * <p>原版以 {@code max(1, 900 / Rate)} 个逻辑帧换一帧。逻辑帧按 {@link #ANIM_PRESENTATION_TICKS_PER_SECOND} 计。
+     *
+     * @param rate 艺术表 {@code Rate}，必须为非负；0 表示冻结
+     * @return 每秒帧数，恒为非负
+     * @throws IllegalArgumentException 若 {@code rate} 为负
+     */
+    public static int animationFps(int rate) {
+        if (rate < 0) {
+            throw new IllegalArgumentException("动画 Rate 不能为负: " + rate);
+        }
+        if (rate == 0) {
+            return 0;
+        }
+        int ticksBetween = Math.max(1, RA2_ANIM_RATE_BASIS / rate);
+        return Math.max(1, ANIM_PRESENTATION_TICKS_PER_SECOND / ticksBetween);
     }
 
     /**

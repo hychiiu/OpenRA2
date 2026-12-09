@@ -415,9 +415,15 @@ public final class IsoSceneBinding {
      * @param animation 可选的循环动画时钟规格；静态图层为 {@code null}
      * @param zAdjust 原版 {@code *ZAdjust} 深度微调（负值更靠前），相对建筑占地左上（后缘）格计算
      * @param belowBody 是否为压在主体与阴影之下的地基图层
+     * @param ySort 原版 {@code *YSort}，正值把排序点向屏幕下方推，避免吊臂被近处地形深度裁掉
      */
     public record StructureLayer(
-            AssetId sprite, int frame, SpriteAnimation animation, int zAdjust, boolean belowBody) {
+            AssetId sprite,
+            int frame,
+            SpriteAnimation animation,
+            int zAdjust,
+            boolean belowBody,
+            int ySort) {
 
         /**
          * 校验图层精灵与帧下标。

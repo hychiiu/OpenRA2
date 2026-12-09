@@ -650,16 +650,18 @@ final class RetailMapObjectAssembler {
                                     typeName,
                                     images.get(n));
                     int fc = sprite.file().frameCount();
-                    frame = rules.structureAnimLoopFrame(images.get(n), fc);
-                    zAdjust = rules.structureAnimZAdjust(typeName, images.get(n));
-                    int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
-                    if (loopFrames > 1) {
+                    RetailRuleBundle.StructureAnimTiming timing =
+                            rules.structureAnimTiming(typeName, images.get(n), fc);
+                    frame = timing.loopStart();
+                    zAdjust = rules.structureAnimZAdjust(typeName, images.get(n)) - timing.ySort();
+                    if (timing.loopLength() > 1 && timing.framesPerSecond() > 0) {
                         animation =
                                 new SpriteAnimation(
+                                        timing.loopStart(),
+                                        timing.loopLength(),
                                         0,
-                                        loopFrames,
-                                        Math.floorMod(frame, loopFrames),
-                                        rules.animRateFps(images.get(n)));
+                                        timing.framesPerSecond(),
+                                        timing.pingPong());
                     }
                 }
                 addObjectSprites(
@@ -1035,7 +1037,8 @@ final class RetailMapObjectAssembler {
                                         animation.loopStart() + half,
                                         animation.loopLength(),
                                         animation.initialOffset(),
-                                        animation.framesPerSecond());
+                                        animation.framesPerSecond(),
+                                        animation.pingPong());
                     }
                 }
             }

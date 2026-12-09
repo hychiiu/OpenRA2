@@ -15,8 +15,6 @@ import org.openra2.client.ui.SidebarController;
 import org.openra2.client.ui.SidebarState;
 import org.openra2.client.ui.SnapshotUserInterface;
 import org.openra2.client.ui.TacticalHudOverlay;
-import org.openra2.core.api.FogView;
-import org.openra2.core.api.MapView;
 import org.openra2.core.api.WorldView;
 import org.openra2.renderer.api.Camera;
 import org.openra2.renderer.api.DrawPlan;
@@ -26,6 +24,7 @@ import org.openra2.renderer.scene.CellTerrainAppearance;
 import org.openra2.renderer.scene.DynamicSceneAssets;
 import org.openra2.renderer.scene.EntityAnimContext;
 import org.openra2.renderer.scene.FogRenderOptions;
+import org.openra2.renderer.scene.FogVisibility;
 import org.openra2.renderer.scene.IsoRenderRequest;
 import org.openra2.renderer.scene.IsoScene;
 import org.openra2.renderer.scene.IsoSceneBuilder;
@@ -404,8 +403,6 @@ public final class DesktopGameApplication implements GameApplication {
         if (staticObjects.isEmpty()) {
             return dynamic;
         }
-        FogView fog = current.fog();
-        MapView map = current.map();
         int viewerId = scenario.localPlayerId();
         IsoScene.Builder combined = IsoScene.builder();
         for (CellPlacement cell : dynamic.cells()) {
@@ -424,20 +421,12 @@ public final class DesktopGameApplication implements GameApplication {
                     IsoViewportCuller.DEFAULT_SPRITE_MARGIN_PIXELS)) {
                 continue;
             }
-            int cellX =
-                    terrain == null
-                            ? Math.round(sprite.worldX())
-                            : Math.round(terrain.cellXFromWorld(sprite.worldX(), sprite.worldY()));
-            int cellY =
-                    terrain == null
-                            ? Math.round(sprite.worldY())
-                            : Math.round(terrain.cellYFromWorld(sprite.worldX(), sprite.worldY()));
-            boolean explored = true;
-            boolean visible = true;
-            if (map.inBounds(cellX, cellY)) {
-                explored = fog.isExplored(viewerId, cellX, cellY);
-                visible = explored && fog.isVisible(viewerId, cellX, cellY);
-            }
+            float worldX = sprite.worldX();
+            float worldY = sprite.worldY();
+            boolean explored =
+                    FogVisibility.touchesExplored(current, terrain, viewerId, worldX, worldY);
+            boolean visible =
+                    FogVisibility.touchesVisible(current, terrain, viewerId, worldX, worldY);
             if (!explored) {
                 continue;
             }

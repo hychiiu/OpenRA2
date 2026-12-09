@@ -55,13 +55,13 @@ public final class ShroudOverlayAssets {
     /** 将 60×30 精灵中心垂直对齐到等距单元格菱形区所需的屏幕 Y 偏移。 */
     public static final int SHROUD_SCREEN_OFFSET_Y = Camera.CLASSIC_TILE_HEIGHT / 2;
 
-    /** 已探索但不在当前视野内的迷雾边缘过渡层深度。 */
+    /** 已探索但不在当前视野内的迷雾边缘过渡层深度。高于矿石、木桥、单位和建筑，迷雾必须盖住这些物件。 */
     public static final int FOG_EDGE_Z = 41;
 
-    /** 已探索格与未探索黑幕格交界处的边缘过渡遮罩深度。 */
+    /** 已探索格与未探索黑幕格交界处的边缘过渡遮罩深度。必须盖住桥面和矿石，不能让它们穿出迷雾。 */
     public static final int SHROUD_EDGE_Z = 42;
 
-    /** 完全未探索格上的纯黑黑幕菱形遮罩深度（高于地表、单位与地形物件，低于 UI/HUD）。 */
+    /** 完全未探索格上的纯黑黑幕菱形遮罩深度。世界物件的最上层，只低于 HUD。 */
     public static final int SHROUD_Z = 43;
 
     private static final int TILE_WIDTH = Camera.CLASSIC_TILE_WIDTH;

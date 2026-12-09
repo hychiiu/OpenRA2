@@ -188,14 +188,14 @@ public final class TacticalHudOverlay {
                 int typeId = input.placingTypeId();
                 if (typeId != Command.NO_TYPE && scenario.rules().hasUnit(typeId)) {
                     UnitRules placingRules = scenario.rules().unit(typeId);
-                    Optional<IsoScenePicker.PickedCell> picked =
-                            IsoScenePicker.pickCell(
+                    Optional<IsoScenePicker.CursorCell> cursor =
+                            IsoScenePicker.cursorCell(
                                     camera,
                                     current.map(),
                                     scenario.terrainAppearance(),
                                     cursorX,
                                     cursorY);
-                    picked.ifPresent(
+                    cursor.ifPresent(
                             cell ->
                                     drawPlacementPreview(
                                             builder,
@@ -265,48 +265,155 @@ public final class TacticalHudOverlay {
             }
         }
         if (scenario.worldAssets() == scenario.uiAssets()) {
-            IsoSceneBinding.SpriteChoice choice = scenario.sceneBinding().choiceFor(typeId);
-            ShpSprite sprite = scenario.uiAssets().sprite(choice.sprite());
-            int frame = Math.min(choice.frame(), Math.max(0, sprite.frameCount() - 1));
-            float zoom = camera.zoom();
-            float drawW = sprite.width(frame) * zoom;
-            float drawH = sprite.height(frame) * zoom;
-            float rectCenterX = originX + (width - 1) * 0.5f;
-            float rectCenterY = originY + (height - 1) * 0.5f;
-            float wx = terrain == null ? rectCenterX : terrain.displayX(rectCenterX, rectCenterY);
-            float wy = terrain == null ? rectCenterY : terrain.displayY(rectCenterX, rectCenterY);
-            int elevCellX = originX + (width - 1) / 2;
-            int elevCellY = originY + (height - 1) / 2;
-            int elev =
-                    (terrain == null || !world.map().inBounds(elevCellX, elevCellY))
-                            ? 0
-                            : terrain.placement(elevCellX, elevCellY)
-                                    .map(CellPlacement::elevation)
-                                    .orElse(0);
-            ScreenPoint top = camera.worldToScreen(wx, wy, elev);
-            // 与 WorldViewIsoScene 建筑锚点约定一致：画布中心对齐占地中心格菱形顶点，再叠加该类型的屏幕偏移。
-            float anchorX = top.x() - drawW * 0.5f + choice.screenOffsetX() * zoom;
-            float anchorY = top.y() - drawH * 0.5f + choice.screenOffsetY() * zoom;
-            if (anchorX < maxWidth
-                    && anchorX + drawW > 0.0f
-                    && anchorY < maxHeight
-                    && anchorY + drawH > 0.0f) {
-                builder.addSprite(
-                        new SpriteDraw(
-                                choice.sprite(),
-                                frame,
-                                anchorX,
-                                anchorY,
-                                PREVIEW_Z + 5,
-                                choice.palette(),
-                                SpriteDraw.NO_FACTION_COLOR,
-                                top.y(),
-                                BlendMode.ALPHA,
-                                0.65f,
-                                allValid ? VALID_GHOST_TINT : INVALID_GHOST_TINT,
-                                zoom));
-            }
+            drawPlacementGhost(
+                    builder, scenario, typeId, originX, originY, width, height, camera, terrain,
+                    world, allValid, maxWidth, maxHeight);
         }
+    }
+
+    /** 绘制与实机相同的地基、主体、阴影和活动动画虚影。只画主体会缺吊臂、雷达和出口坡道。 */
+    private static void drawPlacementGhost(
+            DrawPlan.Builder builder,
+            PlayableScenario scenario,
+            int typeId,
+            int originX,
+            int originY,
+            int width,
+            int height,
+            Camera camera,
+            CellTerrainAppearance terrain,
+            WorldView world,
+            boolean allValid,
+            int maxWidth,
+            int maxHeight) {
+        IsoSceneBinding.SpriteChoice choice = scenario.sceneBinding().choiceFor(typeId);
+        float zoom = camera.zoom();
+        float rectCenterX = originX + (width - 1) * 0.5f;
+        float rectCenterY = originY + (height - 1) * 0.5f;
+        float wx = terrain == null ? rectCenterX : terrain.displayX(rectCenterX, rectCenterY);
+        float wy = terrain == null ? rectCenterY : terrain.displayY(rectCenterX, rectCenterY);
+        int elevCellX = originX + (width - 1) / 2;
+        int elevCellY = originY + (height - 1) / 2;
+        int elev =
+                (terrain == null || !world.map().inBounds(elevCellX, elevCellY))
+                        ? 0
+                        : terrain.placement(elevCellX, elevCellY)
+                                .map(CellPlacement::elevation)
+                                .orElse(0);
+        ScreenPoint top = camera.worldToScreen(wx, wy, elev);
+        RgbTint tint = allValid ? VALID_GHOST_TINT : INVALID_GHOST_TINT;
+        int z = PREVIEW_Z + 3;
+        List<IsoSceneBinding.StructureLayer> layers = choice.layers();
+        for (int i = 0; i < layers.size(); i++) {
+            IsoSceneBinding.StructureLayer layer = layers.get(i);
+            if (!layer.belowBody()) {
+                continue;
+            }
+            drawGhostSprite(
+                    builder,
+                    scenario,
+                    layer.sprite(),
+                    layer.frame(),
+                    choice,
+                    top,
+                    zoom,
+                    z,
+                    tint,
+                    maxWidth,
+                    maxHeight);
+            z++;
+        }
+        if (choice.shadowFrameOffset() > 0) {
+            drawGhostSprite(
+                    builder,
+                    scenario,
+                    choice.sprite(),
+                    choice.frame() + choice.shadowFrameOffset(),
+                    choice,
+                    top,
+                    zoom,
+                    z,
+                    tint,
+                    maxWidth,
+                    maxHeight);
+            z++;
+        }
+        drawGhostSprite(
+                builder,
+                scenario,
+                choice.sprite(),
+                choice.frame(),
+                choice,
+                top,
+                zoom,
+                z,
+                tint,
+                maxWidth,
+                maxHeight);
+        z++;
+        for (int i = 0; i < layers.size(); i++) {
+            IsoSceneBinding.StructureLayer layer = layers.get(i);
+            if (layer.belowBody()) {
+                continue;
+            }
+            drawGhostSprite(
+                    builder,
+                    scenario,
+                    layer.sprite(),
+                    layer.frame(),
+                    choice,
+                    top,
+                    zoom,
+                    z,
+                    tint,
+                    maxWidth,
+                    maxHeight);
+            z++;
+        }
+    }
+
+    /** 按建筑画布中心锚点绘制一张半透明放置虚影。 */
+    private static void drawGhostSprite(
+            DrawPlan.Builder builder,
+            PlayableScenario scenario,
+            AssetId spriteId,
+            int frame,
+            IsoSceneBinding.SpriteChoice choice,
+            ScreenPoint top,
+            float zoom,
+            int z,
+            RgbTint tint,
+            int maxWidth,
+            int maxHeight) {
+        ShpSprite sprite = scenario.uiAssets().sprite(spriteId);
+        if (sprite.frameCount() <= 0) {
+            return;
+        }
+        int safeFrame = Math.min(Math.max(0, frame), sprite.frameCount() - 1);
+        float drawW = sprite.width(safeFrame) * zoom;
+        float drawH = sprite.height(safeFrame) * zoom;
+        float anchorX = top.x() - drawW * 0.5f + choice.screenOffsetX() * zoom;
+        float anchorY = top.y() - drawH * 0.5f + choice.screenOffsetY() * zoom;
+        if (anchorX >= maxWidth
+                || anchorX + drawW <= 0.0f
+                || anchorY >= maxHeight
+                || anchorY + drawH <= 0.0f) {
+            return;
+        }
+        builder.addSprite(
+                new SpriteDraw(
+                        spriteId,
+                        safeFrame,
+                        anchorX,
+                        anchorY,
+                        z,
+                        choice.palette(),
+                        SpriteDraw.NO_FACTION_COLOR,
+                        top.y(),
+                        BlendMode.ALPHA,
+                        0.65f,
+                        tint,
+                        zoom));
     }
 
     /** 绘制单个等距菱形边框及中心锚点。 */

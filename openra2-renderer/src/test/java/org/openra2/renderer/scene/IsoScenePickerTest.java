@@ -54,6 +54,23 @@ final class IsoScenePickerTest {
     }
 
     @Test
+    void cursorCellKeepsFractionalPositionAtDiamondCenterAndSharedCorner() {
+        Camera camera = Camera.classicRa2(800, 600);
+        camera.lookAt(5.0f, 5.0f, 0);
+        MapView map = new FlatMapView(12, 12, MapView.NO_ENTITY);
+        ScreenPoint center = camera.worldToScreen(5.5f, 5.5f, 0);
+        IsoScenePicker.CursorCell atCenter =
+                IsoScenePicker.cursorCell(camera, map, null, center.x(), center.y()).orElseThrow();
+        assertEquals(5.0f, atCenter.cellX(), 0.001f);
+        assertEquals(5.0f, atCenter.cellY(), 0.001f);
+        ScreenPoint corner = camera.worldToScreen(5.0f, 5.0f, 0);
+        IsoScenePicker.CursorCell atCorner =
+                IsoScenePicker.cursorCell(camera, map, null, corner.x(), corner.y()).orElseThrow();
+        assertEquals(4.5f, atCorner.cellX(), 0.001f);
+        assertEquals(4.5f, atCorner.cellY(), 0.001f);
+    }
+
+    @Test
     void pickCellPicksElevatedPlateauOverOccludedLowerCellBehindCliff() {
         Camera camera = Camera.classicRa2(800, 600);
         camera.lookAt(5.0f, 5.0f, 4);

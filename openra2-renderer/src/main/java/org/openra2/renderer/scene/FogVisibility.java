@@ -298,6 +298,50 @@ public final class FogVisibility {
     }
 
     /**
+     * 判断静态物件是否碰到已探索格。
+     *
+     * <p>整数格只查该格。木桥等覆层常落在两格之间的半格上，四舍五入会把它算进未探索的水面格，整段桥面被裁掉。半格只要四周任一界内格已探索就保留。
+     *
+     * @param world 世界只读快照，不得为 {@code null}
+     * @param terrain 可选逐格地形外观；为 {@code null} 时把世界坐标当作矩形格坐标
+     * @param viewerId 观察者玩家标识
+     * @param worldX 物件世界 X
+     * @param worldY 物件世界 Y
+     * @return 若应画出该物件返回 {@code true}；完全落在图外时也返回 {@code true}
+     * @throws NullPointerException 若 {@code world} 为 {@code null}
+     */
+    public static boolean touchesExplored(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY) {
+        return touchesCellState(world, terrain, viewerId, worldX, worldY, true);
+    }
+
+    /**
+     * 判断静态物件是否碰到当前直接视野。
+     *
+     * <p>采样规则与 {@link #touchesExplored} 相同。半格桥面只要有一格仍在视野内就不按迷雾半暗处理。
+     *
+     * @param world 世界只读快照，不得为 {@code null}
+     * @param terrain 可选逐格地形外观；为 {@code null} 时把世界坐标当作矩形格坐标
+     * @param viewerId 观察者玩家标识
+     * @param worldX 物件世界 X
+     * @param worldY 物件世界 Y
+     * @return 若物件所碰的任一格当前可见返回 {@code true}
+     * @throws NullPointerException 若 {@code world} 为 {@code null}
+     */
+    public static boolean touchesVisible(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY) {
+        return touchesCellState(world, terrain, viewerId, worldX, worldY, false);
+    }
+
+    /**
      * 在世界空间计算指定菱形四周 8 个邻位中处于界内且未探索的 8 位掩码（边位 0..3，角位 4..7）。
      *
      * @param world 世界只读快照，不得为 {@code null}
@@ -462,5 +506,49 @@ public final class FogVisibility {
 
     private static boolean isNearInteger(float value) {
         return Math.abs(value - Math.round(value)) < 0.25f;
+    }
+
+    private static boolean touchesCellState(
+            WorldView world,
+            CellTerrainAppearance terrain,
+            int viewerId,
+            float worldX,
+            float worldY,
+            boolean checkExplored) {
+        Objects.requireNonNull(world, "world");
+        MapView map = world.map();
+        float fx = terrain == null ? worldX : terrain.cellXFromWorld(worldX, worldY);
+        float fy = terrain == null ? worldY : terrain.cellYFromWorld(worldX, worldY);
+        if (isNearInteger(fx) && isNearInteger(fy)) {
+            int cx = Math.round(fx);
+            int cy = Math.round(fy);
+            if (!map.inBounds(cx, cy)) {
+                return true;
+            }
+            return checkExplored
+                    ? isCellExplored(world, viewerId, cx, cy)
+                    : isCellVisible(world, viewerId, cx, cy);
+        }
+        int x0 = (int) Math.floor(fx);
+        int y0 = (int) Math.floor(fy);
+        boolean anyInBounds = false;
+        for (int dy = 0; dy <= 1; dy++) {
+            for (int dx = 0; dx <= 1; dx++) {
+                int cx = x0 + dx;
+                int cy = y0 + dy;
+                if (!map.inBounds(cx, cy)) {
+                    continue;
+                }
+                anyInBounds = true;
+                boolean ok =
+                        checkExplored
+                                ? isCellExplored(world, viewerId, cx, cy)
+                                : isCellVisible(world, viewerId, cx, cy);
+                if (ok) {
+                    return true;
+                }
+            }
+        }
+        return !anyInBounds;
     }
 }

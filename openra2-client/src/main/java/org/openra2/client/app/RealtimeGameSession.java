@@ -287,7 +287,7 @@ public final class RealtimeGameSession implements AutoCloseable {
         }
     }
 
-    /** 固定频率模拟主循环，超时后重新对齐而不追帧或跳帧。 */
+    /** 固定频率模拟主循环。发布时间对齐计划截止点，不把步进耗时写进视觉时钟。 */
     private void runSimulationLoop() {
         long nextDeadline = nanoTimeSource.getAsLong() + stepNanos;
         while (!stopRequested.get()) {
@@ -300,11 +300,13 @@ public final class RealtimeGameSession implements AutoCloseable {
                                 : IDLE_PARK_MAX_NANOS);
                 continue;
             }
-            WorldView next = stepSimulationOnce(now);
+            long scheduled = nextDeadline;
+            WorldView next = stepSimulationOnce(scheduled);
             audioQueue.offer(new SnapshotWork(next));
             nextDeadline += stepNanos;
-            if (nextDeadline <= now) {
-                nextDeadline = now + stepNanos;
+            long after = nanoTimeSource.getAsLong();
+            if (nextDeadline <= after) {
+                nextDeadline = after + stepNanos;
             }
         }
     }
@@ -336,7 +338,7 @@ public final class RealtimeGameSession implements AutoCloseable {
     /**
      * 在模拟线程独占执行：取出当前所有排队指令并推进一帧，同时发布三缓冲快照对。
      *
-     * @param stepTimestampNanos 本次步进完成时的时钟纳秒值
+     * @param stepTimestampNanos 该逻辑帧计划呈现的单调时钟纳秒值，而不是步进完成时刻
      * @return 最新发布的只读世界快照
      */
     private WorldView stepSimulationOnce(long stepTimestampNanos) {
@@ -352,7 +354,7 @@ public final class RealtimeGameSession implements AutoCloseable {
         FramePairSlot writable = snapshots.writable();
         writable.previous = previous;
         writable.current = current;
-        writable.publishedNanos = Math.max(stepTimestampNanos, nanoTimeSource.getAsLong());
+        writable.publishedNanos = stepTimestampNanos;
         snapshots.publish();
         if (LOGGER.isTraceEnabled()) {
             LOGGER.trace("模拟推进至逻辑帧 {}，校验和={}", current.tick(), current.checksum());

@@ -728,6 +728,20 @@ final class R08VisualFeaturesTest {
     }
 
     @Test
+    void halfCellBridgeTouchingExploredShoreIsNotCulledAsUnexploredWater() {
+        boolean[][] explored = new boolean[4][4];
+        boolean[][] visible = new boolean[4][4];
+        explored[1][1] = true;
+        visible[1][1] = true;
+        WorldView world = stubWorld(4, 4, explored, visible, List.of(), List.of());
+        assertTrue(FogVisibility.touchesExplored(world, null, 0, 1.5f, 1.5f));
+        assertTrue(FogVisibility.touchesVisible(world, null, 0, 1.5f, 1.5f));
+        assertFalse(FogVisibility.touchesExplored(world, null, 0, 2.5f, 2.5f));
+        assertTrue(FogVisibility.touchesExplored(world, null, 0, 1.0f, 1.0f));
+        assertFalse(FogVisibility.touchesExplored(world, null, 0, 3.0f, 3.0f));
+    }
+
+    @Test
     void infantrySequenceSwitchesReadyWalkFacingsAndEmitsShadow() {
         AssetId tilesetId = AssetId.of(AssetKind.TMP, "inf-t.tmp");
         AssetId palId = AssetId.of(AssetKind.PAL, "inf.pal");

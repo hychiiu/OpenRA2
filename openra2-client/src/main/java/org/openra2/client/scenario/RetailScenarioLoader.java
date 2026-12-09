@@ -61,6 +61,12 @@ public final class RetailScenarioLoader {
 
     private static final int MAP_BACKGROUND_ARGB = 0xFF000000;
 
+    /** 建造展开与无 {@code Rate} 覆盖层的视觉帧率。对齐 30Hz 逻辑时钟，避免 15fps 在 60/144Hz 上每帧停住数个刷新。 */
+    private static final float STRUCTURE_VISUAL_FPS = 30.0f;
+
+    /** 步兵行走动画帧率。{@code WalkRate} 默认 1，即原版 15Hz 逻辑每 tick 一帧；12fps 会让步态比位移略慢。 */
+    private static final float INFANTRY_WALK_FPS = 15.0f;
+
     /** 禁止实例化。 */
     private RetailScenarioLoader() {}
 
@@ -299,8 +305,6 @@ public final class RetailScenarioLoader {
             RetailSceneAssets.Bundle retailWorld,
             RetailTheaterProfile theater) {
         int defaultId = rules.unitTypeIds()[0];
-        int plantId = ruleBundle.unitTypeId("GAPOWR").orElse(-1);
-        int barracksId = ruleBundle.unitTypeId("GAPILE").orElse(-1);
         Set<String> startingVehicles = Set.of("AMCV", "SMCV", "PCV", "CMIN", "HARV", "HORV");
 
         Optional<VplFile> voxelLighting = loadVoxelLighting(library);
@@ -348,8 +352,6 @@ public final class RetailScenarioLoader {
                         typeId,
                         logicalId,
                         unitRules,
-                        typeId == plantId,
-                        typeId == barracksId,
                         typeId == defaultId);
                 continue;
             }
@@ -401,8 +403,6 @@ public final class RetailScenarioLoader {
             int typeId,
             String logicalId,
             UnitRules unitRules,
-            boolean isPowerPlant,
-            boolean isBarracks,
             boolean isFallbackDefault) {
         List<String> buildupCandidates = ruleBundle.structureBuildupCandidates(logicalId, theater);
         ShpSprite buildupShp = tryLoadFirstShp(library, assets, loadedShps, buildupCandidates);
@@ -414,13 +414,6 @@ public final class RetailScenarioLoader {
         int offsetY =
                 IsoSceneBinding.foundationScreenOffsetY(
                         unitRules.footprintWidth(), unitRules.footprintHeight());
-        if (isPowerPlant || isBarracks) {
-            RetailSceneAssets.ResolvedBuilding structure =
-                    isPowerPlant ? retailWorld.powerPlant() : retailWorld.barracks();
-            mapStructureBinding(builder, typeId, structure, buildupSpec, offsetX, offsetY);
-            return;
-        }
-
         List<String> images = ruleBundle.structureImages(logicalId, false, false);
         List<String> bodyCandidates = new ArrayList<>();
         if (!images.isEmpty()) {
@@ -503,7 +496,8 @@ public final class RetailScenarioLoader {
                         clampFrame(
                                 ruleBundle.structureBodyFrame(bibShp.frameCount(), false),
                                 bibShp.frameCount());
-                layers.add(new IsoSceneBinding.StructureLayer(bibShp.id(), frame, null, 0, true));
+                layers.add(
+                        new IsoSceneBinding.StructureLayer(bibShp.id(), frame, null, 0, true, 0));
             }
         }
         for (int i = 1; i < images.size(); i++) {
@@ -518,24 +512,26 @@ public final class RetailScenarioLoader {
                 continue;
             }
             int fc = animShp.frameCount();
-            int loopFrames = (fc >= 2 && (fc & 1) == 0) ? fc / 2 : fc;
-            int frame = clampFrame(ruleBundle.structureAnimLoopFrame(animName, fc), loopFrames);
+            RetailRuleBundle.StructureAnimTiming timing =
+                    ruleBundle.structureAnimTiming(logicalId, animName, fc);
             SpriteAnimation animation = null;
-            if (loopFrames > 1) {
+            if (timing.loopLength() > 1 && timing.framesPerSecond() > 0) {
                 animation =
                         new SpriteAnimation(
+                                timing.loopStart(),
+                                timing.loopLength(),
                                 0,
-                                loopFrames,
-                                Math.floorMod(frame, loopFrames),
-                                (float) ruleBundle.animRateFps(animName));
+                                timing.framesPerSecond(),
+                                timing.pingPong());
             }
             layers.add(
                     new IsoSceneBinding.StructureLayer(
                             animShp.id(),
-                            frame,
+                            timing.loopStart(),
                             animation,
                             ruleBundle.structureAnimZAdjust(logicalId, animName),
-                            false));
+                            false,
+                            timing.ySort()));
         }
         return List.copyOf(layers);
     }
@@ -591,7 +587,7 @@ public final class RetailScenarioLoader {
                             seq.walkStart(),
                             walkCount,
                             seq.walkFacingStride(),
-                            12.0f,
+                            INFANTRY_WALK_FPS,
                             bodyFrameCount,
                             shadowOffset);
             builder.mapInfantryType(typeId, shp.id(), RetailSceneAssets.UNIT_PALETTE_ID, animSpec);
@@ -671,7 +667,7 @@ public final class RetailScenarioLoader {
                                 0,
                                 loopFrames,
                                 Math.floorMod(structure.overlayFrame(), loopFrames),
-                                15.0f);
+                                STRUCTURE_VISUAL_FPS);
             }
             layers.add(
                     new IsoSceneBinding.StructureLayer(
@@ -679,7 +675,8 @@ public final class RetailScenarioLoader {
                             structure.overlayFrame(),
                             overlayAnimation,
                             0,
-                            false));
+                            false,
+                            0));
         }
         int shadowOffset = spriteShadowOffset(structure.sprite(), structure.frame());
         builder.mapLayeredStructureType(
@@ -706,7 +703,7 @@ public final class RetailScenarioLoader {
                         ? bodyFrames
                         : 0;
         return new IsoSceneBinding.BuildupAnimSpec(
-                buildupShp.id(), bodyFrames, 15.0f, shadowOffset);
+                buildupShp.id(), bodyFrames, STRUCTURE_VISUAL_FPS, shadowOffset);
     }
 
     /** 检查静态建筑帧是否存在配对的下半区阴影帧。 */

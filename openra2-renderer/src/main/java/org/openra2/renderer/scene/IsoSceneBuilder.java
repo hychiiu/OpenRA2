@@ -306,14 +306,12 @@ public final class IsoSceneBuilder {
             ScreenPoint top =
                     camera.worldToScreen(
                             placement.worldX(), placement.worldY(), placement.elevation());
-            float anchorX = top.x() - width / 2.0f + placement.screenOffsetX() * zoom;
-            float anchorY = top.y() - height / 2.0f + placement.screenOffsetY() * zoom;
-            if (snapToPixels) {
-                // 整数缩放下精灵左上角对齐整数像素：奇数宽高帧的半像素锚点会让最近邻采样在纹素边界上抖动，造成锯齿与发虚。
-                // 非整数缩放下精灵尺寸本身带小数，逐个取整会在相邻拼接精灵（黑幕/迷雾边缘）之间撕开 1px 缝隙，故保持亚像素位置。
-                anchorX = Math.round(anchorX);
-                anchorY = Math.round(anchorY);
-            }
+            float anchorX =
+                    pixelStableComponent(
+                            top.x(), width, placement.screenOffsetX(), zoom, snapToPixels);
+            float anchorY =
+                    pixelStableComponent(
+                            top.y(), height, placement.screenOffsetY(), zoom, snapToPixels);
             if (cullToViewport
                     && !IsoViewportCuller.intersectsViewport(
                             anchorX, anchorY, width, height, viewportWidth, viewportHeight)) {
@@ -342,6 +340,28 @@ public final class IsoSceneBuilder {
                 bounds.include(anchorX, anchorY, width, height);
             }
         }
+    }
+
+    /**
+     * 计算精灵锚点：整数缩放只取整奇数尺寸造成的半纹素偏差，并保留屏幕坐标的小数部分。
+     *
+     * <p>摄像机原点已经对齐整数像素。若再把插值后的锚点四舍五入，慢速单位会连续数帧停在同一像素再跳 1px。非整数缩放保持亚像素，避免相邻黑幕拼出缝。
+     *
+     * @param screen 投影后的屏幕坐标分量
+     * @param extent 该轴缩放后的精灵尺寸
+     * @param screenOffset 额外屏幕偏移
+     * @param zoom 缩放
+     * @param snapToPixels 是否处于整数缩放
+     * @return 绘制用锚点分量
+     */
+    static float pixelStableComponent(
+            float screen, float extent, float screenOffset, float zoom, boolean snapToPixels) {
+        if (!snapToPixels) {
+            return screen - extent / 2.0f + screenOffset * zoom;
+        }
+        float fraction = screen - (float) Math.floor(screen);
+        float aligned = (float) Math.floor(screen) - extent / 2.0f + screenOffset * zoom;
+        return Math.round(aligned) + fraction;
     }
 
     /**

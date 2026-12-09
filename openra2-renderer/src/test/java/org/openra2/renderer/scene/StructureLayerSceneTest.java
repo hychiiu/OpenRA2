@@ -124,9 +124,10 @@ final class StructureLayerSceneTest {
                         0,
                         SyntheticIsoScenes.PALETTE_ID,
                         List.of(
-                                new IsoSceneBinding.StructureLayer(ANIM_A, 0, null, 0, false),
-                                new IsoSceneBinding.StructureLayer(BIB, 0, null, 0, true),
-                                new IsoSceneBinding.StructureLayer(ANIM_B, 0, null, -130, false)),
+                                new IsoSceneBinding.StructureLayer(ANIM_A, 0, null, 0, false, 0),
+                                new IsoSceneBinding.StructureLayer(BIB, 0, null, 0, true, 0),
+                                new IsoSceneBinding.StructureLayer(
+                                        ANIM_B, 0, null, -130, false, 0)),
                         null,
                         0,
                         IsoSceneBinding.foundationScreenOffsetX(4, 4),

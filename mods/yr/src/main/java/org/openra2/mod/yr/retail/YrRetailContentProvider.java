@@ -33,6 +33,7 @@ import org.openra2.mod.yr.ini.IniDocument;
 import org.openra2.mod.yr.ini.IniParser;
 import org.openra2.mod.yr.ini.IniSection;
 import org.openra2.mod.yr.ini.OverlayVisualRules;
+import org.openra2.mod.yr.ini.RuleUnitConversions;
 import org.openra2.mod.yr.ini.SoundIniCatalog;
 import org.openra2.mod.yr.ini.StandardIniRulesImporter;
 import org.openra2.mod.yr.ini.StructureVisualRules;
@@ -1034,14 +1035,23 @@ public final class YrRetailContentProvider implements RetailContentProvider {
             if (section.isEmpty()) {
                 return 15;
             }
-            int rate = section.get().getInt("Rate", 15);
-            if (rate < 1) {
-                return 1;
+            return RuleUnitConversions.animationFps(section.get().getInt("Rate", 900));
+        }
+
+        @Override
+        public StructureAnimTiming structureAnimTiming(
+                String typeName, String animName, int frameCount) {
+            IniSection animArt = null;
+            if (art != null && animName != null && !animName.isBlank()) {
+                animArt = art.section(animName).orElse(null);
             }
-            if (rate > 60) {
-                return 60;
-            }
-            return rate;
+            StructureVisualRules.AnimLoop loop = StructureVisualRules.animLoop(animArt, frameCount);
+            return new StructureAnimTiming(
+                    loop.start(),
+                    loop.length(),
+                    loop.pingPong(),
+                    StructureVisualRules.structureAnimYSort(art, typeName, animName),
+                    animRateFps(animName));
         }
 
         @Override

@@ -715,16 +715,16 @@ public final class TacticalInputController {
         int localPlayerId = scenario.localPlayerId();
         if (commandMode == CommandMode.PLACE_BUILDING) {
             int typeId = sidebarState.placingTypeId();
-            Optional<IsoScenePicker.PickedCell> pickedCell =
-                    IsoScenePicker.pickCell(camera, current.map(), terrain, button.x(), button.y());
+            Optional<IsoScenePicker.CursorCell> cursor =
+                    IsoScenePicker.cursorCell(
+                            camera, current.map(), terrain, button.x(), button.y());
             if (typeId != Command.NO_TYPE
                     && scenario.rules().hasUnit(typeId)
-                    && pickedCell.isPresent()) {
+                    && cursor.isPresent()) {
                 var placingRules = scenario.rules().unit(typeId);
-                int originX =
-                        placementOriginX(pickedCell.get().cellX(), placingRules.footprintWidth());
+                int originX = placementOriginX(cursor.get().cellX(), placingRules.footprintWidth());
                 int originY =
-                        placementOriginY(pickedCell.get().cellY(), placingRules.footprintHeight());
+                        placementOriginY(cursor.get().cellY(), placingRules.footprintHeight());
                 if (BuildingPlacement.canPlaceStructure(
                         current, scenario.rules(), localPlayerId, typeId, originX, originY)) {
                     commandSink.submit(
@@ -1453,25 +1453,27 @@ public final class TacticalInputController {
     }
 
     /**
-     * 按光标所在格与建筑占地宽度计算居中后的西北角 X 坐标。
+     * 按光标连续格坐标与建筑占地宽度计算居中后的西北角 X。
      *
-     * @param cellX 光标命中的单元格 X
+     * <p>占地中心是 {@code origin + (width - 1) / 2}。先把光标取整再减半宽，偶数占地的中心会固定偏在光标东南。
+     *
+     * @param cellX 光标连续格 X，整数表示菱形中心
      * @param footprintWidth 建筑占地宽度（格）
-     * @return 居中对齐后的西北角单元格 X
+     * @return 使占地中心最接近光标的西北角单元格 X
      */
-    public static int placementOriginX(int cellX, int footprintWidth) {
-        return cellX - (footprintWidth - 1) / 2;
+    public static int placementOriginX(float cellX, int footprintWidth) {
+        return Math.round(cellX - (footprintWidth - 1) * 0.5f);
     }
 
     /**
-     * 按光标所在格与建筑占地高度计算居中后的西北角 Y 坐标。
+     * 按光标连续格坐标与建筑占地高度计算居中后的西北角 Y。
      *
-     * @param cellY 光标命中的单元格 Y
+     * @param cellY 光标连续格 Y，整数表示菱形中心
      * @param footprintHeight 建筑占地高度（格）
-     * @return 居中对齐后的西北角单元格 Y
+     * @return 使占地中心最接近光标的西北角单元格 Y
      */
-    public static int placementOriginY(int cellY, int footprintHeight) {
-        return cellY - (footprintHeight - 1) / 2;
+    public static int placementOriginY(float cellY, int footprintHeight) {
+        return Math.round(cellY - (footprintHeight - 1) * 0.5f);
     }
 
     /** 钳制浮点坐标。 */
