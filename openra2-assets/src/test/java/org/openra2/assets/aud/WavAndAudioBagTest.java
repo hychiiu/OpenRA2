@@ -214,6 +214,53 @@ final class WavAndAudioBagTest {
         assertTrue(library.find("ceva001.wav").isPresent());
     }
 
+    @Test
+    void parsesRetailCompactIdxEntriesWithoutTheReservedDword() {
+        short[] pcm = {1000, -1000, 250, -250};
+        LittleEndianOutput raw = new LittleEndianOutput();
+        for (short sample : pcm) {
+            raw.writeU16(sample & 0xFFFF);
+        }
+        AudioBagArchive.EncodedPair encoded =
+                AudioBagArchive.encode(
+                        List.of(
+                                new AudioBagArchive.EncodedEntry(
+                                        "ichratta",
+                                        new AssetBytes(raw.toByteArray()),
+                                        22050,
+                                        AudioBagArchive.FLAG_SIXTEEN_BIT,
+                                        0),
+                                new AudioBagArchive.EncodedEntry(
+                                        "ichrkill",
+                                        new AssetBytes(raw.toByteArray()),
+                                        22050,
+                                        AudioBagArchive.FLAG_SIXTEEN_BIT,
+                                        0)));
+        byte[] padded = encoded.idxBytes().toByteArray();
+        int count = 2;
+        byte[] compact =
+                new byte
+                        [AudioBagArchive.IDX_HEADER_SIZE
+                                + count * AudioBagArchive.IDX_ENTRY_SIZE_COMPACT];
+        System.arraycopy(padded, 0, compact, 0, AudioBagArchive.IDX_HEADER_SIZE);
+        for (int i = 0; i < count; i++) {
+            System.arraycopy(
+                    padded,
+                    AudioBagArchive.IDX_HEADER_SIZE + i * AudioBagArchive.IDX_ENTRY_SIZE,
+                    compact,
+                    AudioBagArchive.IDX_HEADER_SIZE + i * AudioBagArchive.IDX_ENTRY_SIZE_COMPACT,
+                    AudioBagArchive.IDX_ENTRY_SIZE_COMPACT);
+        }
+        AudioBagArchive bag =
+                AudioBagArchive.parse(
+                        AssetId.of(AssetKind.AUD, "audio.idx"),
+                        new AssetBytes(compact),
+                        encoded.bagBytes());
+        assertEquals(2, bag.entryCount());
+        assertArrayEquals(pcm, AudioSamples.toInterleavedPcm(bag.decode("ichratta").orElseThrow()));
+        assertArrayEquals(pcm, AudioSamples.toInterleavedPcm(bag.decode("ichrkill").orElseThrow()));
+    }
+
     private static void assertCloseSignal(
             short[] expected, short[] actual, int channels, int maxAbsDelta) {
         int frames = expected.length / channels;

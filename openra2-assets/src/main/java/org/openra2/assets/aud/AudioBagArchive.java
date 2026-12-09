@@ -17,9 +17,9 @@ import org.openra2.core.api.AssetKind;
  * 已解析的 Westwood 零售 {@code audio(md).idx + audio(md).bag} 音频索引与容器档案。
  *
  * <p>{@code IDX} 头由 {@code "GABA"}（小端 {@code 0x41424147}）、{@code version}（u32）与 {@code
- * count}（u32）构成，随后每条 40 字节：16 字节以 NUL 结尾的 ASCII 名称（无扩展名）、{@code offset}（u32）、{@code
- * size}（u32）、{@code sampleRate}（u32）、{@code flags}（u32：{@code 0x01} 立体声、{@code 0x02} 16 位、{@code
- * 0x08} IMA ADPCM）、{@code chunkSize}（u32）及 4 字节保留字。
+ * count}（u32）构成。每条以 16 字节 NUL 结尾的 ASCII 名称开头，随后是 {@code offset}、{@code size}、{@code
+ * sampleRate}、{@code flags}（{@code 0x01} 立体声、{@code 0x02} 16 位、{@code 0x08} IMA ADPCM）和 {@code
+ * chunkSize}。零售原版索引到此结束，每条 36 字节；带 4 字节保留字的索引每条 40 字节。两种长度都按文件总长识别。
  */
 public final class AudioBagArchive {
 
@@ -29,8 +29,11 @@ public final class AudioBagArchive {
     /** IDX 头长度（12 字节）。 */
     public static final int IDX_HEADER_SIZE = 12;
 
-    /** 单条 IDX 目录项长度（40 字节）。 */
+    /** 带 4 字节保留字的 IDX 目录项长度。 */
     public static final int IDX_ENTRY_SIZE = 40;
+
+    /** 零售原版 IDX 目录项长度。版本 2 省略末尾保留字。 */
+    public static final int IDX_ENTRY_SIZE_COMPACT = 36;
 
     /** 立体声标志位。 */
     public static final int FLAG_STEREO = 0x01;
@@ -158,10 +161,7 @@ public final class AudioBagArchive {
             throw new AssetFormatException("IDX 条目数量过大: " + countVal + " (" + id.name() + ")");
         }
         int count = (int) countVal;
-        long expectedMin = (long) IDX_HEADER_SIZE + (long) count * IDX_ENTRY_SIZE;
-        if (idxBytes.size() < expectedMin) {
-            throw new AssetFormatException("IDX 文件被截断，期望至少 " + expectedMin + " 字节: " + id.name());
-        }
+        int entrySize = entryStride(id, count, idxBytes.size());
 
         Map<String, BagEntry> entries = new LinkedHashMap<>(count);
         for (int i = 0; i < count; i++) {
@@ -171,7 +171,9 @@ public final class AudioBagArchive {
             long sampleRateVal = input.readU32();
             int flags = input.readI32();
             int chunkSize = input.readI32();
-            input.skip(4);
+            if (entrySize == IDX_ENTRY_SIZE) {
+                input.skip(4);
+            }
             if (offsetVal > Integer.MAX_VALUE
                     || sizeVal > Integer.MAX_VALUE
                     || offsetVal + sizeVal > bagBytes.size()) {
@@ -298,6 +300,27 @@ public final class AudioBagArchive {
                         entry.isSixteenBit(),
                         entry.isImaAdpcm(),
                         entry.chunkSize()));
+    }
+
+    /**
+     * 按文件长度选择目录项步长。总长够 40 字节步长时读保留字，否则按零售 36 字节步长读取。
+     *
+     * @param id 逻辑标识
+     * @param count 头部声明的条目数
+     * @param idxSize 索引字节数
+     * @return {@link #IDX_ENTRY_SIZE} 或 {@link #IDX_ENTRY_SIZE_COMPACT}
+     * @throws AssetFormatException 若索引短于 36 字节步长
+     */
+    private static int entryStride(AssetId id, int count, int idxSize) {
+        long compact = (long) IDX_HEADER_SIZE + (long) count * IDX_ENTRY_SIZE_COMPACT;
+        long padded = (long) IDX_HEADER_SIZE + (long) count * IDX_ENTRY_SIZE;
+        if (idxSize >= padded) {
+            return IDX_ENTRY_SIZE;
+        }
+        if (idxSize >= compact) {
+            return IDX_ENTRY_SIZE_COMPACT;
+        }
+        throw new AssetFormatException("IDX 文件被截断，期望至少 " + compact + " 字节: " + id.name());
     }
 
     /** 规范化样本主名：去空白、转小写并剥离常见扩展名。 */

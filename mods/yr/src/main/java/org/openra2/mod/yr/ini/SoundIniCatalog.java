@@ -350,6 +350,10 @@ public final class SoundIniCatalog {
 
     private static String normalizeStem(String token) {
         String lower = token.strip().toLowerCase(Locale.ROOT);
+        // sound(md).ini 用前导 $ 标记 BAG 样本，索引里的名字不含这个符号。
+        if (lower.startsWith("$")) {
+            lower = lower.substring(1);
+        }
         if (lower.endsWith(".wav") || lower.endsWith(".aud")) {
             return lower.substring(0, lower.length() - 4);
         }

@@ -138,6 +138,9 @@ public final class RetailSoundBank implements SoundBank {
 
     private static String normalizeStem(String raw) {
         String s = raw.strip().toLowerCase(Locale.ROOT);
+        if (s.startsWith("$")) {
+            s = s.substring(1);
+        }
         if (s.endsWith(".wav") || s.endsWith(".aud")) {
             s = s.substring(0, s.length() - 4);
         }

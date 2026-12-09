@@ -289,7 +289,7 @@ final class YrRetailContentProviderTest {
                         + "Control=random\n"
                         + "Range=6\n"
                         + "[GISelect]\n"
-                        + "Sounds=igisel1\n"
+                        + "Sounds=$igisel1.wav\n"
                         + "Type=global\n";
         String soundMdIni =
                 "[SoundList]\n"
@@ -336,7 +336,7 @@ final class YrRetailContentProviderTest {
         assertTrue(weaponSound.random());
         assertFalse(weaponSound.global());
         assertEquals(6, weaponSound.rangeCells());
-
+        assertEquals(List.of("igisel1"), catalog.sound("GISelect").orElseThrow().sampleStems());
         RetailAudioCatalog.SoundSpec placeSound = catalog.sound("placebldg").orElseThrow();
         assertTrue(placeSound.global());
         assertEquals(90, placeSound.priority());
