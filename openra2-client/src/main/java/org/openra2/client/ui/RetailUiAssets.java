@@ -267,6 +267,17 @@ public final class RetailUiAssets {
         addOptionalShp(library, "r-up.shp", SCROLL_UP_ID, worldBuilder, entries);
         addOptionalShp(library, "r-dn.shp", SCROLL_DOWN_ID, worldBuilder, entries);
         ShpFile clock = addOptionalShp(library, "gclock2.shp", CLOCK_ID, worldBuilder, entries);
+        if (addOptionalShp(library, "mouse.sha", RetailMouseCursor.SPRITE_ID, worldBuilder, entries)
+                == null) {
+            addOptionalShp(
+                    library, "mouse.shp", RetailMouseCursor.SPRITE_ID, worldBuilder, entries);
+        }
+        Optional<RetailMixLibrary.LocatedEntry> mousePalette = library.find("mousepal.pal");
+        if (mousePalette.isPresent()) {
+            entries.add(mousePalette.get());
+            worldBuilder.addPalette(
+                    PalFile.parse(RetailMouseCursor.PALETTE_ID, mousePalette.get().bytes()));
+        }
         int clockFrameCount = clock == null ? 0 : clock.frameCount();
         addOptionalShp(
                 library,

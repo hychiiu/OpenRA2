@@ -11,6 +11,7 @@ import org.openra2.client.scenario.PlayableScenario;
 import org.openra2.client.ui.PlayableAreaMask;
 import org.openra2.client.ui.RadarMinimapController;
 import org.openra2.client.ui.RadarMinimapRenderer;
+import org.openra2.client.ui.RetailMouseCursor;
 import org.openra2.client.ui.SidebarController;
 import org.openra2.client.ui.SidebarState;
 import org.openra2.client.ui.SnapshotUserInterface;
@@ -137,6 +138,9 @@ public final class DesktopGameApplication implements GameApplication {
         this.window =
                 GlfwGameWindow.open(
                         scenario.title(), options.width(), options.height(), options.pixelScale());
+        if (RetailMouseCursor.available(scenario.uiAssets())) {
+            this.window.setSystemCursorHidden(true);
+        }
     }
 
     @Override
@@ -275,6 +279,21 @@ public final class DesktopGameApplication implements GameApplication {
                     window.cursorY(),
                     window.isCursorInside());
             userInterface.contribute(frameState.current(), uiBuilder);
+            RetailMouseCursor.contribute(
+                    uiBuilder,
+                    dynamicUiAssets,
+                    frameState.previous(),
+                    frameState.current(),
+                    frameState.alpha(),
+                    renderCamera,
+                    scenario,
+                    tacticalInput,
+                    windowWidth,
+                    windowHeight,
+                    now,
+                    window.cursorX(),
+                    window.cursorY(),
+                    window.isCursorInside());
             radarRenderer.contribute(
                     uiBuilder,
                     dynamicUiAssets,
